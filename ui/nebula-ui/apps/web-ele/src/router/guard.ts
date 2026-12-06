@@ -1,7 +1,7 @@
-﻿import type { Router } from 'vue-router';
+import type { Router } from 'vue-router';
 
 import { LOGIN_PATH } from '@nebula/constants';
-import { preferences } from '@nebula/preferences';
+import { preferences, updatePreferences } from '@nebula/preferences';
 import { useAccessStore, useUserStore } from '@nebula/stores';
 import { startProgress, stopProgress } from '@nebula/utils';
 
@@ -10,6 +10,12 @@ import { accessRoutes, coreRouteNames } from '#/router/routes';
 import { useAuthStore } from '#/store';
 
 import { generateAccess } from './access';
+
+const AI_FLOW_ROUTES_WITHOUT_TRANSITION = new Set([
+  'AiFlowCreate',
+  'AiFlowEditor',
+  'AiFlowList',
+]);
 
 /**
  * 通用守卫配置
@@ -21,6 +27,14 @@ function setupCommonGuard(router: Router) {
 
   router.beforeEach((to) => {
     to.meta.loaded = loadedPaths.has(to.path);
+    // 后端动态路由不会合并本地模块 meta；在导航确认前补齐，避免 X6 编辑器
+    // 离场时把 mode="out-in" 的 RouterView 卡在空白阶段。
+    if (
+      typeof to.name === 'string' &&
+      AI_FLOW_ROUTES_WITHOUT_TRANSITION.has(to.name)
+    ) {
+      to.meta.disableTransition = true;
+    }
 
     // 页面加载进度条
     if (!to.meta.loaded && preferences.transition.progress) {
@@ -125,6 +139,44 @@ function setupAccessGuard(router: Router) {
 }
 
 /**
+ * AI 流程编辑器独占 full-content 布局：进入时记录原布局并切换，离开时恢复。
+ * 标记写入 localStorage，用于刷新或异常退出后的恢复；即使进入时已经是 full-content，
+ * 也保证兜底标记存在，避免后续无法退出全屏布局。
+ */
+const FLOW_EDITOR_LAYOUT_KEY = `${import.meta.env.VITE_APP_NAMESPACE}:ai-flow-editor-prev-layout`;
+
+/** 标记缺失/值异常时恢复到的兜底布局 */
+const FALLBACK_LAYOUT = 'sidebar-mixed-nav';
+
+function setupFlowEditorLayoutGuard(router: Router) {
+  type AppLayout = typeof preferences.app.layout;
+
+  router.afterEach((to) => {
+    if (to.name === 'AiFlowEditor') {
+      if (preferences.app.layout === 'full-content') {
+        if (localStorage.getItem(FLOW_EDITOR_LAYOUT_KEY) === null) {
+          localStorage.setItem(FLOW_EDITOR_LAYOUT_KEY, FALLBACK_LAYOUT);
+        }
+        return;
+      }
+      localStorage.setItem(FLOW_EDITOR_LAYOUT_KEY, preferences.app.layout);
+      updatePreferences({ app: { layout: 'full-content' } });
+      return;
+    }
+
+    const prev = localStorage.getItem(FLOW_EDITOR_LAYOUT_KEY);
+    if (prev === null) return;
+    localStorage.removeItem(FLOW_EDITOR_LAYOUT_KEY);
+    if (preferences.app.layout === 'full-content') {
+      // 标记值异常（如手改过 localStorage）时退回默认布局兜底
+      const layout =
+        prev && prev !== 'full-content' ? (prev as AppLayout) : FALLBACK_LAYOUT;
+      updatePreferences({ app: { layout } });
+    }
+  });
+}
+
+/**
  * 项目守卫配置
  * @param router
  */
@@ -133,12 +185,8 @@ function createRouterGuard(router: Router) {
   setupCommonGuard(router);
   /** 权限访问 */
   setupAccessGuard(router);
+  /** AI 流程编辑器全屏布局进出 */
+  setupFlowEditorLayoutGuard(router);
 }
 
 export { createRouterGuard };
-
-
-
-
-
-

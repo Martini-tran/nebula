@@ -39,7 +39,6 @@ import {
 
 import { nebulaHelpTooltip, nebulaLoading } from '@nebula-core/shadcn-ui';
 
-import { VxeButton } from 'vxe-pc-ui';
 import { VxeGrid, VxeUI } from 'vxe-table';
 
 import { extendProxyOptions } from './extends';
@@ -127,7 +126,15 @@ const [Form, formApi] = useTableForm({
   submitButtonOptions: {
     content: computed(() => $t('common.search')),
   },
-  wrapperClass: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3',
+  // 栅格末尾额外留一列 auto 专门放操作区：
+  // 否则 3 个查询条件占满 3 列后，按钮只能换行到第二行
+  wrapperClass:
+    'grid-cols-1 md:grid-cols-[repeat(2,minmax(0,1fr))_auto] lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]',
+  // inline 表示不由 form-ui 代加 col-[-2/-1]，改由下面的 class 显式定位。
+  // 给出确定的行列位置后，条件项会自动绕开这一格，不会被塞进操作区那列。
+  actionLayout: 'inline',
+  actionWrapperClass:
+    'md:col-start-3 md:row-start-1 lg:col-start-4 lg:row-start-1',
 });
 
 const showTableTitle = computed(() => {
@@ -147,9 +154,12 @@ const toolbarOptions = computed(() => {
   const slotTools = slots[TOOLBAR_TOOLS]?.();
   const searchBtn: VxeToolbarPropTypes.ToolConfig = {
     code: 'search',
-    icon: 'vxe-icon-search',
+    // 漏斗：切换的是搜索/筛选面板，与表单里的「搜索」按钮区分开
+    icon: 'vxe-icon-funnel',
+    // circle 与 refresh/custom/zoom 保持一致（vxe 内置那三个写死了 circle），
+    // 让四个图标走完全相同的样式分支，方形外观统一由 style.css 抹平
     circle: true,
-    status: showSearchForm.value ? 'primary' : undefined,
+    // 不加 status：展开与否由 title 提示，不靠配色区分
     title: showSearchForm.value
       ? $t('common.hideSearchPanel')
       : $t('common.showSearchPanel'),
@@ -172,11 +182,12 @@ const toolbarOptions = computed(() => {
 
   // 强制使用固定的toolbar配置，不允许用户自定义
   // 减少配置的复杂度，以及后续维护的成本
+  // 业务插槽（含 toolbar-tools）统一渲染到左侧 buttons 区，
+  // 右侧 tools 区只留 refresh/custom/zoom/search 这类图标工具
   toolbarConfig.slots = {
-    ...(slotActions || showTableTitle.value
+    ...(slotActions || slotTools || showTableTitle.value
       ? { buttons: TOOLBAR_ACTIONS }
       : {}),
-    ...(slotTools ? { tools: TOOLBAR_TOOLS } : {}),
   };
   return { toolbarConfig };
 });
@@ -208,12 +219,14 @@ const options = computed(() => {
       'NextPage',
       'NextJump',
     ] as any;
+    // 桌面端对齐设计稿：左「共 N 条」，右「条/页 + 页码 + 前往 N 页」
     const layouts = [
       'Total',
       'Sizes',
-      'Home',
-      ...mobileLayouts,
-      'End',
+      'PrevPage',
+      'Number',
+      'NextPage',
+      'FullJump',
     ] as readonly string[];
     mergedOptions.pagerConfig = mergeWithArrayOverride(
       {},
@@ -222,7 +235,7 @@ const options = computed(() => {
         pageSize: 20,
         background: true,
         pageSizes: [10, 20, 30, 50, 100, 200],
-        className: 'mt-2 w-full',
+        className: 'w-full',
         layouts: isMobile.value ? mobileLayouts : layouts,
         size: 'mini' as const,
       },
@@ -364,7 +377,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div :class="cn('h-full rounded-md bg-card', className)">
+  <div :class="cn('nebula-vxe-shell h-full', className)">
     <VxeGrid
       ref="gridRef"
       :class="
@@ -390,6 +403,7 @@ onUnmounted(() => {
           </div>
         </slot>
         <slot name="toolbar-actions" v-bind="slotProps"> </slot>
+        <slot name="toolbar-tools" v-bind="slotProps"></slot>
       </template>
 
       <!-- 继承默认的slot -->
@@ -400,19 +414,6 @@ onUnmounted(() => {
       >
         <slot :name="slotName" v-bind="slotProps"></slot>
       </template>
-      <template #toolbar-tools="slotProps">
-        <slot name="toolbar-tools" v-bind="slotProps"></slot>
-        <VxeButton
-          icon="vxe-icon-search"
-          circle
-          class="ml-2"
-          v-if="gridOptions?.toolbarConfig?.search && !!formOptions"
-          :status="showSearchForm ? 'primary' : undefined"
-          :title="$t('common.search')"
-          @click="onSearchBtnClick"
-        />
-      </template>
-
       <!-- form表单 -->
       <template #form>
         <div
@@ -420,7 +421,7 @@ onUnmounted(() => {
           v-show="showSearchForm !== false"
           :class="
             cn(
-              'relative rounded-sm py-3',
+              'nebula-vxe-form relative rounded-sm py-3',
               isCompactForm
                 ? isSeparator
                   ? 'pb-8'

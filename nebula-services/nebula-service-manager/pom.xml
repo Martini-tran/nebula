@@ -6,9 +6,9 @@
 
     <parent>
         <groupId>com.nebula</groupId>
-        <artifactId>nebula-parent</artifactId>
+        <artifactId>nebula-services</artifactId>
         <version>${revision}</version>
-        <relativePath>../../nebula-parent/pom.xml</relativePath>
+        <relativePath>../../nebula-services/pom.xml</relativePath>
     </parent>
 
     <artifactId>nebula-service-manager</artifactId>
@@ -17,6 +17,22 @@
         <dependency>
             <groupId>com.nebula</groupId>
             <artifactId>nebula-api-manager</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-ai</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-ai-flow</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-ai-harness</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-ai-rag</artifactId>
         </dependency>
         <dependency>
             <groupId>com.nebula</groupId>
@@ -37,6 +53,10 @@
         <dependency>
             <groupId>com.nebula</groupId>
             <artifactId>nebula-sdk-captcha</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-starter-redis</artifactId>
         </dependency>
         <dependency>
             <groupId>com.nebula</groupId>
@@ -69,13 +89,51 @@
             <artifactId>lombok</artifactId>
             <optional>true</optional>
         </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+            spring-jdbc 必须是 compile 作用域：DataSourceAutoConfiguration 的 @ConditionalOnClass
+            需要 org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType，缺失则不装配 DataSource，
+            继而 MybatisPlusAutoConfiguration（@ConditionalOnSingleCandidate(DataSource)）静默退让、
+            无 SqlSessionFactory，所有 Mapper 均报 "Property 'sqlSessionFactory' or 'sqlSessionTemplate' are required"。
+            切勿改回 test 作用域（直接声明会覆盖 spring-boot-starter-jdbc 传递来的 compile 作用域）。
+        -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes>
+<!--                    <exclude>application.yml</exclude>-->
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <!--
+                    classifier=app：可执行胖包作为 nebula-service-manager-*-app.jar，主产物保持普通库 jar，
+                    以便 nebula-service-all 依赖引入。独立部署改用 -app.jar（见 deploy/Dockerfile）。
+                -->
+                <configuration>
+                    <classifier>app</classifier>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

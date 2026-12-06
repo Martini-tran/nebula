@@ -75,6 +75,21 @@
             </dependency>
             <dependency>
                 <groupId>com.nebula</groupId>
+                <artifactId>nebula-sdk-ai-flow</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nebula</groupId>
+                <artifactId>nebula-sdk-ai-harness</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nebula</groupId>
+                <artifactId>nebula-sdk-ai-rag</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nebula</groupId>
                 <artifactId>nebula-starter-web</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -111,6 +126,11 @@
             <dependency>
                 <groupId>com.nebula</groupId>
                 <artifactId>nebula-api-blog</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nebula</groupId>
+                <artifactId>nebula-api-forge</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

@@ -10,6 +10,7 @@ const route = useRoute()
 const trip = ref<TravelTripDetail | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
+const tripCoverBroken = ref(false)
 
 const lightboxOpen = ref(false)
 const lightboxImages = ref<string[]>([])
@@ -34,8 +35,8 @@ const allPhotos = computed(() => {
   const out: { url: string; from: string }[] = []
   for (const day of trip.value?.days ?? []) {
     for (const c of day.checkins ?? []) {
-      const label = c.destination_name || c.custom_name || ''
-      for (const url of c.photo_urls ?? []) {
+      const label = c.destinationName || c.customName || ''
+      for (const url of c.photoUrls ?? []) {
         out.push({ url, from: label })
       }
     }
@@ -50,6 +51,7 @@ const load = async () => {
   }
   loading.value = true
   error.value = null
+  tripCoverBroken.value = false
   try {
     const data = await fetchTripDetail(String(slug.value))
     trip.value = data ?? null
@@ -227,9 +229,9 @@ watch(
 
     <template v-else-if="trip">
       <!-- ── Hero ── -->
-      <header class="trip-hero" :class="{ 'trip-hero--with-cover': !!trip.cover_url }">
-        <div v-if="trip.cover_url" class="trip-hero__cover">
-          <img :src="trip.cover_url" :alt="trip.title" />
+      <header class="trip-hero" :class="{ 'trip-hero--with-cover': !!trip.coverUrl && !tripCoverBroken }">
+        <div v-if="trip.coverUrl && !tripCoverBroken" class="trip-hero__cover">
+          <img :src="trip.coverUrl" :alt="trip.title" @error="tripCoverBroken = true" />
           <div class="trip-hero__cover-mask" />
         </div>
         <div class="trip-hero__content">
@@ -238,29 +240,29 @@ watch(
           <p v-if="trip.summary" class="trip-hero__summary">{{ trip.summary }}</p>
 
           <div class="trip-hero__meta">
-            <span v-if="trip.start_date || trip.end_date" class="trip-hero__meta-item">
+            <span v-if="trip.startDate || trip.endDate" class="trip-hero__meta-item">
               <Icon icon="lucide:calendar" />
-              {{ formatDateRange(trip.start_date, trip.end_date) }}
+              {{ formatDateRange(trip.startDate, trip.endDate) }}
             </span>
-            <span v-if="trip.days_count" class="trip-hero__meta-item">
+            <span v-if="trip.daysCount" class="trip-hero__meta-item">
               <Icon icon="lucide:clock" />
-              {{ trip.days_count }} 天
+              {{ trip.daysCount }} 天
             </span>
             <span v-if="trip.persons" class="trip-hero__meta-item">
               <Icon icon="lucide:users" />
               {{ trip.persons }} 人
             </span>
-            <span v-if="trip.cost_total != null" class="trip-hero__meta-item">
+            <span v-if="trip.costTotal != null" class="trip-hero__meta-item">
               <Icon icon="lucide:wallet" />
-              {{ formatCost(trip.cost_total, trip.cost_currency) }}
+              {{ formatCost(trip.costTotal, trip.costCurrency) }}
             </span>
             <span class="trip-hero__meta-item">
               <Icon icon="lucide:eye" />
-              {{ trip.view_count ?? 0 }}
+              {{ trip.viewCount ?? 0 }}
             </span>
             <span class="trip-hero__meta-item">
               <Icon icon="lucide:heart" />
-              {{ trip.like_count ?? 0 }}
+              {{ trip.likeCount ?? 0 }}
             </span>
           </div>
         </div>
@@ -284,7 +286,7 @@ watch(
                 :class="{ 'day-toc__item--active': String(day.id) === String(activeDayId) }"
               >
                 <button type="button" class="day-toc__btn" @click="scrollToDay(day.id)">
-                  <span class="day-toc__num">D{{ day.day_number }}</span>
+                  <span class="day-toc__num">D{{ day.dayNumber }}</span>
                   <span class="day-toc__title">{{ day.title || '未命名行程' }}</span>
                   <span v-if="day.checkins?.length" class="day-toc__count">
                     {{ day.checkins.length }}
@@ -297,7 +299,7 @@ watch(
           <!-- 数据概览 -->
           <section class="sidebar-card sidebar-card--stats" aria-label="概览">
             <div class="stat">
-              <span class="stat__value">{{ trip.days_count ?? trip.days?.length ?? 0 }}</span>
+              <span class="stat__value">{{ trip.daysCount ?? trip.days?.length ?? 0 }}</span>
               <span class="stat__label">天</span>
             </div>
             <div class="stat">
@@ -330,7 +332,7 @@ watch(
               <span>关联文章</span>
             </header>
             <ul class="related-posts__list">
-              <li v-for="p in trip.posts" :key="p.post_id">
+              <li v-for="p in trip.posts" :key="p.postId">
                 <button
                   type="button"
                   class="related-post"
@@ -339,15 +341,15 @@ watch(
                 >
                   <div
                     class="related-post__cover"
-                    :class="{ 'related-post__cover--image': !!p.cover_url }"
+                    :class="{ 'related-post__cover--image': !!p.coverUrl }"
                     aria-hidden="true"
                   >
-                    <img v-if="p.cover_url" :src="p.cover_url" alt="">
+                    <img v-if="p.coverUrl" :src="p.coverUrl" alt="">
                     <Icon v-else icon="lucide:file-text" class="related-post__cover-icon" />
                   </div>
                   <div class="related-post__body">
                     <span
-                      v-if="p.post_type === 0"
+                      v-if="p.postType === 0"
                       class="related-post__badge related-post__badge--primary"
                     >主要</span>
                     <h3 class="related-post__title">{{ p.title }}</h3>
@@ -458,31 +460,31 @@ watch(
 
               <div class="day__body">
                 <header class="day__header">
-                  <span class="day__badge">DAY {{ day.day_number }}</span>
+                  <span class="day__badge">DAY {{ day.dayNumber }}</span>
                   <h2 v-if="day.title" class="day__title">{{ day.title }}</h2>
                 </header>
 
                 <p v-if="day.description" class="day__desc">{{ day.description }}</p>
 
                 <div
-                  v-if="day.accommodation || day.meal_cost || day.transport_cost || day.other_cost"
+                  v-if="day.accommodation || day.mealCost || day.transportCost || day.otherCost"
                   class="day__meta"
                 >
                   <span v-if="day.accommodation" class="day__meta-item">
                     <Icon icon="lucide:bed" />
                     {{ day.accommodation }}
                   </span>
-                  <span v-if="day.meal_cost" class="day__meta-item">
+                  <span v-if="day.mealCost" class="day__meta-item">
                     <Icon icon="lucide:utensils" />
-                    餐 {{ formatCost(day.meal_cost, trip.cost_currency) }}
+                    餐 {{ formatCost(day.mealCost, trip.costCurrency) }}
                   </span>
-                  <span v-if="day.transport_cost" class="day__meta-item">
+                  <span v-if="day.transportCost" class="day__meta-item">
                     <Icon icon="lucide:bus" />
-                    行 {{ formatCost(day.transport_cost, trip.cost_currency) }}
+                    行 {{ formatCost(day.transportCost, trip.costCurrency) }}
                   </span>
-                  <span v-if="day.other_cost" class="day__meta-item">
+                  <span v-if="day.otherCost" class="day__meta-item">
                     <Icon icon="lucide:more-horizontal" />
-                    其他 {{ formatCost(day.other_cost, trip.cost_currency) }}
+                    其他 {{ formatCost(day.otherCost, trip.costCurrency) }}
                   </span>
                 </div>
 
@@ -494,14 +496,14 @@ watch(
                       <header class="checkin__header">
                         <h3 class="checkin__name">
                           <Icon icon="lucide:map-pin" class="checkin__name-icon" />
-                          {{ c.destination_name || c.custom_name || '未命名地点' }}
+                          {{ c.destinationName || c.customName || '未命名地点' }}
                         </h3>
-                        <span v-if="c.arrival_time || c.departure_time" class="checkin__time">
-                          <template v-if="c.arrival_time && c.departure_time">
-                            {{ formatTime(c.arrival_time) }} – {{ formatTime(c.departure_time) }}
+                        <span v-if="c.arrivalTime || c.departureTime" class="checkin__time">
+                          <template v-if="c.arrivalTime && c.departureTime">
+                            {{ formatTime(c.arrivalTime) }} – {{ formatTime(c.departureTime) }}
                           </template>
                           <template v-else>
-                            {{ formatTime(c.arrival_time || c.departure_time) }}
+                            {{ formatTime(c.arrivalTime || c.departureTime) }}
                           </template>
                         </span>
                       </header>
@@ -528,15 +530,15 @@ watch(
 
                       <p v-if="c.notes" class="checkin__notes">{{ c.notes }}</p>
 
-                      <div v-if="c.photo_urls?.length" class="checkin__photos">
+                      <div v-if="c.photoUrls?.length" class="checkin__photos">
                         <button
-                          v-for="(url, pIdx) in c.photo_urls"
+                          v-for="(url, pIdx) in c.photoUrls"
                           :key="pIdx"
                           type="button"
                           class="checkin__photo"
-                          @click="openLightbox(c.photo_urls, pIdx)"
+                          @click="openLightbox(c.photoUrls, pIdx)"
                         >
-                          <img :src="url" :alt="`${c.destination_name || c.custom_name || ''} 照片 ${pIdx + 1}`" loading="lazy" />
+                          <img :src="url" :alt="`${c.destinationName || c.customName || ''} 照片 ${pIdx + 1}`" loading="lazy" />
                         </button>
                       </div>
                     </div>
@@ -1621,5 +1623,601 @@ watch(
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.85);
   font-variant-numeric: tabular-nums;
+}
+
+/* Atlas detail canvas: keep the existing itinerary interactions, but remove the old card treatment. */
+.trip-detail-page {
+  --atlas-navy: #102a43;
+  --atlas-paper: #f5f7f2;
+  --atlas-paper-2: #e9efe7;
+  --atlas-ink: #17252c;
+  --atlas-muted: #60717a;
+  --atlas-line: #c8d4cf;
+  --atlas-yellow: #f2c94c;
+  --atlas-green: #2f855a;
+  --atlas-coral: #cc674e;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  gap: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--atlas-paper);
+  color: var(--atlas-ink);
+  font-family: var(--font-sans), sans-serif;
+}
+
+.trip-back {
+  width: min(92rem, calc(100% - 3rem));
+  margin: 1rem auto 0;
+  font-size: 0.74rem;
+}
+
+.trip-back__link {
+  color: var(--atlas-green);
+  font-weight: 700;
+}
+
+.trip-back__link:hover {
+  color: var(--atlas-navy);
+}
+
+.state-block {
+  width: min(92rem, calc(100% - 3rem));
+  margin: 3rem auto;
+  border: 1px dashed var(--atlas-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--atlas-muted);
+}
+
+.state-block--error {
+  color: var(--atlas-coral);
+}
+
+.trip-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(20rem, 0.85fr);
+  gap: clamp(2rem, 6vw, 6rem);
+  width: 100vw;
+  min-height: 22rem;
+  margin: 1rem 0 0 calc(50% - 50vw);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: var(--atlas-navy);
+  box-shadow: none;
+}
+
+.trip-hero:not(.trip-hero--with-cover) {
+  display: block;
+}
+
+.trip-hero__content {
+  grid-column: 1;
+  grid-row: 1;
+  width: auto;
+  max-width: none;
+  margin: 0 0 0 max(1.5rem, calc((100vw - 92rem) / 2));
+  padding: clamp(3.5rem, 8vw, 7rem) 0 3rem;
+}
+
+.trip-hero:not(.trip-hero--with-cover) .trip-hero__content {
+  margin-right: max(1.5rem, calc((100vw - 92rem) / 2));
+}
+
+.trip-hero--with-cover .trip-hero__content {
+  position: static;
+  margin-top: 0;
+  padding-top: clamp(3.5rem, 8vw, 7rem);
+}
+
+.trip-hero__cover {
+  grid-column: 2;
+  grid-row: 1;
+  height: 20rem;
+  aspect-ratio: auto;
+  margin: 3rem max(1.5rem, calc((100vw - 92rem) / 2)) 3rem 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.trip-hero__cover-mask {
+  background: linear-gradient(180deg, transparent 35%, rgba(16, 42, 67, 0.58) 100%);
+}
+
+.trip-hero__eyebrow {
+  margin-bottom: 0.9rem;
+  color: var(--atlas-yellow);
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+}
+
+.trip-hero__title {
+  max-width: 10ch;
+  margin-bottom: 1.5rem;
+  color: #fff;
+  font-size: clamp(3rem, 7vw, 6.2rem);
+  line-height: 0.95;
+  letter-spacing: 0;
+}
+
+.trip-hero__summary {
+  max-width: 38rem;
+  margin-bottom: 2rem;
+  color: #cbd9e0;
+  font-size: 1rem;
+  line-height: 1.8;
+}
+
+.trip-hero__meta {
+  gap: 0.8rem 1.4rem;
+}
+
+.trip-hero__meta-item {
+  color: #a9bec9;
+  font-size: 0.75rem;
+}
+
+.trip-hero__meta-item :deep(svg) {
+  color: var(--atlas-yellow);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 4rem;
+  width: min(92rem, calc(100% - 3rem));
+  margin: 3.5rem auto 5rem;
+}
+
+.sidebar {
+  position: sticky;
+  top: 5.75rem;
+  align-self: start;
+  max-height: calc(100vh - 7rem);
+  gap: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.main {
+  gap: 1.5rem;
+}
+
+.sidebar-card {
+  border: 0;
+  border-top: 1px solid var(--atlas-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 1rem 0 0;
+  box-shadow: none;
+}
+
+.sidebar-card:first-child,
+.sidebar-card--stats:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sidebar-card__header {
+  margin-bottom: 0.7rem;
+  color: var(--atlas-ink);
+  font-size: 0.72rem;
+}
+
+.sidebar-card__header :deep(svg) {
+  color: var(--atlas-green);
+}
+
+.day-toc__btn {
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.45rem 0.6rem;
+  color: var(--atlas-muted);
+}
+
+.day-toc__btn:hover {
+  border-left-color: var(--atlas-green);
+  background: var(--atlas-paper-2);
+  color: var(--atlas-ink);
+}
+
+.day-toc__item--active .day-toc__btn {
+  border-left-color: var(--atlas-green);
+  border-radius: 0;
+  background: var(--atlas-paper-2);
+  color: var(--atlas-ink);
+}
+
+.day-toc__num {
+  min-width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--atlas-green);
+  font-size: 0.66rem;
+}
+
+.day-toc__item--active .day-toc__num {
+  background: transparent;
+  color: var(--atlas-green);
+}
+
+.day-toc__title {
+  font-size: 0.76rem;
+}
+
+.day-toc__count {
+  color: var(--atlas-muted);
+}
+
+.sidebar-card--stats {
+  justify-content: flex-start;
+  gap: 1.25rem;
+  margin-top: 1.8rem;
+  border-top: 1px solid var(--atlas-line);
+  border-bottom: 0;
+  padding: 1rem 0 0;
+  background: transparent;
+}
+
+.stat {
+  gap: 0.25rem;
+}
+
+.stat__value {
+  color: var(--atlas-green);
+  font-size: 1.25rem;
+}
+
+.stat__label {
+  color: var(--atlas-muted);
+  font-size: 0.64rem;
+}
+
+.footprint__chips {
+  gap: 0.35rem 0.6rem;
+}
+
+.footprint__chip {
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  padding: 0.15rem 0;
+  color: var(--atlas-muted);
+  background: transparent;
+  font-size: 0.7rem;
+}
+
+.related-posts__list {
+  gap: 0;
+}
+
+.related-post {
+  border: 0;
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  padding: 0.65rem 0;
+  background: transparent;
+}
+
+.related-post:hover,
+.related-post--active,
+.related-post--active:hover {
+  border-color: var(--atlas-line);
+  background: transparent;
+  color: var(--atlas-ink);
+  transform: none;
+}
+
+.related-post__cover {
+  border-radius: 0;
+  background: var(--atlas-paper-2);
+}
+
+.related-post__badge {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  color: var(--atlas-coral);
+  background: transparent;
+}
+
+.related-post__badge--primary {
+  border: 0;
+  color: var(--atlas-green);
+  background: transparent;
+}
+
+.related-post__title {
+  color: var(--atlas-ink);
+  font-size: 0.76rem;
+}
+
+.related-post__summary {
+  color: var(--atlas-muted);
+}
+
+.sidebar-card--gallery {
+  border-top: 1px solid var(--atlas-line);
+  border-radius: 0;
+}
+
+.gallery-entry {
+  padding: 0.85rem 0 0.95rem;
+}
+
+.gallery-entry__preview,
+.gallery__item,
+.checkin__photo {
+  border-radius: 0;
+}
+
+.post-panel {
+  border: 0;
+  border-top: 2px solid var(--atlas-navy);
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.post-panel__bar {
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.post-panel__back {
+  border-radius: 0;
+  color: var(--atlas-green);
+}
+
+.post-panel__back:hover {
+  background: var(--atlas-paper-2);
+  color: var(--atlas-ink);
+}
+
+.timeline {
+  position: relative;
+  margin-left: 1rem;
+  padding-left: 2.4rem;
+}
+
+.day {
+  position: relative;
+  display: block;
+  padding-bottom: 1.45rem;
+}
+
+.day__rail {
+  position: absolute;
+  left: -2.4rem;
+  top: 0.35rem;
+  bottom: 0;
+  width: 0.8rem;
+  display: block;
+  padding: 0;
+}
+
+.day__dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 3px solid var(--atlas-green);
+  border-radius: 50%;
+  background: var(--atlas-paper);
+  box-shadow: none;
+}
+
+.day:first-child .day__dot {
+  border-color: var(--atlas-yellow);
+  background: var(--atlas-yellow);
+  box-shadow: 0 0 0 4px var(--atlas-paper);
+}
+
+.day__line {
+  position: absolute;
+  left: 0.35rem;
+  top: 0.8rem;
+  bottom: 0;
+  width: 2px;
+  margin: 0;
+  background: var(--atlas-green);
+}
+
+.day:last-child .day__line {
+  display: block;
+  bottom: 1rem;
+}
+
+.day__body {
+  border: 0;
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 0 1.45rem;
+  box-shadow: none;
+}
+
+.day__header {
+  gap: 0.65rem;
+  margin-bottom: 0.5rem;
+}
+
+.day__badge {
+  border-radius: 0;
+  padding: 0;
+  color: var(--atlas-green);
+  background: transparent;
+  font-size: 0.66rem;
+}
+
+.day__title {
+  color: var(--atlas-ink);
+  font-size: 1.25rem;
+}
+
+.day__desc,
+.checkin__notes {
+  color: var(--atlas-muted);
+  font-size: 0.84rem;
+}
+
+.day__meta {
+  margin: 0.8rem 0;
+  border-top: 1px solid var(--atlas-line);
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: 0;
+  padding: 0.65rem 0;
+  background: transparent;
+}
+
+.day__meta-item {
+  color: var(--atlas-muted);
+  font-size: 0.72rem;
+}
+
+.day__meta-item :deep(svg),
+.checkin__name-icon {
+  color: var(--atlas-green);
+}
+
+.checkin-list {
+  gap: 0.9rem;
+}
+
+.checkin__seq {
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  color: var(--atlas-green);
+  background: var(--atlas-paper-2);
+}
+
+.checkin__content {
+  border-left-color: var(--atlas-green);
+}
+
+.checkin__name {
+  color: var(--atlas-ink);
+  font-size: 0.95rem;
+}
+
+.checkin__time,
+.checkin__rating {
+  color: var(--atlas-muted);
+}
+
+.checkin__star--full {
+  color: var(--atlas-yellow);
+}
+
+.lightbox__img {
+  border-radius: 0;
+}
+
+:global(html[data-theme='dark'] .trip-detail-page),
+:global(html[data-theme='ocean'] .trip-detail-page) {
+  --atlas-paper: #12232b;
+  --atlas-paper-2: #1b3439;
+  --atlas-ink: #e4eee9;
+  --atlas-muted: #a9bec1;
+  --atlas-line: #385158;
+}
+
+@media (max-width: 1050px) {
+  .trip-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.75fr);
+  }
+
+  .layout {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 3rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .trip-back,
+  .layout {
+    width: min(100% - 2rem, 92rem);
+  }
+
+  .trip-hero {
+    display: block;
+    min-height: 0;
+  }
+
+  .trip-hero__content,
+  .trip-hero:not(.trip-hero--with-cover) .trip-hero__content {
+    width: auto;
+    margin: 0 1rem;
+    padding: 3.5rem 0 2.5rem;
+  }
+
+  .trip-hero--with-cover .trip-hero__content {
+    padding-top: 2.5rem;
+  }
+
+  .trip-hero__cover {
+    height: 15rem;
+    margin: 1rem;
+  }
+
+  .trip-hero__title {
+    font-size: 3.35rem;
+  }
+
+  .layout {
+    display: block;
+    margin-top: 2.5rem;
+  }
+
+  .sidebar {
+    position: static;
+    max-height: none;
+    margin-bottom: 2.5rem;
+    overflow: visible;
+  }
+
+  .day-toc,
+  .footprint__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .day-toc__btn {
+    width: auto;
+    border: 1px solid var(--atlas-line);
+    padding: 0.35rem 0.55rem;
+  }
+
+  .day-toc__item--active .day-toc__btn {
+    border-color: var(--atlas-green);
+  }
+
+  .sidebar-card--stats {
+    margin-top: 1.25rem;
+  }
+
+  .timeline {
+    margin-left: 0.5rem;
+    padding-left: 2rem;
+  }
+
+  .day__rail {
+    left: -2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-toc__btn,
+  .gallery-entry,
+  .related-post {
+    transition: none;
+  }
 }
 </style>
