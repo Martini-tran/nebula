@@ -14,7 +14,7 @@ export const product = {
   name: 'Scribe',
   tagline: '安静、克制的长篇小说写作台：卷章有序，设定不散。',
   description:
-    '把卷章目录、专注稿纸与人物设定库放在同一张书桌上，让你写到第三百章时，依然记得第三章埋下的那把刀。',
+    '把卷章目录、专注稿纸与人物设定收拢在同一张书桌，让长篇连载脉络清晰，不再前写后忘。',
   author: 'Nebula',
   year: new Date().getFullYear(),
   license: 'Apache-2.0',

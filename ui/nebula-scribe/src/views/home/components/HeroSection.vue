@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElButton } from 'element-plus'
 import { product } from '../../../data/product'
 
 const router = useRouter()
@@ -13,24 +14,24 @@ const router = useRouter()
         <p class="hero__kicker">长篇小说写作台</p>
         <h1 class="hero__title">
           写到第三百章，<br />
-          依然记得第三章埋下的那把刀。
+          仍记得第三章埋下的那把刀。
         </h1>
         <p class="hero__desc">{{ product.description }}</p>
 
         <div class="hero__actions">
-          <button class="btn btn--primary" type="button" @click="router.push('/works')">
-            <Icon icon="lucide:pen-line" />
+          <ElButton type="primary" size="large" @click="router.push('/works')">
+            <Icon icon="lucide:pen-line" class="hero__btn-icon" />
             打开写作台
-          </button>
-          <button class="btn btn--ghost" type="button" @click="router.push('/lore')">
-            <Icon icon="lucide:book-marked" />
+          </ElButton>
+          <ElButton size="large" @click="router.push('/lore')">
+            <Icon icon="lucide:book-marked" class="hero__btn-icon" />
             浏览设定库
-          </button>
+          </ElButton>
         </div>
       </div>
 
       <!-- 写作台静态预览：还原安静的稿纸与目录结构 -->
-      <div class="preview surface" aria-hidden="true">
+      <div class="preview" aria-hidden="true">
         <div class="preview__bar">
           <span class="preview__crumb">断刀记 / 第一卷 / <b>第三章 空屋里的灯</b></span>
           <span class="preview__meta">2,480 字 · 已保存</span>
@@ -75,35 +76,36 @@ const router = useRouter()
 
 .hero__inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(2rem, 4.5vw, 4rem);
+  gap: clamp(2.25rem, 4.5vw, 4rem);
   max-width: var(--container-max-width);
   margin: 0 auto;
-  padding: clamp(2.75rem, 6vw, 4.75rem) var(--space-page-x);
+  padding: clamp(2.5rem, 5.2vw, 4.25rem) var(--space-page-x);
 }
 
 .hero__kicker {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   color: var(--color-text-secondary);
 }
 
 .hero__title {
-  margin-top: 0.75rem;
+  margin-top: 0.7rem;
   font-family: var(--font-serif);
-  font-size: clamp(1.85rem, 3.8vw, 2.75rem);
+  font-size: clamp(1.7rem, 2.9vw, 2.35rem);
   font-weight: 700;
-  line-height: 1.32;
-  letter-spacing: -0.02em;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
   color: var(--color-text-primary);
+  text-wrap: balance;
 }
 
 .hero__desc {
-  margin-top: 1rem;
-  max-width: 31rem;
-  font-size: 0.98rem;
+  margin-top: 0.95rem;
+  max-width: 29rem;
+  font-size: 0.95rem;
   line-height: 1.75;
   color: var(--color-text-secondary);
 }
@@ -112,13 +114,21 @@ const router = useRouter()
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
-  margin-top: 1.75rem;
+  margin-top: 1.65rem;
+}
+
+.hero__btn-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-right: 0.4rem;
 }
 
 .preview {
   overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-canvas);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .preview__bar {
@@ -126,10 +136,10 @@ const router = useRouter()
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.6rem 0.9rem;
+  padding: 0.58rem 0.9rem;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-surface);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--color-text-secondary);
 }
 
@@ -152,7 +162,7 @@ const router = useRouter()
 .preview__body {
   display: grid;
   grid-template-columns: 9.25rem minmax(0, 1fr);
-  min-height: 15.5rem;
+  min-height: 15.25rem;
 }
 
 .preview__rail {
@@ -169,7 +179,7 @@ const router = useRouter()
 }
 
 .preview__label--sub {
-  margin-top: 0.9rem;
+  margin-top: 0.95rem;
 }
 
 .preview__toc {
@@ -205,7 +215,7 @@ const router = useRouter()
 }
 
 .preview__tags span {
-  padding: 0.1rem 0.4rem;
+  padding: 0.12rem 0.42rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-bg-surface);
@@ -214,13 +224,13 @@ const router = useRouter()
 }
 
 .preview__paper {
-  padding: 1.25rem 1.4rem;
+  padding: 1.2rem 1.4rem;
   background: var(--color-bg-surface);
   font-family: var(--font-serif);
 }
 
 .preview__chapter {
-  font-size: 1rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--color-text-primary);
 }
