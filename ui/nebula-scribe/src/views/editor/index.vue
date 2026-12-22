@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElOption, ElPopover, ElSelect } from 'element-plus'
 import { createChapter, fetchChapter, fetchToc, fetchWorkDetail, saveChapter } from '../../api/work'
 import StateBlock from '../../components/StateBlock.vue'
 import EditorRail from './components/EditorRail.vue'
@@ -109,7 +110,6 @@ const settingsOpen = ref(false)
 const findOpen = ref(false)
 const findShowReplace = ref(false)
 const findBarRef = ref<InstanceType<typeof EditorFindBar> | null>(null)
-const settingsAnchorRef = ref<HTMLElement | null>(null)
 
 const MEASURE_MAP: Record<EditorPrefs['measure'], string> = {
   narrow: '34rem',
@@ -597,14 +597,6 @@ const formatChapterContent = () => {
   nextTick(() => autosize(contentEl.value))
 }
 
-const onDocumentClick = (event: MouseEvent) => {
-  if (!settingsOpen.value) return
-  const anchor = settingsAnchorRef.value
-  if (anchor && !anchor.contains(event.target as Node)) {
-    settingsOpen.value = false
-  }
-}
-
 const onBeforeUnload = (event: BeforeUnloadEvent) => {
   if (dirty.value || saving.value) {
     event.preventDefault()
@@ -614,14 +606,12 @@ const onBeforeUnload = (event: BeforeUnloadEvent) => {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
-  document.addEventListener('mousedown', onDocumentClick)
 })
 
 onBeforeUnmount(() => {
   clearTimeout(saveTimer)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
-  document.removeEventListener('mousedown', onDocumentClick)
 })
 </script>
 
@@ -681,12 +671,9 @@ onBeforeUnmount(() => {
           </span>
           <span class="stage__spacer" />
           <template v-if="chapter">
-            <label class="status">
-              <span class="sr-only">章节状态</span>
-              <select v-model="draft.status" class="ui-select ui-select--sm">
-                <option v-for="[value, label] in STATUS_OPTIONS" :key="value" :value="value">{{ label }}</option>
-              </select>
-            </label>
+            <ElSelect v-model="draft.status" size="small" class="status-select" aria-label="章节状态">
+              <ElOption v-for="[value, label] in STATUS_OPTIONS" :key="value" :label="label" :value="value" />
+            </ElSelect>
             <span class="stage__words" :title="`预计阅读约 ${readMinutes} 分钟`">
               {{ words.toLocaleString() }} 字
             </span>
@@ -713,23 +700,24 @@ onBeforeUnmount(() => {
               <Icon icon="lucide:search" />
             </button>
 
-            <div ref="settingsAnchorRef" class="prefs-anchor">
-              <button
-                :class="['icon-btn', { 'icon-btn--active': settingsOpen }]"
-                type="button"
-                title="排版与外观设置"
-                :aria-expanded="settingsOpen"
-                @click="settingsOpen = !settingsOpen"
-              >
-                <Icon icon="lucide:type" />
-              </button>
-              <EditorSettingsPopover
-                v-if="settingsOpen"
-                v-model:prefs="prefs"
-                class="prefs-anchor__pop"
-                @format-content="formatChapterContent"
-              />
-            </div>
+            <ElPopover
+              v-model:visible="settingsOpen"
+              trigger="click"
+              placement="bottom-end"
+              :width="304"
+              :show-arrow="false"
+            >
+              <template #reference>
+                <button
+                  :class="['icon-btn', { 'icon-btn--active': settingsOpen }]"
+                  type="button"
+                  title="排版与外观设置"
+                >
+                  <Icon icon="lucide:type" />
+                </button>
+              </template>
+              <EditorSettingsPopover v-model:prefs="prefs" @format-content="formatChapterContent" />
+            </ElPopover>
 
             <button
               :class="['icon-btn', { 'icon-btn--active': loreOpen && !focusMode }]"
@@ -983,15 +971,8 @@ onBeforeUnmount(() => {
   margin-inline: 0.15rem;
 }
 
-.prefs-anchor {
-  position: relative;
-}
-
-.prefs-anchor__pop {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  z-index: 40;
+.status-select {
+  width: 5.5rem;
 }
 
 .find-anchor {

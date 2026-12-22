@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { ElButton, ElCheckbox, ElSegmented } from 'element-plus'
 import { useThemeStore } from '../../../stores/theme'
-import { THEME_PRESETS } from '../../../utils/theme'
+import { THEME_PRESETS, type ThemeMode } from '../../../utils/theme'
 
 export interface EditorPrefs {
   fontFamily: 'serif' | 'sans'
@@ -24,18 +25,23 @@ const emit = defineEmits<{
 
 const themeStore = useThemeStore()
 
-const FONT_SIZES = [15, 17, 19, 21]
-const LINE_HEIGHTS = [
-  { value: 1.75, label: '紧凑' },
-  { value: 2.0, label: '舒适' },
-  { value: 2.25, label: '宽松' },
+const themeOptions = THEME_PRESETS.map((item) => ({ label: item.label, value: item.id }))
+const fontFamilyOptions = [
+  { label: '宋体（衬线）', value: 'serif' },
+  { label: '黑体（无衬线）', value: 'sans' },
 ]
-const MEASURES: Array<{ value: EditorPrefs['measure']; label: string }> = [
-  { value: 'narrow', label: '窄栏' },
-  { value: 'medium', label: '标准' },
-  { value: 'wide', label: '宽栏' },
+const fontSizeOptions = [15, 17, 19, 21].map((n) => ({ label: String(n), value: n }))
+const lineHeightOptions = [
+  { label: '紧凑', value: 1.75 },
+  { label: '舒适', value: 2.0 },
+  { label: '宽松', value: 2.25 },
 ]
-const DAILY_GOALS = [1000, 2000, 3000, 4000, 5000]
+const measureOptions = [
+  { label: '窄栏', value: 'narrow' },
+  { label: '标准', value: 'medium' },
+  { label: '宽栏', value: 'wide' },
+]
+const dailyGoalOptions = [1000, 2000, 3000, 4000, 5000].map((g) => ({ label: `${g / 1000}k`, value: g }))
 
 const patch = (partial: Partial<EditorPrefs>) => {
   emit('update:prefs', { ...props.prefs, ...partial })
@@ -43,119 +49,87 @@ const patch = (partial: Partial<EditorPrefs>) => {
 </script>
 
 <template>
-  <div class="prefs-pop ui-popover" role="dialog" aria-label="排版与写作设置">
+  <div class="prefs-pop" role="dialog" aria-label="排版与写作设置">
     <section class="prefs-group">
       <span class="prefs-label">外观主题</span>
-      <div class="ui-seg">
-        <button
-          v-for="item in THEME_PRESETS"
-          :key="item.id"
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': themeStore.currentTheme === item.id }]"
-          @click="themeStore.apply(item.id)"
-        >
-          <Icon :icon="item.icon" />
-          {{ item.label }}
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="themeStore.currentTheme"
+        :options="themeOptions"
+        size="small"
+        block
+        @update:model-value="(val) => themeStore.apply(val as ThemeMode)"
+      />
     </section>
 
     <section class="prefs-group">
       <span class="prefs-label">正文字体</span>
-      <div class="ui-seg">
-        <button
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.fontFamily === 'serif' }]"
-          @click="patch({ fontFamily: 'serif' })"
-        >
-          宋体（衬线）
-        </button>
-        <button
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.fontFamily === 'sans' }]"
-          @click="patch({ fontFamily: 'sans' })"
-        >
-          黑体（无衬线）
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="prefs.fontFamily"
+        :options="fontFamilyOptions"
+        size="small"
+        block
+        @update:model-value="(val) => patch({ fontFamily: val as EditorPrefs['fontFamily'] })"
+      />
     </section>
 
     <section class="prefs-group">
       <span class="prefs-label">字号 · {{ prefs.fontSize }}px</span>
-      <div class="ui-seg">
-        <button
-          v-for="size in FONT_SIZES"
-          :key="size"
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.fontSize === size }]"
-          @click="patch({ fontSize: size })"
-        >
-          {{ size }}
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="prefs.fontSize"
+        :options="fontSizeOptions"
+        size="small"
+        block
+        @update:model-value="(val) => patch({ fontSize: Number(val) })"
+      />
     </section>
 
     <section class="prefs-group">
       <span class="prefs-label">行距</span>
-      <div class="ui-seg">
-        <button
-          v-for="item in LINE_HEIGHTS"
-          :key="item.value"
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.lineHeight === item.value }]"
-          @click="patch({ lineHeight: item.value })"
-        >
-          {{ item.label }}
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="prefs.lineHeight"
+        :options="lineHeightOptions"
+        size="small"
+        block
+        @update:model-value="(val) => patch({ lineHeight: Number(val) })"
+      />
     </section>
 
     <section class="prefs-group">
       <span class="prefs-label">稿纸宽度</span>
-      <div class="ui-seg">
-        <button
-          v-for="item in MEASURES"
-          :key="item.value"
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.measure === item.value }]"
-          @click="patch({ measure: item.value })"
-        >
-          {{ item.label }}
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="prefs.measure"
+        :options="measureOptions"
+        size="small"
+        block
+        @update:model-value="(val) => patch({ measure: val as EditorPrefs['measure'] })"
+      />
     </section>
 
     <section class="prefs-group">
       <span class="prefs-label">今日码字目标</span>
-      <div class="ui-seg">
-        <button
-          v-for="goal in DAILY_GOALS"
-          :key="goal"
-          type="button"
-          :class="['ui-seg__btn', { 'ui-seg__btn--on': prefs.dailyGoal === goal }]"
-          @click="patch({ dailyGoal: goal })"
-        >
-          {{ goal / 1000 }}k
-        </button>
-      </div>
+      <ElSegmented
+        :model-value="prefs.dailyGoal"
+        :options="dailyGoalOptions"
+        size="small"
+        block
+        @update:model-value="(val) => patch({ dailyGoal: Number(val) })"
+      />
     </section>
 
-    <section class="prefs-group prefs-group--row">
-      <label class="prefs-check">
-        <input
-          type="checkbox"
-          :checked="prefs.indentParagraph"
-          @change="patch({ indentParagraph: ($event.target as HTMLInputElement).checked })"
-        />
-        <span>一键排版时自动段首缩进两格</span>
-      </label>
+    <section class="prefs-group">
+      <ElCheckbox
+        :model-value="prefs.indentParagraph"
+        @update:model-value="(val) => patch({ indentParagraph: Boolean(val) })"
+      >
+        一键排版时自动段首缩进两格
+      </ElCheckbox>
     </section>
 
     <div class="prefs-foot">
-      <button class="btn btn--ghost prefs-format-btn" type="button" @click="emit('formatContent')">
-        <Icon icon="lucide:sparkles" />
+      <ElButton class="prefs-format-btn" @click="emit('formatContent')">
+        <Icon icon="lucide:sparkles" class="prefs-format-btn__icon" />
         一键整理本章排版
-      </button>
+      </ElButton>
     </div>
   </div>
 </template>
@@ -165,8 +139,6 @@ const patch = (partial: Partial<EditorPrefs>) => {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-  width: 18.5rem;
-  padding: 0.95rem 1rem;
 }
 
 .prefs-group {
@@ -181,19 +153,6 @@ const patch = (partial: Partial<EditorPrefs>) => {
   color: var(--color-text-secondary);
 }
 
-.prefs-check {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.prefs-check input {
-  accent-color: var(--color-brand);
-}
-
 .prefs-foot {
   padding-top: 0.55rem;
   border-top: 1px solid var(--color-border);
@@ -201,13 +160,11 @@ const patch = (partial: Partial<EditorPrefs>) => {
 
 .prefs-format-btn {
   width: 100%;
-  justify-content: center;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.82rem;
 }
 
-.prefs-format-btn svg {
+.prefs-format-btn__icon {
   width: 0.95rem;
   height: 0.95rem;
+  margin-right: 0.35rem;
 }
 </style>

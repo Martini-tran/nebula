@@ -4,7 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { buildMockLoginResult, login } from '../../api/auth'
 import { isMockMode, setMockMode } from '../../api/mock'
+import BrandMark from '../../components/BrandMark.vue'
+import MockToggle from '../../components/MockToggle.vue'
 import SliderCaptcha from '../../components/SliderCaptcha.vue'
+import ThemeToggle from '../../components/ThemeToggle.vue'
 import { useAuthStore } from '../../stores/auth'
 import type { CaptchaType } from '../../types/auth'
 
@@ -108,12 +111,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <section class="login page">
-    <div class="login__card surface">
-      <header class="login__head">
-        <h1 class="login__title">登录 Scribe</h1>
-        <p class="page-subtitle">回到你的书桌，接着写下去。</p>
-      </header>
+  <section class="login">
+    <div class="login__bar">
+      <button class="login__brand" type="button" aria-label="返回首页" @click="router.push('/')">
+        <BrandMark :size="30" />
+        <span>Scribe</span>
+      </button>
+      <div class="login__bar-actions">
+        <MockToggle />
+        <ThemeToggle />
+      </div>
+    </div>
+
+    <div class="login__main">
+      <div class="login__card surface">
+        <header class="login__head">
+          <h1 class="login__title">登录 Scribe</h1>
+          <p class="page-subtitle">回到你的书桌，接着写下去。</p>
+        </header>
 
       <form class="form" novalidate @submit.prevent="submit">
         <div class="field">
@@ -162,6 +177,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           无后端体验（开启 Mock 模式）
         </button>
       </form>
+      </div>
     </div>
 
     <transition name="dialog">
@@ -194,23 +210,63 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped lang="scss">
 .login {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--gradient-hero), var(--color-bg-canvas);
+}
+
+.login__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem var(--space-page-x);
+}
+
+.login__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 0;
+  background: none;
+  padding: 0.2rem 0.3rem;
+  border-radius: var(--radius-md);
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.login__bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.login__main {
+  flex: 1;
   display: grid;
   place-items: center;
-  padding-block: 3rem 4rem;
+  padding: 1.5rem var(--space-page-x) 4rem;
 }
 
 .login__card {
-  width: min(24rem, 100%);
-  box-shadow: var(--shadow-lg);
+  width: min(24.5rem, 100%);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-lg);
 }
 
 .login__head {
-  padding: 1.5rem 1.35rem 0;
+  padding: 1.65rem 1.45rem 0;
 }
 
 .login__title {
-  font-size: 1.35rem;
-  font-weight: 800;
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  font-weight: 700;
   margin-bottom: 0.35rem;
 }
 

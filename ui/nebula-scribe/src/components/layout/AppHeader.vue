@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElPopover, ElSegmented } from 'element-plus'
 import BrandMark from '../BrandMark.vue'
 import MockToggle from '../MockToggle.vue'
 import ThemeToggle from '../ThemeToggle.vue'
@@ -9,13 +10,24 @@ import { navItems, product, socialLinks } from '../../data/product'
 import type { NavItem } from '../../data/product'
 import { logout as logoutApi } from '../../api/auth'
 import { useAuthStore } from '../../stores/auth'
+import { useThemeStore } from '../../stores/theme'
+import { THEME_PRESETS, type ThemeMode } from '../../utils/theme'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 
 const scrolled = ref(false)
 const mobileOpen = ref(false)
+const userMenuOpen = ref(false)
+
+const themeOptions = THEME_PRESETS.map((item) => ({ label: item.label, value: item.id }))
+
+const avatarLetter = computed(() => {
+  const name = authStore.displayName.trim()
+  return name ? name.slice(0, 1).toUpperCase() : 'U'
+})
 
 const onScroll = () => {
   scrolled.value = window.scrollY > 8
@@ -44,6 +56,7 @@ const goLogin = () => {
 
 const onLogout = async () => {
   mobileOpen.value = false
+  userMenuOpen.value = false
   try {
     await logoutApi()
   } catch {
@@ -51,6 +64,11 @@ const onLogout = async () => {
   }
   authStore.logout()
   router.push('/')
+}
+
+const goAndClose = (path: string) => {
+  userMenuOpen.value = false
+  router.push(path)
 }
 
 const onNav = (item: NavItem) => {
@@ -93,32 +111,80 @@ const onNav = (item: NavItem) => {
       </nav>
 
       <div class="actions">
-        <a
-          v-for="social in socialLinks"
-          :key="social.label"
-          class="icon-link"
-          :href="social.href"
-          target="_blank"
-          rel="noopener"
-          :aria-label="social.label"
-          :title="social.label"
+        <ElPopover
+          v-if="authStore.isLoggedIn"
+          v-model:visible="userMenuOpen"
+          trigger="click"
+          placement="bottom-end"
+          :width="236"
+          :show-arrow="false"
+          popper-style="padding: 8px;"
         >
-          <Icon :icon="social.icon" />
-        </a>
-        <MockToggle />
-        <ThemeToggle />
-        <template v-if="authStore.isLoggedIn">
-          <span class="user" :title="authStore.user?.username">
-            <Icon icon="lucide:circle-user-round" />
-            {{ authStore.displayName }}
-          </span>
-          <button class="btn btn--quiet logout-btn" type="button" @click="onLogout">退出</button>
+          <template #reference>
+            <button
+              class="avatar-btn"
+              type="button"
+              :title="authStore.displayName"
+              aria-label="账号菜单"
+            >
+              {{ avatarLetter }}
+            </button>
+          </template>
+
+          <div class="avatar-pop" role="menu">
+            <div class="avatar-pop__head">
+              <span class="avatar-pop__badge" aria-hidden="true">{{ avatarLetter }}</span>
+              <div class="avatar-pop__meta">
+                <strong>{{ authStore.displayName }}</strong>
+                <small v-if="authStore.user?.username">@{{ authStore.user.username }}</small>
+              </div>
+            </div>
+
+            <div class="avatar-pop__section">
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/works')">
+                <Icon icon="lucide:library" />
+                我的作品
+              </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/lore')">
+                <Icon icon="lucide:book-marked" />
+                设定库
+              </button>
+            </div>
+
+            <div class="avatar-pop__section">
+              <ElSegmented
+                :model-value="themeStore.currentTheme"
+                :options="themeOptions"
+                size="small"
+                block
+                @update:model-value="(val) => themeStore.apply(val as ThemeMode)"
+              />
+              <div class="avatar-pop__row">
+                <span>数据源</span>
+                <MockToggle />
+              </div>
+            </div>
+
+            <div class="avatar-pop__section">
+              <button
+                class="avatar-pop__item avatar-pop__item--danger"
+                type="button"
+                role="menuitem"
+                @click="onLogout"
+              >
+                <Icon icon="lucide:log-out" />
+                退出登录
+              </button>
+            </div>
+          </div>
+        </ElPopover>
+
+        <template v-else>
+          <MockToggle />
+          <ThemeToggle />
+          <button class="btn btn--primary login-btn" type="button" @click="goLogin">登录</button>
         </template>
-        <button v-else class="btn btn--ghost login-btn" type="button" @click="goLogin">登录</button>
-        <button class="btn btn--primary write-btn" type="button" @click="router.push('/works')">
-          <Icon icon="lucide:pen-line" />
-          开始写
-        </button>
+
         <button
           class="menu-toggle"
           type="button"
@@ -226,8 +292,8 @@ const onNav = (item: NavItem) => {
 .nav {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  margin-inline: auto;
+  gap: 0.25rem;
+  margin-right: auto;
 }
 
 .nav__link {
@@ -280,29 +346,134 @@ const onNav = (item: NavItem) => {
   gap: 0.5rem;
 }
 
-.user {
-  display: inline-flex;
+.avatar-menu {
+  position: relative;
+}
+
+.avatar-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color 0.18s var(--ease-soft),
+    box-shadow 0.18s var(--ease-soft),
+    transform 0.15s var(--ease-soft);
+}
+
+.avatar-btn:hover {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.avatar-pop {
+  display: flex;
+  flex-direction: column;
+}
+
+.avatar-pop__head {
+  display: flex;
   align-items: center;
-  gap: 0.35rem;
-  max-width: 9rem;
-  padding-inline: 0.35rem;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
+  gap: 0.65rem;
+  padding: 0.5rem 0.55rem 0.65rem;
+}
+
+.avatar-pop__badge {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 0.85rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.avatar-pop__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.avatar-pop__meta strong {
+  font-size: 0.88rem;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.user svg {
-  flex-shrink: 0;
-  width: 1.1rem;
-  height: 1.1rem;
+.avatar-pop__meta small {
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.write-btn svg {
-  width: 1.05rem;
-  height: 1.05rem;
+.avatar-pop__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.avatar-pop__item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease-soft);
+}
+
+.avatar-pop__item svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--color-text-secondary);
+}
+
+.avatar-pop__item:hover {
+  background: var(--color-bg-soft);
+}
+
+.avatar-pop__item--danger {
+  color: var(--color-danger);
+}
+
+.avatar-pop__item--danger svg {
+  color: var(--color-danger);
+}
+
+.avatar-pop__item--danger:hover {
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+
+.avatar-pop__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.45rem 0.1rem;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
 }
 
 .icon-link {
@@ -411,11 +582,7 @@ const onNav = (item: NavItem) => {
 
 @media (max-width: 960px) {
   .nav,
-  .actions > .icon-link,
-  .user,
-  .logout-btn,
-  .login-btn,
-  .write-btn {
+  .login-btn {
     display: none;
   }
 

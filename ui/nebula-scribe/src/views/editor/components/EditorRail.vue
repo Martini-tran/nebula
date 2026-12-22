@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
+import { ElInput } from 'element-plus'
 import { formatCount } from '../../../utils/format'
 import type { TocGroup } from '../../../utils/toc'
 import { CHAPTER_STATUS_LABEL, type EntityId } from '../../../types/work'
@@ -49,10 +50,18 @@ const filteredGroups = computed(() => {
 
     <div class="rail__meta">
       <p class="rail__label">章节 · {{ chapterTotal }}（{{ formatCount(wordTotal) }} 字）</p>
-      <label v-if="chapterTotal > 5" class="ui-search">
-        <Icon icon="lucide:search" />
-        <input v-model="filterText" type="search" placeholder="筛选章节…" aria-label="筛选章节" />
-      </label>
+      <ElInput
+        v-if="chapterTotal > 5"
+        v-model="filterText"
+        size="small"
+        clearable
+        placeholder="筛选章节…"
+        aria-label="筛选章节"
+      >
+        <template #prefix>
+          <Icon icon="lucide:search" class="rail__search-icon" />
+        </template>
+      </ElInput>
     </div>
     <div class="rail__list">
       <p v-if="filterText.trim() && filteredGroups.length === 0" class="rail__empty">没有匹配的章节</p>
@@ -140,6 +149,12 @@ const filteredGroups = computed(() => {
 .rail__label {
   padding: 0 0.45rem;
   font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.rail__search-icon {
+  width: 0.85rem;
+  height: 0.85rem;
   color: var(--color-text-secondary);
 }
 

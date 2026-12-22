@@ -54,7 +54,7 @@ const toggle = async () => {
   height: 2.25rem;
   padding: 0 0.65rem;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font-size: 0.78rem;

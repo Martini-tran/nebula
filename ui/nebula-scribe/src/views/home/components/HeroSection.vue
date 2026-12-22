@@ -10,10 +10,7 @@ const router = useRouter()
   <section class="hero">
     <div class="hero__inner">
       <div class="hero__copy">
-        <span class="tag tag--brand hero__eyebrow">
-          <Icon icon="lucide:sparkles" />
-          AI 辅助 · 长篇连载
-        </span>
+        <p class="hero__kicker">长篇小说写作台</p>
         <h1 class="hero__title">
           写到第三百章，<br />
           依然记得第三章埋下的那把刀。
@@ -23,54 +20,45 @@ const router = useRouter()
         <div class="hero__actions">
           <button class="btn btn--primary" type="button" @click="router.push('/works')">
             <Icon icon="lucide:pen-line" />
-            进入写作台
+            打开写作台
           </button>
-          <button class="btn btn--ghost" type="button" @click="router.push('/discover')">
-            <Icon icon="lucide:lightbulb" />
-            先找找灵感
+          <button class="btn btn--ghost" type="button" @click="router.push('/lore')">
+            <Icon icon="lucide:book-marked" />
+            浏览设定库
           </button>
         </div>
-
-        <dl class="hero__stats">
-          <div>
-            <dt>AI 协作方式</dt>
-            <dd>8 种</dd>
-          </div>
-          <div>
-            <dt>设定分类</dt>
-            <dd>人物 / 地点 / 势力 / 道具 / 世界观</dd>
-          </div>
-          <div>
-            <dt>写作主题</dt>
-            <dd>浅色 · 深色 · 纸张</dd>
-          </div>
-        </dl>
       </div>
 
-      <!-- 写作台预览：纯 CSS 静态还原，不引入真实编辑器以免拖慢首屏 -->
-      <div class="mockup" aria-hidden="true">
-        <div class="mockup__bar">
-          <span class="dot" /><span class="dot" /><span class="dot" />
-          <span class="mockup__file">断刀记 · 第三章 空屋里的灯</span>
+      <!-- 写作台静态预览：还原安静的稿纸与目录结构 -->
+      <div class="preview surface" aria-hidden="true">
+        <div class="preview__bar">
+          <span class="preview__crumb">断刀记 / 第一卷 / <b>第三章 空屋里的灯</b></span>
+          <span class="preview__meta">2,480 字 · 已保存</span>
         </div>
-        <div class="mockup__body">
-          <aside class="mockup__aside">
-            <p class="mockup__aside-title">卷章</p>
-            <span class="mockup__row" />
-            <span class="mockup__row" />
-            <span class="mockup__row mockup__row--active" />
-            <span class="mockup__row" />
-            <p class="mockup__aside-title">设定</p>
-            <span class="mockup__chip">沈砚</span>
-            <span class="mockup__chip">鼓楼</span>
-            <span class="mockup__chip">更漏规则</span>
+        <div class="preview__body">
+          <aside class="preview__rail">
+            <p class="preview__label">目录</p>
+            <ul class="preview__toc">
+              <li>第一章 子时落雨</li>
+              <li>第二章 鼓楼更夫</li>
+              <li class="is-active">第三章 空屋里的灯</li>
+              <li>第四章 窗台半印</li>
+            </ul>
+            <p class="preview__label preview__label--sub">本章提及</p>
+            <div class="preview__tags">
+              <span>沈砚</span>
+              <span>鼓楼</span>
+              <span>更漏规则</span>
+            </div>
           </aside>
-          <div class="mockup__paper">
-            <p>他推开门。屋里没有人，桌上的茶还温着，杯沿留着一道极浅的口脂痕。</p>
-            <p class="mockup__selected">窗是从里面闩上的，可窗台的灰上印着半只脚印——朝外。</p>
-            <p class="mockup__ghost">
-              <Icon icon="lucide:sparkles" class="mockup__ai-icon" />
-              AI 续写：沈砚在桌边坐下，把断刀横放在膝上……
+          <div class="preview__paper">
+            <p class="preview__chapter">第三章 空屋里的灯</p>
+            <p class="preview__synopsis">梗概：沈砚夜探旧宅，发现窗闩未动却留有朝外脚印。</p>
+            <p class="preview__line">
+              他推开门。屋里没有人，桌上的茶还温着，杯沿留着一道极浅的口脂痕。
+            </p>
+            <p class="preview__line">
+              窗是从里面闩上的，可窗台的灰上印着半只脚印——朝外。沈砚在桌边坐下，把断刀横放在膝上。
             </p>
           </div>
         </div>
@@ -81,37 +69,41 @@ const router = useRouter()
 
 <style scoped lang="scss">
 .hero {
-  background: var(--gradient-hero);
   border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
 }
 
 .hero__inner {
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   align-items: center;
-  gap: 3rem;
+  gap: clamp(2rem, 4.5vw, 4rem);
   max-width: var(--container-max-width);
   margin: 0 auto;
-  padding: clamp(3rem, 7vw, 5.5rem) var(--space-page-x);
+  padding: clamp(2.75rem, 6vw, 4.75rem) var(--space-page-x);
 }
 
-.hero__eyebrow {
+.hero__kicker {
   font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-text-secondary);
 }
 
 .hero__title {
-  margin-top: 1.1rem;
+  margin-top: 0.75rem;
   font-family: var(--font-serif);
-  font-size: clamp(2rem, 4.3vw, 3.1rem);
+  font-size: clamp(1.85rem, 3.8vw, 2.75rem);
   font-weight: 700;
-  line-height: 1.28;
+  line-height: 1.32;
   letter-spacing: -0.02em;
+  color: var(--color-text-primary);
 }
 
 .hero__desc {
-  margin-top: 1.15rem;
-  max-width: 34rem;
-  font-size: 1.02rem;
+  margin-top: 1rem;
+  max-width: 31rem;
+  font-size: 0.98rem;
   line-height: 1.75;
   color: var(--color-text-secondary);
 }
@@ -119,158 +111,150 @@ const router = useRouter()
 .hero__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.65rem;
   margin-top: 1.75rem;
 }
 
-.hero__actions svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.hero__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2rem;
-  margin: 2.25rem 0 0;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.hero__stats dt {
-  font-size: 0.78rem;
-  color: var(--color-text-secondary);
-}
-
-.hero__stats dd {
-  margin: 0.25rem 0 0;
-  font-size: 0.95rem;
-  font-weight: 700;
-}
-
-.mockup {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-lg);
+.preview {
   overflow: hidden;
+  background: var(--color-bg-canvas);
+  box-shadow: var(--shadow-md);
 }
 
-.mockup__bar {
+.preview__bar {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: space-between;
+  gap: 0.75rem;
   padding: 0.6rem 0.9rem;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-soft);
-}
-
-.dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: var(--color-border);
-}
-
-.mockup__file {
-  margin-left: 0.6rem;
-  font-size: 0.78rem;
+  background: var(--color-bg-surface);
+  font-size: 0.76rem;
   color: var(--color-text-secondary);
 }
 
-.mockup__body {
-  display: grid;
-  grid-template-columns: 8.5rem 1fr;
-  min-height: 19rem;
+.preview__crumb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mockup__aside {
+.preview__crumb b {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.preview__meta {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview__body {
+  display: grid;
+  grid-template-columns: 9.25rem minmax(0, 1fr);
+  min-height: 15.5rem;
+}
+
+.preview__rail {
+  padding: 0.85rem 0.75rem;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-soft);
+}
+
+.preview__label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  margin-bottom: 0.4rem;
+}
+
+.preview__label--sub {
+  margin-top: 0.9rem;
+}
+
+.preview__toc {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.9rem 0.75rem;
-  border-right: 1px solid var(--color-border);
-  background: var(--color-bg-canvas);
-}
-
-.mockup__aside-title {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.74rem;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
 }
 
-.mockup__aside-title:not(:first-child) {
-  margin-top: 0.7rem;
-}
-
-.mockup__row {
-  height: 0.55rem;
-  border-radius: 999px;
-  background: var(--color-bg-soft);
-}
-
-.mockup__row:nth-child(3) {
-  width: 80%;
-}
-
-.mockup__row:nth-child(5) {
-  width: 65%;
-}
-
-.mockup__row--active {
-  background: var(--color-brand);
-  opacity: 0.65;
-}
-
-.mockup__chip {
-  align-self: flex-start;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  color: var(--color-accent-text);
-  background: var(--color-accent-soft);
-}
-
-.mockup__paper {
-  padding: 1.4rem 1.3rem;
-  font-family: var(--font-serif);
-  font-size: 0.86rem;
-  line-height: 2;
-}
-
-.mockup__paper p {
-  text-indent: 2em;
-  margin-bottom: 0.6rem;
-}
-
-.mockup__selected {
+.preview__toc li {
+  padding: 0.28rem 0.45rem;
   border-radius: var(--radius-sm);
-  background: var(--color-brand-soft);
-  box-shadow: 0 0 0 0.3rem var(--color-brand-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mockup__ghost {
+.preview__toc li.is-active {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--color-brand);
+}
+
+.preview__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.preview__tags span {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  font-size: 0.68rem;
   color: var(--color-text-secondary);
-  opacity: 0.75;
-  font-style: italic;
 }
 
-.mockup__ai-icon {
-  width: 0.85rem;
-  height: 0.85rem;
-  vertical-align: -0.1rem;
-  color: var(--color-brand);
+.preview__paper {
+  padding: 1.25rem 1.4rem;
+  background: var(--color-bg-surface);
+  font-family: var(--font-serif);
 }
 
-@media (max-width: 940px) {
+.preview__chapter {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.preview__synopsis {
+  margin-top: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-left: 2px solid var(--color-border-strong);
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.preview__line {
+  margin-top: 0.75rem;
+  font-size: 0.86rem;
+  line-height: 1.9;
+  color: var(--color-text-primary);
+  text-indent: 2em;
+}
+
+@media (max-width: 900px) {
   .hero__inner {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
   }
 
-  .mockup {
-    order: -1;
+  .preview__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview__rail {
+    display: none;
   }
 }
 </style>

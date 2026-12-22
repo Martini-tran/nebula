@@ -1,48 +1,48 @@
 /**
- * 纸张主题（护眼古籍暖纸，低对比度适合长时间码字）
+ * 纸张主题（柔象牙护眼纸 + 墨蓝点缀）
  */
 @mixin theme-paper {
-  --color-bg-canvas: #ede3cf;
-  --color-bg-surface: #f7efe0;
-  --color-bg-soft: #e3d6bc;
-  --color-bg-elevated: #2b2318;
+  --color-bg-canvas: #f3f0e8;
+  --color-bg-surface: #fbf9f4;
+  --color-bg-soft: #e9e4d9;
+  --color-bg-elevated: #1f232b;
 
-  --color-text-primary: #302517;
-  --color-text-secondary: #75644b;
+  --color-text-primary: #1f2329;
+  --color-text-secondary: #62666d;
 
-  --color-border: rgba(66, 48, 24, 0.14);
-  --color-border-strong: rgba(66, 48, 24, 0.24);
-  --color-surface-highlight: rgba(255, 250, 238, 0.6);
+  --color-border: rgba(31, 35, 41, 0.1);
+  --color-border-strong: rgba(31, 35, 41, 0.18);
+  --color-surface-highlight: rgba(255, 255, 255, 0.72);
 
-  --color-brand: #94581e;
-  --color-brand-hover: #774515;
-  --color-brand-soft: rgba(148, 88, 30, 0.12);
-  --color-on-brand: #faf4e6;
+  --color-brand: #3b4d8a;
+  --color-brand-hover: #2d3c70;
+  --color-brand-soft: rgba(59, 77, 138, 0.1);
+  --color-on-brand: #fbf9f4;
 
-  --color-accent: #457039;
-  --color-accent-hover: #375c2d;
-  --color-accent-soft: rgba(69, 112, 57, 0.12);
-  --color-accent-text: #3a6030;
+  --color-accent: #2d6a4f;
+  --color-accent-hover: #22543d;
+  --color-accent-soft: rgba(45, 106, 79, 0.11);
+  --color-accent-text: #22543d;
 
-  /* 语义状态色（暖纸协调色） */
+  /* 语义状态色 */
   --color-danger: #c53030;
   --color-danger-hover: #9b2c2c;
-  --color-on-danger: #faf4e6;
+  --color-on-danger: #fbf9f4;
   --color-warning: #c06c14;
   --color-success: #2f855a;
 
-  --shadow-xs: 0 1px 2px rgba(48, 37, 23, 0.05);
+  --shadow-xs: 0 1px 2px rgba(31, 35, 41, 0.04);
   --shadow-sm:
-    0 1px 2px rgba(48, 37, 23, 0.06),
-    0 4px 12px rgba(48, 37, 23, 0.05);
+    0 1px 2px rgba(31, 35, 41, 0.05),
+    0 4px 12px rgba(31, 35, 41, 0.04);
   --shadow-md:
-    0 2px 6px rgba(48, 37, 23, 0.07),
-    0 12px 32px rgba(48, 37, 23, 0.1);
+    0 2px 6px rgba(31, 35, 41, 0.06),
+    0 12px 32px rgba(31, 35, 41, 0.08);
   --shadow-lg:
-    0 4px 12px rgba(48, 37, 23, 0.08),
-    0 24px 60px rgba(48, 37, 23, 0.18);
+    0 4px 12px rgba(31, 35, 41, 0.07),
+    0 24px 60px rgba(31, 35, 41, 0.14);
 
   --gradient-hero:
-    radial-gradient(95% 95% at 84% -8%, rgba(148, 88, 30, 0.15), transparent 58%),
-    radial-gradient(85% 85% at 8% 12%, rgba(69, 112, 57, 0.11), transparent 56%);
+    radial-gradient(90% 90% at 82% -10%, rgba(59, 77, 138, 0.1), transparent 58%),
+    radial-gradient(80% 80% at 10% 12%, rgba(45, 106, 79, 0.07), transparent 55%);
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
+import { ElCheckbox, ElInput, ElOption, ElSelect } from 'element-plus'
 import { createLoreEntry, fetchLoreEntries, fetchLoreEntry } from '../../../api/lore'
 import { ApiError } from '../../../utils/request'
 import type { EntityId } from '../../../types/work'
@@ -207,30 +208,27 @@ const submitCreate = async () => {
 
     <form v-if="creatingOpen" class="quick-form" @submit.prevent="submitCreate">
       <div class="quick-form__row">
-        <select v-model="newForm.kind" class="ui-select ui-select--sm quick-form__select" aria-label="设定类型">
-          <option v-for="(label, kind) in LORE_KIND_LABEL" :key="kind" :value="kind">{{ label }}</option>
-        </select>
-        <input
+        <ElSelect v-model="newForm.kind" size="small" class="quick-form__select" aria-label="设定类型">
+          <ElOption v-for="(label, kind) in LORE_KIND_LABEL" :key="kind" :label="label" :value="kind" />
+        </ElSelect>
+        <ElInput
           v-model="newForm.name"
-          class="quick-form__input"
-          type="text"
+          size="small"
           maxlength="60"
           placeholder="名称（如：沈砚）"
-          autocomplete="off"
         />
       </div>
-      <input
+      <ElInput
         v-model="newForm.summary"
-        class="quick-form__input"
-        type="text"
+        size="small"
         maxlength="160"
         placeholder="一句话概述（可选）"
-        autocomplete="off"
       />
-      <textarea
+      <ElInput
         v-model="newForm.detail"
-        class="quick-form__textarea"
-        rows="3"
+        type="textarea"
+        :rows="3"
+        size="small"
         placeholder="详细设定（可选）"
       />
       <p v-if="createError" class="quick-form__error">{{ createError }}</p>
@@ -243,15 +241,17 @@ const submitCreate = async () => {
     </form>
 
     <div class="lore-panel__tools">
-      <label class="ui-search">
-        <Icon icon="lucide:search" />
-        <input
-          v-model="keyword"
-          type="search"
-          placeholder="搜名字、别名、标签…"
-          aria-label="搜索设定"
-        />
-      </label>
+      <ElInput
+        v-model="keyword"
+        size="small"
+        clearable
+        placeholder="搜名字、别名、标签…"
+        aria-label="搜索设定"
+      >
+        <template #prefix>
+          <Icon icon="lucide:search" class="search-prefix" />
+        </template>
+      </ElInput>
 
       <div class="lore-tabs" role="tablist" aria-label="设定分类">
         <button
@@ -267,11 +267,10 @@ const submitCreate = async () => {
         </button>
       </div>
 
-      <label class="lore-mentioned-toggle">
-        <input v-model="onlyMentioned" type="checkbox" />
-        <span>只看本章提及</span>
+      <div class="lore-mentioned-row">
+        <ElCheckbox v-model="onlyMentioned" size="small">只看本章提及</ElCheckbox>
         <em v-if="mentionedIds.size > 0" class="lore-mentioned-badge">{{ mentionedIds.size }}</em>
-      </label>
+      </div>
     </div>
 
     <div class="lore-panel__body">
@@ -473,18 +472,16 @@ const submitCreate = async () => {
   font-weight: 600;
 }
 
-.lore-mentioned-toggle {
+.lore-mentioned-row {
   display: inline-flex;
   align-items: center;
-  gap: 0.38rem;
-  font-size: 0.78rem;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  user-select: none;
+  gap: 0.4rem;
 }
 
-.lore-mentioned-toggle input {
-  accent-color: var(--color-brand);
+.search-prefix {
+  width: 0.88rem;
+  height: 0.88rem;
+  color: var(--color-text-secondary);
 }
 
 .lore-mentioned-badge {

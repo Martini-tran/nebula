@@ -44,11 +44,6 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
-          path: 'login',
-          name: 'login',
-          component: () => import('../views/login/index.vue'),
-        },
-        {
           path: 'lore',
           name: 'lore',
           component: () => import('../views/lore/index.vue'),
@@ -60,6 +55,11 @@ const router = createRouter({
           component: () => import('../views/discover/index.vue'),
         },
       ],
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/login/index.vue'),
     },
     {
       // 创作对话同样独占全屏（设计文档 7.6）；dialogId 为空即「新对话」草稿

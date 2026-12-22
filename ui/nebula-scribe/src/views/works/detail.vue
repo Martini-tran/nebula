@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElOption, ElSelect } from 'element-plus'
 import { deleteWork, fetchWorkDetail, updateWork } from '../../api/work'
 import StateBlock from '../../components/StateBlock.vue'
 import ChapterToc from './components/ChapterToc.vue'
@@ -239,16 +240,15 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
             <div class="grid-2">
               <div class="field">
                 <label class="field__label" for="work-status">状态</label>
-                <select id="work-status" v-model="form.status" class="field__input">
-                  <option v-for="[value, label] in statusOptions" :key="value" :value="value">{{ label }}</option>
-                </select>
+                <ElSelect id="work-status" v-model="form.status" style="width: 100%">
+                  <ElOption v-for="[value, label] in statusOptions" :key="value" :label="label" :value="value" />
+                </ElSelect>
               </div>
               <div class="field">
                 <label class="field__label" for="work-audience">目标读者</label>
-                <select id="work-audience" v-model="form.audience" class="field__input">
-                  <option value="">暂不设定</option>
-                  <option v-for="[value, label] in audienceOptions" :key="value" :value="value">{{ label }}</option>
-                </select>
+                <ElSelect id="work-audience" v-model="form.audience" placeholder="暂不设定" clearable style="width: 100%">
+                  <ElOption v-for="[value, label] in audienceOptions" :key="value" :label="label" :value="value" />
+                </ElSelect>
               </div>
             </div>
 

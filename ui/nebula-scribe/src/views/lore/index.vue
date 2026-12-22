@@ -14,6 +14,7 @@ import {
   useRouter,
 } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElOption, ElSelect } from 'element-plus'
 import { fetchWorks } from '../../api/work'
 import { createLoreEntry, deleteLoreEntry, fetchLoreEntries, fetchLoreEntry, updateLoreEntry } from '../../api/lore'
 import { ApiError } from '../../utils/request'
@@ -83,12 +84,12 @@ const loadWorks = async () => {
 loadWorks()
 watch(workId, ensureWork)
 
-const onPickWork = async (event: Event) => {
-  const select = event.target as HTMLSelectElement
-  const result = await router.replace({ query: { workId: select.value } })
-  // 用户取消了放弃修改，下拉框退回当前作品
+const onPickWork = async (nextWorkId: string) => {
+  if (!nextWorkId || nextWorkId === workId.value) return
+  const result = await router.replace({ query: { workId: nextWorkId } })
+  // 用户取消了放弃修改，路由未变更时 ElSelect 会自动保持原值
   if (isNavigationFailure(result, NavigationFailureType.aborted)) {
-    select.value = workId.value
+    return
   }
 }
 
@@ -339,14 +340,19 @@ const onDelete = async () => {
         <p class="page-subtitle">人物、地点、势力、道具与世界观规则，按作品分开整理。</p>
       </div>
       <div v-if="works.length" class="head__actions">
-        <label class="picker">
-          <span class="sr-only">当前作品</span>
-          <Icon icon="lucide:book-open" class="picker__icon" />
-          <select class="picker__select" :value="workId" @change="onPickWork">
-            <option v-for="item in works" :key="item.id" :value="String(item.id)">{{ item.title }}</option>
-          </select>
-          <Icon icon="lucide:chevron-down" class="picker__caret" />
-        </label>
+        <ElSelect
+          :model-value="workId"
+          class="work-picker"
+          filterable
+          placeholder="选择作品"
+          aria-label="当前作品"
+          @update:model-value="(val) => onPickWork(String(val))"
+        >
+          <template #prefix>
+            <Icon icon="lucide:book-open" class="work-picker__icon" />
+          </template>
+          <ElOption v-for="item in works" :key="item.id" :label="item.title" :value="String(item.id)" />
+        </ElSelect>
         <button class="btn btn--primary" type="button" :disabled="!currentWork" @click="startCreate">
           <Icon icon="lucide:plus" />
           新建设定
@@ -847,6 +853,21 @@ const onDelete = async () => {
 
   .picker__select {
     max-width: 11rem;
+  }
+}
+.work-picker {
+  width: 13.5rem;
+}
+
+.work-picker__icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 640px) {
+  .work-picker {
+    width: 100%;
   }
 }
 </style>

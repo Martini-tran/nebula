@@ -15,6 +15,12 @@
   --el-color-primary-light-8: color-mix(in srgb, var(--color-brand) 20%, var(--color-bg-surface));
   --el-color-primary-light-9: var(--color-brand-soft);
 
+  --el-color-danger: var(--color-danger);
+  --el-color-danger-dark-2: var(--color-danger-hover);
+  --el-color-danger-light-9: color-mix(in srgb, var(--color-danger) 10%, var(--color-bg-surface));
+  --el-color-warning: var(--color-warning);
+  --el-color-success: var(--color-success);
+
   --el-bg-color: var(--color-bg-surface);
   --el-bg-color-page: var(--color-bg-canvas);
   --el-bg-color-overlay: var(--color-bg-surface);
@@ -42,7 +48,63 @@
   --el-fill-color-blank: var(--color-bg-surface);
 
   --el-border-radius-base: var(--radius-md);
+  --el-border-radius-small: var(--radius-sm);
+  --el-border-radius-round: var(--radius-lg);
+  --el-box-shadow-light: var(--shadow-md);
+  --el-box-shadow: var(--shadow-lg);
+  --el-popover-border-radius: var(--radius-lg);
   --el-font-family: inherit;
+}
+
+/* Element Plus 极简克制微调：对齐 Scribe 纸白/暮夜三套主题 */
+html:root .el-select__wrapper {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+  background-color: var(--color-bg-surface);
+}
+
+html:root .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--color-border-strong) inset;
+}
+
+html:root .el-select__wrapper.is-focused {
+  box-shadow:
+    0 0 0 1px var(--color-brand) inset,
+    0 0 0 3px var(--color-brand-soft);
+}
+
+html:root .el-select__popper.el-popper,
+html:root .el-popover.el-popper,
+html:root .el-dropdown__popper.el-popper {
+  border-radius: var(--radius-lg);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-lg);
+}
+
+html:root .el-segmented {
+  --el-segmented-bg-color: var(--color-bg-soft);
+  --el-segmented-item-selected-bg-color: var(--color-bg-surface);
+  --el-segmented-item-selected-color: var(--color-brand);
+  --el-segmented-color: var(--color-text-secondary);
+  --el-segmented-border-radius-base: var(--radius-md);
+  padding: 3px;
+}
+
+html:root .el-segmented__item-selected {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-xs);
+}
+
+html:root .el-input__wrapper {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+  background-color: var(--color-bg-surface);
+}
+
+html:root .el-input__wrapper.is-focus {
+  box-shadow:
+    0 0 0 1px var(--color-brand) inset,
+    0 0 0 3px var(--color-brand-soft);
 }
 
 /*

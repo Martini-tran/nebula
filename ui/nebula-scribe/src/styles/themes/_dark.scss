@@ -1,48 +1,48 @@
 /**
- * 深色主题（松烟夜读）
+ * 深色主题（暮夜石板黑 + 柔靛蓝点缀）
  */
 @mixin theme-dark {
-  --color-bg-canvas: #13110f;
-  --color-bg-surface: #1c1916;
-  --color-bg-soft: #25201b;
-  --color-bg-elevated: #0e0c0a;
+  --color-bg-canvas: #0e1015;
+  --color-bg-surface: #161922;
+  --color-bg-soft: #1f2430;
+  --color-bg-elevated: #090b0f;
 
-  --color-text-primary: #f1ebe0;
-  --color-text-secondary: #a89d8f;
+  --color-text-primary: #eef1f6;
+  --color-text-secondary: #949cab;
 
-  --color-border: rgba(241, 235, 224, 0.1);
-  --color-border-strong: rgba(241, 235, 224, 0.18);
-  --color-surface-highlight: rgba(255, 248, 238, 0.04);
+  --color-border: rgba(238, 241, 246, 0.09);
+  --color-border-strong: rgba(238, 241, 246, 0.16);
+  --color-surface-highlight: rgba(255, 255, 255, 0.04);
 
-  --color-brand: #eb9f55;
-  --color-brand-hover: #f4b778;
-  --color-brand-soft: rgba(235, 159, 85, 0.15);
-  --color-on-brand: #17130f;
+  --color-brand: #818cf8;
+  --color-brand-hover: #a5b4fc;
+  --color-brand-soft: rgba(129, 140, 248, 0.16);
+  --color-on-brand: #0e1015;
 
-  --color-accent: #5eead4;
-  --color-accent-hover: #99f6e4;
-  --color-accent-soft: rgba(94, 234, 212, 0.13);
-  --color-accent-text: #86efe0;
+  --color-accent: #2dd4bf;
+  --color-accent-hover: #5eead4;
+  --color-accent-soft: rgba(45, 212, 191, 0.13);
+  --color-accent-text: #5eead4;
 
   /* 语义状态色（深底高可读性） */
   --color-danger: #f87171;
   --color-danger-hover: #ef4444;
-  --color-on-danger: #1c0f0f;
-  --color-warning: #f59e0b;
+  --color-on-danger: #170d0d;
+  --color-warning: #fbbf24;
   --color-success: #4ade80;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-sm:
-    0 1px 2px rgba(0, 0, 0, 0.35),
-    0 6px 16px rgba(0, 0, 0, 0.25);
+    0 1px 2px rgba(0, 0, 0, 0.36),
+    0 6px 16px rgba(0, 0, 0, 0.26);
   --shadow-md:
-    0 4px 10px rgba(0, 0, 0, 0.35),
-    0 16px 38px rgba(0, 0, 0, 0.42);
+    0 4px 10px rgba(0, 0, 0, 0.38),
+    0 16px 38px rgba(0, 0, 0, 0.45);
   --shadow-lg:
-    0 8px 20px rgba(0, 0, 0, 0.4),
-    0 28px 68px rgba(0, 0, 0, 0.6);
+    0 8px 20px rgba(0, 0, 0, 0.45),
+    0 28px 68px rgba(0, 0, 0, 0.62);
 
   --gradient-hero:
-    radial-gradient(95% 95% at 84% -8%, rgba(235, 159, 85, 0.13), transparent 58%),
-    radial-gradient(85% 85% at 8% 12%, rgba(94, 234, 212, 0.08), transparent 56%);
+    radial-gradient(90% 90% at 82% -10%, rgba(129, 140, 248, 0.13), transparent 58%),
+    radial-gradient(80% 80% at 10% 12%, rgba(45, 212, 191, 0.07), transparent 55%);
 }

@@ -10,7 +10,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import { BubbleList, XSender } from 'vue-element-plus-x'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/preview.css'
@@ -468,14 +468,21 @@ onBeforeUnmount(() => {
           <Icon icon="lucide:panel-left-open" />
         </button>
 
-        <label v-if="!locked" class="work-select">
-          <Icon icon="lucide:book-open" />
-          <span class="sr-only">关联作品</span>
-          <select v-model="draftWorkId" :disabled="!!current">
-            <option value="">不关联作品</option>
-            <option v-for="work in works" :key="String(work.id)" :value="String(work.id)">《{{ work.title }}》</option>
-          </select>
-        </label>
+        <ElSelect
+          v-if="!locked"
+          v-model="draftWorkId"
+          class="work-select-el"
+          size="small"
+          :disabled="!!current"
+          placeholder="不关联作品"
+          aria-label="关联作品"
+        >
+          <template #prefix>
+            <Icon icon="lucide:book-open" class="work-select-el__icon" />
+          </template>
+          <ElOption label="不关联作品" value="" />
+          <ElOption v-for="work in works" :key="String(work.id)" :label="`《${work.title}》`" :value="String(work.id)" />
+        </ElSelect>
         <span
           v-else
           class="work-tag"
@@ -974,5 +981,14 @@ onBeforeUnmount(() => {
   .thread-fade-enter-from {
     transform: none;
   }
+}
+.work-select-el {
+  width: 11.5rem;
+}
+
+.work-select-el__icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--color-text-secondary);
 }
 </style>

@@ -13,9 +13,9 @@ export interface ThemePreset {
  * 新增主题时在此追加一项并在 styles/themes/ 下注册 [data-theme='...'] 即可。
  */
 export const THEME_PRESETS: readonly ThemePreset[] = [
-  { id: 'light', label: '浅色', icon: 'lucide:sun', swatch: '#f6f3ec' },
-  { id: 'paper', label: '纸张', icon: 'lucide:book-open', swatch: '#ede3cf' },
-  { id: 'dark', label: '深色', icon: 'lucide:moon', swatch: '#1c1916' },
+  { id: 'light', label: '浅色', icon: 'lucide:sun', swatch: '#f8f9fb' },
+  { id: 'paper', label: '纸张', icon: 'lucide:book-open', swatch: '#f3f0e8' },
+  { id: 'dark', label: '深色', icon: 'lucide:moon', swatch: '#161922' },
 ] as const
 
 const THEME_KEY = 'nebula-scribe-theme'
