@@ -6,7 +6,7 @@ import { ElOption, ElPopover, ElSelect } from 'element-plus'
 import { createChapter, fetchChapter, fetchToc, fetchWorkDetail, saveChapter } from '../../api/work'
 import StateBlock from '../../components/StateBlock.vue'
 import EditorRail from './components/EditorRail.vue'
-import EditorLorePanel from './components/EditorLorePanel.vue'
+import EditorSidePanel from './components/EditorSidePanel.vue'
 import EditorFindBar from './components/EditorFindBar.vue'
 import EditorSettingsPopover, { type EditorPrefs } from './components/EditorSettingsPopover.vue'
 import { countWords, formatRelative } from '../../utils/format'
@@ -104,7 +104,8 @@ watch(
 )
 
 const railCollapsed = ref(false)
-const loreOpen = ref(false)
+/** 桌面端默认展开右侧创作参考栏（本章人物 / 设定 / 时间线），告别单调空白 */
+const sidePanelOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 960 : true)
 const focusMode = ref(false)
 const settingsOpen = ref(false)
 const findOpen = ref(false)
@@ -720,16 +721,16 @@ onBeforeUnmount(() => {
             </ElPopover>
 
             <button
-              :class="['icon-btn', { 'icon-btn--active': loreOpen && !focusMode }]"
+              :class="['icon-btn', { 'icon-btn--active': sidePanelOpen && !focusMode }]"
               type="button"
-              title="设定库速查"
-              :aria-pressed="loreOpen && !focusMode"
+              title="创作参考栏（本章人物 / 设定 / 时间线）"
+              :aria-pressed="sidePanelOpen && !focusMode"
               @click="
                 focusMode = false;
-                loreOpen = !loreOpen
+                sidePanelOpen = !sidePanelOpen
               "
             >
-              <Icon icon="lucide:book-marked" />
+              <Icon icon="lucide:panel-right-open" />
             </button>
 
             <button
@@ -888,13 +889,16 @@ onBeforeUnmount(() => {
         </footer>
       </main>
 
-      <EditorLorePanel
-        v-if="loreOpen && !focusMode"
+      <EditorSidePanel
+        v-if="sidePanelOpen && !focusMode"
         class="desk__lore"
         :work-id="workId"
+        :chapter-id="chapterId"
         :content="draft.content"
-        @close="loreOpen = false"
+        :chapters="chapters"
+        @close="sidePanelOpen = false"
         @insert="insertLoreText"
+        @select-chapter="selectChapter"
       />
     </template>
   </div>

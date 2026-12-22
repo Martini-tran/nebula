@@ -17,9 +17,23 @@ const mockEventsOf = (workId: EntityId): TimelineEvent[] => {
   const key = String(workId)
   let list = mockStore.get(key)
   if (!list) {
-    list = mockTimelineEvents
-      .filter((item) => String(item.workId) === key)
-      .map((item) => ({ ...item, loreIds: [...item.loreIds] }))
+    const numId = Number(workId)
+    const exact = mockTimelineEvents.filter((item) => String(item.workId) === key)
+    const source = exact.length > 0 ? exact : mockTimelineEvents
+    list = source
+      .map((item) => {
+        // 将示范事件里的章节 ID（1001~1005）映射到当前 mock 作品对应的章节 ID（workId*1000 + 1..5）
+        const mappedChapterId =
+          item.chapterId !== null && item.chapterId !== undefined && Number.isFinite(numId)
+            ? numId * 1000 + (Number(item.chapterId) % 1000)
+            : item.chapterId ?? null
+        return {
+          ...item,
+          workId,
+          chapterId: mappedChapterId,
+          loreIds: [...item.loreIds],
+        }
+      })
       .sort((a, b) => a.sortOrder - b.sortOrder)
     mockStore.set(key, list)
   }

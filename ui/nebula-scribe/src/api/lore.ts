@@ -19,7 +19,11 @@ const mockEntriesOf = (workId: EntityId): LoreEntry[] => {
   const key = String(workId)
   let list = mockStore.get(key)
   if (!list) {
-    list = mockLore.filter((item) => item.workId === Number(workId)).map((item) => ({ ...item }))
+    const numId = Number(workId)
+    const exact = mockLore.filter((item) => item.workId === numId)
+    // 与 works.ts 的 buildVolumes(workId) 保持一致：其余 mock 作品无专属设定时复用示范设定
+    const source = exact.length > 0 ? exact : mockLore
+    list = source.map((item) => ({ ...item, workId: numId }))
     mockStore.set(key, list)
   }
   return list
