@@ -2,7 +2,21 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElOption, ElSelect } from 'element-plus'
+import {
+  ElButton,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElOption,
+  ElPopconfirm,
+  ElProgress,
+  ElSelect,
+  ElTabPane,
+  ElTabs,
+  ElTag,
+} from 'element-plus'
 import { deleteWork, fetchWorkDetail, updateWork } from '../../api/work'
 import StateBlock from '../../components/StateBlock.vue'
 import ChapterToc from './components/ChapterToc.vue'
@@ -24,6 +38,7 @@ const workId = computed(() => String(route.params.id))
 const work = ref<WorkDetail | null>(null)
 const loading = ref(true)
 const loadError = ref('')
+const activeTab = ref<'toc' | 'settings'>('toc')
 
 /** 表单用纯字符串承载，数组字段以逗号分隔编辑，提交时再拆 */
 interface FormState {
@@ -51,7 +66,7 @@ const form = reactive<FormState>({
   protagonists: '',
   targetWordCount: null,
 })
-/** 上次加载/保存后的表单快照，用于判断有没有改动 */
+
 const snapshot = ref('')
 
 const saving = ref(false)
@@ -60,7 +75,6 @@ const savedHint = ref(false)
 const submitted = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | undefined
 
-const confirmingDelete = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
 
@@ -70,8 +84,26 @@ const audienceOptions = Object.entries(WORK_AUDIENCE_LABEL) as Array<[WorkAudien
 const titleMissing = computed(() => submitted.value && !form.title.trim())
 const dirty = computed(() => JSON.stringify(form) !== snapshot.value)
 
+const progressPercent = computed(() => {
+  const target = work.value?.targetWordCount
+  if (!target || target <= 0) return null
+  return Math.min(100, Math.round(((work.value?.wordCount ?? 0) / target) * 100))
+})
+
+const statusTagType = computed<'primary' | 'success' | 'info' | 'warning'>(() => {
+  switch (work.value?.status) {
+    case 'serializing':
+      return 'primary'
+    case 'finished':
+      return 'success'
+    case 'paused':
+      return 'warning'
+    default:
+      return 'info'
+  }
+})
+
 const joinList = (values?: string[] | null) => (values ?? []).join('，')
-/** 中英文逗号、顿号都算分隔符 */
 const splitList = (value: string) =>
   value
     .split(/[,，、]/)
@@ -95,7 +127,7 @@ const fillForm = (detail: WorkDetail) => {
 const load = async () => {
   loading.value = true
   loadError.value = ''
-  confirmingDelete.value = false
+  activeTab.value = 'toc'
   try {
     const detail = await fetchWorkDetail(workId.value)
     work.value = detail
@@ -118,28 +150,28 @@ const buildRequest = (): WorkUpdateRequest => ({
   intro: form.intro.trim() || undefined,
   audience: form.audience || undefined,
   genre: form.genre.trim() || undefined,
-  tags: splitList(form.tags),
-  protagonists: splitList(form.protagonists),
-  // v-model.number 清空输入框时会得到空串
-  targetWordCount: typeof form.targetWordCount === 'number' ? form.targetWordCount : undefined,
+  tags: splitList(form.tags).slice(0, 10),
+  protagonists: splitList(form.protagonists).slice(0, 5),
+  targetWordCount: form.targetWordCount && form.targetWordCount > 0 ? form.targetWordCount : undefined,
 })
 
 const save = async () => {
   submitted.value = true
   saveError.value = ''
-  if (!form.title.trim()) {
-    return
-  }
+  if (!form.title.trim() || saving.value || !dirty.value) return
 
   saving.value = true
   try {
-    const detail = await updateWork(workId.value, buildRequest())
-    work.value = detail
-    fillForm(detail)
+    const updated = await updateWork(workId.value, buildRequest())
+    work.value = updated
+    fillForm(updated)
     submitted.value = false
     savedHint.value = true
     clearTimeout(savedTimer)
-    savedTimer = setTimeout(() => (savedHint.value = false), 2400)
+    savedTimer = setTimeout(() => {
+      savedHint.value = false
+    }, 2200)
+    ElMessage.success('作品信息已保存')
   } catch (error) {
     saveError.value = error instanceof Error ? error.message : '保存失败，请稍后重试'
   } finally {
@@ -148,18 +180,19 @@ const save = async () => {
 }
 
 const resetForm = () => {
-  if (work.value) {
-    fillForm(work.value)
-  }
+  if (!work.value) return
+  fillForm(work.value)
   submitted.value = false
   saveError.value = ''
 }
 
 const remove = async () => {
+  if (deleting.value) return
   deleting.value = true
   deleteError.value = ''
   try {
     await deleteWork(workId.value)
+    ElMessage.success('作品已移入回收站')
     await router.replace('/works')
   } catch (error) {
     deleteError.value = error instanceof Error ? error.message : '删除失败，请稍后重试'
@@ -179,12 +212,7 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
 </script>
 
 <template>
-  <div class="page">
-    <button class="btn btn--quiet back" type="button" @click="router.push('/works')">
-      <Icon icon="lucide:arrow-left" />
-      我的作品
-    </button>
-
+  <div class="page book-page">
     <StateBlock v-if="loading" state="loading" />
     <StateBlock
       v-else-if="!work"
@@ -196,260 +224,280 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
     />
 
     <template v-else>
-      <header class="head">
-        <div class="head__main">
-          <h1 class="page-title">{{ work.title }}</h1>
-          <p class="meta">
-            <span class="tag" :class="{ 'tag--brand': work.status === 'serializing', 'tag--accent': work.status === 'finished' }">
+      <header class="book-head">
+        <div class="book-head__main">
+          <div class="book-head__title-row">
+            <h1 class="page-title">{{ work.title }}</h1>
+            <ElTag :type="statusTagType" size="small" effect="plain">
               {{ WORK_STATUS_LABEL[work.status] }}
-            </span>
-            <span>{{ formatCount(work.wordCount) }} 字</span>
-            <span>{{ work.chapterCount }} 章</span>
-            <span v-if="work.updateTime">{{ formatRelative(work.updateTime) }}更新</span>
-          </p>
+            </ElTag>
+            <ElTag v-if="work.genre" type="info" size="small" effect="plain">
+              {{ work.genre }}
+            </ElTag>
+          </div>
+
+          <p v-if="work.summary" class="book-head__summary">{{ work.summary }}</p>
+
+          <div class="book-head__stats">
+            <span><Icon icon="lucide:file-text" />{{ formatCount(work.wordCount) }} 字</span>
+            <span><Icon icon="lucide:list" />{{ work.chapterCount }} 章</span>
+            <span v-if="work.updateTime"><Icon icon="lucide:clock" />{{ formatRelative(work.updateTime) }}更新</span>
+            <div v-if="progressPercent !== null" class="book-head__progress">
+              <ElProgress :percentage="progressPercent" :stroke-width="6" :show-text="false" style="width: 5.5rem" />
+              <small>{{ progressPercent }}%（目标 {{ formatCount(work.targetWordCount) }}）</small>
+            </div>
+          </div>
         </div>
-        <RouterLink class="btn btn--ghost" :to="{ path: '/lore', query: { workId } }">
-          <Icon icon="lucide:box" />
-          设定库
-        </RouterLink>
+
+        <div class="book-head__actions">
+          <ElButton type="primary" @click="router.push(`/editor/${workId}`)">
+            <Icon icon="lucide:pen-line" class="btn-icon" />
+            继续写作
+          </ElButton>
+          <ElButton @click="router.push({ path: '/lore', query: { workId } })">
+            <Icon icon="lucide:book-marked" class="btn-icon" />
+            设定库
+          </ElButton>
+          <ElButton @click="router.push({ path: '/timeline', query: { workId } })">
+            <Icon icon="lucide:clock-3" class="btn-icon" />
+            时间线
+          </ElButton>
+        </div>
       </header>
 
-      <div class="layout">
-        <section class="panel surface" aria-labelledby="info-title">
-          <h2 id="info-title" class="panel__title">作品信息</h2>
+      <ElTabs v-model="activeTab" class="book-tabs">
+        <ElTabPane label="章节目录" name="toc">
+          <div class="toc-wrap">
+            <ChapterToc :work-id="workId" @stats="onChapterStats" />
+          </div>
+        </ElTabPane>
 
-          <form class="form" novalidate @submit.prevent="save">
-            <div class="field">
-              <label class="field__label" for="work-title">
-                标题
-                <span class="field__required" aria-hidden="true">*</span>
-              </label>
-              <input
-                id="work-title"
-                v-model="form.title"
-                class="field__input"
-                :class="{ 'field__input--invalid': titleMissing }"
-                type="text"
-                maxlength="100"
-                autocomplete="off"
-                :aria-invalid="titleMissing"
-              />
-              <p v-if="titleMissing" class="field__error">请填写标题</p>
-            </div>
+        <ElTabPane label="作品设置" name="settings">
+          <div class="settings-wrap">
+            <section class="panel surface" aria-labelledby="info-title">
+              <h2 id="info-title" class="panel__title">基本信息</h2>
 
-            <div class="grid-2">
-              <div class="field">
-                <label class="field__label" for="work-status">状态</label>
-                <ElSelect id="work-status" v-model="form.status" style="width: 100%">
-                  <ElOption v-for="[value, label] in statusOptions" :key="value" :label="label" :value="value" />
-                </ElSelect>
+              <ElForm label-position="top" class="settings-form" @submit.prevent="save">
+                <ElFormItem label="作品标题" required :error="titleMissing ? '请填写标题' : ''">
+                  <ElInput v-model="form.title" maxlength="100" placeholder="输入书名" />
+                </ElFormItem>
+
+                <div class="grid-2">
+                  <ElFormItem label="连载状态">
+                    <ElSelect v-model="form.status" style="width: 100%">
+                      <ElOption v-for="[value, label] in statusOptions" :key="value" :label="label" :value="value" />
+                    </ElSelect>
+                  </ElFormItem>
+                  <ElFormItem label="目标读者">
+                    <ElSelect v-model="form.audience" placeholder="暂不设定" clearable style="width: 100%">
+                      <ElOption v-for="[value, label] in audienceOptions" :key="value" :label="label" :value="value" />
+                    </ElSelect>
+                  </ElFormItem>
+                </div>
+
+                <div class="grid-2">
+                  <ElFormItem label="题材">
+                    <ElInput v-model="form.genre" maxlength="32" placeholder="如：古代悬疑 / 东方玄幻" />
+                  </ElFormItem>
+                  <ElFormItem label="目标字数">
+                    <ElInputNumber
+                      v-model="form.targetWordCount"
+                      :min="0"
+                      :step="10000"
+                      controls-position="right"
+                      placeholder="留空表示暂不设定"
+                      style="width: 100%"
+                    />
+                  </ElFormItem>
+                </div>
+
+                <ElFormItem label="一句话简介">
+                  <ElInput v-model="form.summary" maxlength="200" placeholder="展示在作品列表与顶部" />
+                </ElFormItem>
+
+                <ElFormItem label="核心立意">
+                  <ElInput
+                    v-model="form.logline"
+                    type="textarea"
+                    :rows="2"
+                    maxlength="300"
+                    placeholder="用一句话说清这本书的核心冲突与主题"
+                  />
+                </ElFormItem>
+
+                <ElFormItem label="作品简介">
+                  <ElInput
+                    v-model="form.intro"
+                    type="textarea"
+                    :rows="4"
+                    maxlength="5000"
+                    placeholder="发布到平台时的默认简介，纯文本"
+                  />
+                </ElFormItem>
+
+                <div class="grid-2">
+                  <ElFormItem label="标签（逗号分隔，最多 10 个）">
+                    <ElInput v-model="form.tags" placeholder="悬疑，慢热" />
+                  </ElFormItem>
+                  <ElFormItem label="主角（逗号分隔，最多 5 个）">
+                    <ElInput v-model="form.protagonists" placeholder="沈砚" />
+                  </ElFormItem>
+                </div>
+
+                <p v-if="saveError" class="form__error" role="alert">{{ saveError }}</p>
+
+                <footer class="form__actions">
+                  <span v-if="savedHint" class="saved" role="status">
+                    <Icon icon="lucide:check" />
+                    已保存
+                  </span>
+                  <ElButton :disabled="!dirty || saving" @click="resetForm">撤销修改</ElButton>
+                  <ElButton type="primary" native-type="submit" :disabled="!dirty" :loading="saving">
+                    保存设置
+                  </ElButton>
+                </footer>
+              </ElForm>
+            </section>
+
+            <section class="panel surface danger" aria-labelledby="danger-title">
+              <div>
+                <h2 id="danger-title" class="danger__title">删除作品</h2>
+                <p class="danger__desc">作品会移入回收站，不会立即清除。</p>
+                <p v-if="deleteError" class="form__error" role="alert">{{ deleteError }}</p>
               </div>
-              <div class="field">
-                <label class="field__label" for="work-audience">目标读者</label>
-                <ElSelect id="work-audience" v-model="form.audience" placeholder="暂不设定" clearable style="width: 100%">
-                  <ElOption v-for="[value, label] in audienceOptions" :key="value" :label="label" :value="value" />
-                </ElSelect>
-              </div>
-            </div>
-
-            <div class="grid-2">
-              <div class="field">
-                <label class="field__label" for="work-genre">题材</label>
-                <input
-                  id="work-genre"
-                  v-model="form.genre"
-                  class="field__input"
-                  type="text"
-                  maxlength="32"
-                  placeholder="如：古代悬疑 / 东方玄幻"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="field">
-                <label class="field__label" for="work-target">目标字数</label>
-                <input
-                  id="work-target"
-                  v-model.number="form.targetWordCount"
-                  class="field__input"
-                  type="number"
-                  min="0"
-                  step="10000"
-                  placeholder="留空表示暂不设定"
-                />
-              </div>
-            </div>
-
-            <div class="field">
-              <label class="field__label" for="work-summary">一句话简介</label>
-              <input
-                id="work-summary"
-                v-model="form.summary"
-                class="field__input"
-                type="text"
-                maxlength="200"
-                placeholder="展示在作品卡片上"
-                autocomplete="off"
-              />
-            </div>
-
-            <div class="field">
-              <label class="field__label" for="work-logline">一句话立意</label>
-              <textarea
-                id="work-logline"
-                v-model="form.logline"
-                class="field__input field__input--area"
-                rows="2"
-                maxlength="300"
-                placeholder="用一句话说清这本书讲什么"
-              />
-              <p class="field__hint">只给 AI 当创作依据，不会对外展示。</p>
-            </div>
-
-            <div class="field">
-              <label class="field__label" for="work-intro">作品简介</label>
-              <textarea
-                id="work-intro"
-                v-model="form.intro"
-                class="field__input field__input--area"
-                rows="5"
-                maxlength="5000"
-                placeholder="发布到平台时的默认简介，纯文本"
-              />
-            </div>
-
-            <div class="grid-2">
-              <div class="field">
-                <label class="field__label" for="work-tags">标签</label>
-                <input
-                  id="work-tags"
-                  v-model="form.tags"
-                  class="field__input"
-                  type="text"
-                  placeholder="悬疑，慢热"
-                  autocomplete="off"
-                />
-                <p class="field__hint">用逗号分隔，最多 10 个。</p>
-              </div>
-              <div class="field">
-                <label class="field__label" for="work-protagonists">主角</label>
-                <input
-                  id="work-protagonists"
-                  v-model="form.protagonists"
-                  class="field__input"
-                  type="text"
-                  placeholder="沈砚"
-                  autocomplete="off"
-                />
-                <p class="field__hint">用逗号分隔，最多 5 个。</p>
-              </div>
-            </div>
-
-            <p v-if="saveError" class="form__error" role="alert">{{ saveError }}</p>
-
-            <footer class="form__actions">
-              <span v-if="savedHint" class="saved" role="status">
-                <Icon icon="lucide:check" />
-                已保存
-              </span>
-              <button class="btn btn--ghost" type="button" :disabled="!dirty || saving" @click="resetForm">
-                撤销修改
-              </button>
-              <button class="btn btn--primary" type="submit" :disabled="!dirty || saving">
-                <Icon v-if="saving" icon="lucide:loader-circle" class="spin" />
-                {{ saving ? '保存中…' : '保存' }}
-              </button>
-            </footer>
-          </form>
-        </section>
-
-        <aside class="side">
-          <ChapterToc :work-id="workId" @stats="onChapterStats" />
-
-          <section class="panel surface danger" aria-labelledby="danger-title">
-            <h2 id="danger-title" class="panel__title">删除作品</h2>
-            <p class="danger__desc">作品会移入回收站，不会立即清除。</p>
-            <p v-if="deleteError" class="form__error" role="alert">{{ deleteError }}</p>
-            <div v-if="!confirmingDelete">
-              <button class="btn btn--danger-ghost" type="button" @click="confirmingDelete = true">
-                <Icon icon="lucide:trash-2" />
-                删除这部作品
-              </button>
-            </div>
-            <div v-else class="danger__confirm">
-              <p class="danger__ask">确定删除《{{ work.title }}》？</p>
-              <div class="danger__actions">
-                <button class="btn btn--ghost" type="button" :disabled="deleting" @click="confirmingDelete = false">
-                  取消
-                </button>
-                <button class="btn btn--danger" type="button" :disabled="deleting" @click="remove">
-                  <Icon v-if="deleting" icon="lucide:loader-circle" class="spin" />
-                  {{ deleting ? '删除中…' : '确认删除' }}
-                </button>
-              </div>
-            </div>
-          </section>
-        </aside>
-      </div>
+              <ElPopconfirm
+                :title="`确定删除《${work.title}》吗？`"
+                confirm-button-text="确认删除"
+                cancel-button-text="取消"
+                confirm-button-type="danger"
+                @confirm="remove"
+              >
+                <template #reference>
+                  <ElButton type="danger" plain :loading="deleting">
+                    <Icon icon="lucide:trash-2" class="btn-icon" />
+                    删除这部作品
+                  </ElButton>
+                </template>
+              </ElPopconfirm>
+            </section>
+          </div>
+        </ElTabPane>
+      </ElTabs>
     </template>
   </div>
 </template>
 
 <style scoped lang="scss">
-.back {
-  margin-bottom: 1rem;
-  padding-inline: 0.4rem;
+.book-page {
+  max-width: 66rem;
 }
 
-.back svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.head {
+.book-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
 }
 
-.head .btn svg {
-  width: 1rem;
-  height: 1rem;
+.book-head__main {
+  flex: 1;
+  min-width: 16rem;
 }
 
-.meta {
+.book-head__title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 1rem;
+  gap: 0.55rem;
+}
+
+.book-head__summary {
   margin-top: 0.5rem;
-  font-size: 0.9rem;
+  max-width: 42rem;
+  font-size: 0.92rem;
+  line-height: 1.65;
   color: var(--color-text-secondary);
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 20rem;
-  gap: 1.5rem;
-  align-items: start;
+.book-head__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1.1rem;
+  margin-top: 0.75rem;
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.book-head__stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.book-head__stats svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.book-head__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.book-head__progress small {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.book-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.btn-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-right: 0.35rem;
+}
+
+.toc-wrap {
+  padding-top: 0.35rem;
+}
+
+.settings-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 48rem;
+  padding-top: 0.35rem;
 }
 
 .panel__title {
-  padding: 1.1rem 1.35rem 0;
-  font-size: 1.05rem;
+  padding: 1.15rem 1.35rem 0;
+  font-size: 1rem;
   font-weight: 700;
+}
+
+.settings-form {
+  padding: 1.15rem 1.35rem 1.35rem;
 }
 
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.15rem;
+  gap: 0 1.15rem;
 }
 
 .form__actions {
   align-items: center;
+  padding-top: 0.5rem;
 }
 
 .saved {
@@ -457,56 +505,37 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
   align-items: center;
   gap: 0.3rem;
   margin-right: auto;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: var(--color-accent-text);
 }
 
 .saved svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .danger {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-bottom: 1.35rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.15rem 1.35rem;
 }
 
-.danger > :not(.panel__title) {
-  margin-inline: 1.35rem;
+.danger__title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
-.danger__desc,
-.danger__ask {
-  font-size: 0.88rem;
+.danger__desc {
+  margin-top: 0.25rem;
+  font-size: 0.84rem;
   color: var(--color-text-secondary);
 }
 
-.danger__ask {
-  color: var(--color-text-primary);
-  font-weight: 600;
-  margin-bottom: 0.6rem;
-}
-
-.danger__actions {
-  display: flex;
-  gap: 0.6rem;
-}
-
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }

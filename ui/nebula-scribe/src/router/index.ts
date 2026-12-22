@@ -10,9 +10,10 @@ declare module 'vue-router' {
 }
 
 /**
- * 两套外壳：
- * - DefaultLayout：带页头页脚的常规页面。
- * - 写作台 /editor 与创作对话 /chat 独占全屏，不套外壳，避免页头挤占正文空间。
+ * 三套外壳：
+ * - DefaultLayout：带页头页脚的公开展示页（首页 /）。
+ * - WorkspaceLayout：工具型左导航工作区（作品、设定库、时间线、灵感）。
+ * - 独立无壳：登录页 /login、写作台 /editor 与创作对话 /chat。
  */
 const router = createRouter({
   history: createWebHistory(),
@@ -31,6 +32,12 @@ const router = createRouter({
           name: 'home',
           component: () => import('../views/home/index.vue'),
         },
+      ],
+    },
+    {
+      path: '/',
+      component: () => import('../layouts/WorkspaceLayout.vue'),
+      children: [
         {
           path: 'works',
           name: 'works',
@@ -47,6 +54,12 @@ const router = createRouter({
           path: 'lore',
           name: 'lore',
           component: () => import('../views/lore/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
+          path: 'timeline',
+          name: 'timeline',
+          component: () => import('../views/timeline/index.vue'),
           meta: { requiresAuth: true },
         },
         {

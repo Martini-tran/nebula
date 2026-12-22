@@ -149,6 +149,10 @@ const onNav = (item: NavItem) => {
                 <Icon icon="lucide:book-marked" />
                 设定库
               </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/timeline')">
+                <Icon icon="lucide:clock-3" />
+                时间线
+              </button>
             </div>
 
             <div class="avatar-pop__section">
