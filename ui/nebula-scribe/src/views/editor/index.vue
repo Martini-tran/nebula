@@ -5,6 +5,9 @@ import { Icon } from '@iconify/vue'
 import { createChapter, fetchChapter, fetchToc, fetchWorkDetail, saveChapter } from '../../api/work'
 import StateBlock from '../../components/StateBlock.vue'
 import EditorRail from './components/EditorRail.vue'
+import EditorLorePanel from './components/EditorLorePanel.vue'
+import EditorFindBar from './components/EditorFindBar.vue'
+import EditorSettingsPopover, { type EditorPrefs } from './components/EditorSettingsPopover.vue'
 import { countWords, formatRelative } from '../../utils/format'
 import { ApiError } from '../../utils/request'
 import { groupToc, sameId } from '../../utils/toc'
@@ -63,6 +66,114 @@ const conflict = ref(false)
 const lastSavedAt = ref<string | null>(null)
 const creating = ref(false)
 const railOpen = ref(false)
+
+// ------------------------------------------------------------------ 写作台增强状态（侧栏 / 专注 / 排版 / 查找 / 今日目标）
+
+const PREFS_KEY = 'scribe:editor-prefs'
+const DEFAULT_PREFS: EditorPrefs = {
+  fontFamily: 'serif',
+  fontSize: 17,
+  lineHeight: 2.0,
+  measure: 'medium',
+  indentParagraph: true,
+  dailyGoal: 2000,
+}
+
+const loadPrefs = (): EditorPrefs => {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY)
+    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<EditorPrefs>) } : { ...DEFAULT_PREFS }
+  } catch {
+    return { ...DEFAULT_PREFS }
+  }
+}
+
+const prefs = ref<EditorPrefs>(loadPrefs())
+watch(
+  prefs,
+  (val) => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(val))
+    } catch {
+      // ignore storage errors
+    }
+    autosizeAll()
+  },
+  { deep: true },
+)
+
+const railCollapsed = ref(false)
+const loreOpen = ref(false)
+const focusMode = ref(false)
+const settingsOpen = ref(false)
+const findOpen = ref(false)
+const findShowReplace = ref(false)
+const findBarRef = ref<InstanceType<typeof EditorFindBar> | null>(null)
+const settingsAnchorRef = ref<HTMLElement | null>(null)
+
+const MEASURE_MAP: Record<EditorPrefs['measure'], string> = {
+  narrow: '34rem',
+  medium: '38rem',
+  wide: '46rem',
+}
+
+const sheetStyle = computed(() => ({
+  '--editor-font-family': prefs.value.fontFamily === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)',
+  '--editor-font-size': `${prefs.value.fontSize}px`,
+  '--editor-line-height': String(prefs.value.lineHeight),
+  '--editor-measure': MEASURE_MAP[prefs.value.measure],
+}))
+
+/** 今日码字统计（按本地日期存 localStorage，统计净增字数） */
+const todayKey = () => {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `scribe:daily-words:${y}-${m}-${d}`
+}
+
+const readDailyWords = (): number => {
+  try {
+    const raw = localStorage.getItem(todayKey())
+    const num = raw ? Number(raw) : 0
+    return Number.isFinite(num) && num > 0 ? num : 0
+  } catch {
+    return 0
+  }
+}
+
+const dailyWords = ref(readDailyWords())
+let lastTrackedWords = 0
+let trackingChapterId: string | null = null
+
+const persistDailyWords = (val: number) => {
+  try {
+    localStorage.setItem(todayKey(), String(Math.max(0, val)))
+  } catch {
+    // ignore
+  }
+}
+
+const dailyPercent = computed(() => {
+  const goal = Math.max(100, prefs.value.dailyGoal)
+  return Math.min(100, Math.round((dailyWords.value / goal) * 100))
+})
+
+/** 按目录顺序拍平的章节列表，用于上一章 / 下一章导航 */
+const orderedChapters = computed(() => groups.value.flatMap((g) => g.chapters))
+const currentIndex = computed(() =>
+  orderedChapters.value.findIndex((c) => String(c.id) === String(chapterId.value)),
+)
+const prevChapter = computed(() => (currentIndex.value > 0 ? orderedChapters.value[currentIndex.value - 1] ?? null : null))
+const nextChapter = computed(() =>
+  currentIndex.value >= 0 && currentIndex.value < orderedChapters.value.length - 1
+    ? orderedChapters.value[currentIndex.value + 1] ?? null
+    : null,
+)
+
+/** 预计阅读时长（中文约 450 字/分钟） */
+const readMinutes = computed(() => (words.value === 0 ? 0 : Math.max(1, Math.round(words.value / 450))))
 
 /** 本机草稿：进入章节时发现与服务端不同，就提示恢复 */
 const localDraft = ref<(Fields & { at: string }) | null>(null)
@@ -151,6 +262,8 @@ const applyServer = (detail: ChapterDetail) => {
   }
   Object.assign(saved, fields)
   Object.assign(draft, fields)
+  trackingChapterId = String(detail.id)
+  lastTrackedWords = countWords(fields.content)
   revision.value = detail.revision
   saveError.value = ''
   conflict.value = false
@@ -286,6 +399,15 @@ watch(
   draft,
   () => {
     if (!chapter.value || !dirty.value) return
+    if (trackingChapterId === String(chapter.value.id)) {
+      const currentCount = countWords(draft.content)
+      const delta = currentCount - lastTrackedWords
+      if (delta !== 0) {
+        lastTrackedWords = currentCount
+        dailyWords.value = Math.max(0, dailyWords.value + delta)
+        persistDailyWords(dailyWords.value)
+      }
+    }
     writeLocalDraft()
     if (savableKeys.value.length === 0) return
     if (conflict.value) return
@@ -379,9 +501,107 @@ const newChapter = async () => {
 }
 
 const onKeydown = (event: KeyboardEvent) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+  const mod = event.ctrlKey || event.metaKey
+  const key = event.key.toLowerCase()
+  if (mod && key === 's') {
     event.preventDefault()
     void flush()
+  } else if (mod && !event.shiftKey && key === 'f') {
+    if (!chapter.value) return
+    event.preventDefault()
+    findShowReplace.value = false
+    findOpen.value = true
+    nextTick(() => findBarRef.value?.focusInput())
+  } else if (mod && key === 'h') {
+    if (!chapter.value) return
+    event.preventDefault()
+    findShowReplace.value = true
+    findOpen.value = true
+    nextTick(() => findBarRef.value?.focusInput())
+  } else if (mod && event.shiftKey && key === 'f') {
+    event.preventDefault()
+    focusMode.value = !focusMode.value
+    if (focusMode.value) settingsOpen.value = false
+  } else if (mod && key === '\\') {
+    event.preventDefault()
+    railCollapsed.value = !railCollapsed.value
+  } else if (event.key === 'Escape') {
+    if (findOpen.value) {
+      findOpen.value = false
+    } else if (settingsOpen.value) {
+      settingsOpen.value = false
+    } else if (focusMode.value) {
+      focusMode.value = false
+    }
+  }
+}
+
+/** 在正文中选中指定区间并滚入视野（供查找替换调用） */
+const selectContentRange = (start: number, end: number) => {
+  const el = contentEl.value
+  if (!el) return
+  el.focus()
+  el.setSelectionRange(start, end)
+  // 粗略估算行位置并滚动容器，让高亮处位于视野中上部
+  const before = draft.content.slice(0, start)
+  const ratio = draft.content.length > 0 ? before.length / draft.content.length : 0
+  const scrollBox = el.closest('.stage__scroll')
+  if (scrollBox) {
+    const targetTop = Math.max(0, el.offsetTop + el.scrollHeight * ratio - scrollBox.clientHeight * 0.35)
+    scrollBox.scrollTo({ top: targetTop, behavior: 'smooth' })
+  }
+}
+
+const replaceContent = (nextText: string, selectStart?: number, selectEnd?: number) => {
+  draft.content = nextText
+  nextTick(() => {
+    autosize(contentEl.value)
+    if (typeof selectStart === 'number' && typeof selectEnd === 'number') {
+      selectContentRange(selectStart, selectEnd)
+    }
+  })
+}
+
+/** 将设定名插入正文光标处 */
+const insertLoreText = (text: string) => {
+  if (!chapter.value) return
+  const el = contentEl.value
+  if (!el) {
+    draft.content += text
+    autosizeAll()
+    return
+  }
+  const start = el.selectionStart ?? draft.content.length
+  const end = el.selectionEnd ?? start
+  draft.content = draft.content.slice(0, start) + text + draft.content.slice(end)
+  nextTick(() => {
+    autosize(el)
+    el.focus()
+    const pos = start + text.length
+    el.setSelectionRange(pos, pos)
+  })
+}
+
+/** 一键整理本章排版：去除行尾空格、合并连续空行、按设置决定是否段首缩进两格 */
+const formatChapterContent = () => {
+  if (!chapter.value || !draft.content.trim()) return
+  const indent = prefs.value.indentParagraph ? '\u3000\u3000' : ''
+  const paragraphs = draft.content
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((line) => line.replace(/^[\s\u3000]+/, '').replace(/[\s\u3000]+$/, ''))
+    .filter(Boolean)
+    .map((line) => `${indent}${line}`)
+  draft.content = paragraphs.join('\n\n')
+  settingsOpen.value = false
+  nextTick(() => autosize(contentEl.value))
+}
+
+const onDocumentClick = (event: MouseEvent) => {
+  if (!settingsOpen.value) return
+  const anchor = settingsAnchorRef.value
+  if (anchor && !anchor.contains(event.target as Node)) {
+    settingsOpen.value = false
   }
 }
 
@@ -394,17 +614,28 @@ const onBeforeUnload = (event: BeforeUnloadEvent) => {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  document.addEventListener('mousedown', onDocumentClick)
 })
 
 onBeforeUnmount(() => {
   clearTimeout(saveTimer)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  document.removeEventListener('mousedown', onDocumentClick)
 })
 </script>
 
 <template>
-  <div :class="['desk', { 'desk--rail-open': railOpen }]">
+  <div
+    :class="[
+      'desk',
+      {
+        'desk--rail-open': railOpen,
+        'desk--rail-collapsed': railCollapsed || focusMode,
+        'desk--focus': focusMode,
+      },
+    ]"
+  >
     <StateBlock v-if="pageLoading" state="loading" class="desk__full" />
     <StateBlock
       v-else-if="pageError"
@@ -435,6 +666,15 @@ onBeforeUnmount(() => {
           <button class="icon-btn stage__toc" type="button" title="章节目录" aria-label="章节目录" @click="railOpen = true">
             <Icon icon="lucide:list" />
           </button>
+          <button
+            class="icon-btn stage__rail-toggle"
+            type="button"
+            :title="railCollapsed ? '展开章节目录 (Ctrl+\\)' : '收起章节目录 (Ctrl+\\)'"
+            :aria-pressed="!railCollapsed"
+            @click="railCollapsed = !railCollapsed"
+          >
+            <Icon :icon="railCollapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'" />
+          </button>
           <span class="stage__crumb">
             {{ workTitle }}<template v-if="currentVolume"> / {{ currentVolume.title }}</template
             ><template v-if="chapter"> / <b>{{ draft.title || '未命名章节' }}</b></template>
@@ -443,11 +683,13 @@ onBeforeUnmount(() => {
           <template v-if="chapter">
             <label class="status">
               <span class="sr-only">章节状态</span>
-              <select v-model="draft.status" class="status__select">
+              <select v-model="draft.status" class="ui-select ui-select--sm">
                 <option v-for="[value, label] in STATUS_OPTIONS" :key="value" :value="value">{{ label }}</option>
               </select>
             </label>
-            <span class="stage__words">{{ words.toLocaleString() }} 字</span>
+            <span class="stage__words" :title="`预计阅读约 ${readMinutes} 分钟`">
+              {{ words.toLocaleString() }} 字
+            </span>
             <span
               :class="['save-state', `save-state--${saveState.tone}`]"
               role="status"
@@ -456,8 +698,74 @@ onBeforeUnmount(() => {
               <Icon :icon="saveState.icon" :class="{ spin: saving }" />
               {{ saveState.text }}
             </span>
+
+            <span class="stage__divider" aria-hidden="true" />
+
+            <button
+              :class="['icon-btn', { 'icon-btn--active': findOpen }]"
+              type="button"
+              title="查找与替换 (Ctrl+F / Ctrl+H)"
+              @click="
+                findOpen = !findOpen;
+                if (findOpen) nextTick(() => findBarRef?.focusInput())
+              "
+            >
+              <Icon icon="lucide:search" />
+            </button>
+
+            <div ref="settingsAnchorRef" class="prefs-anchor">
+              <button
+                :class="['icon-btn', { 'icon-btn--active': settingsOpen }]"
+                type="button"
+                title="排版与外观设置"
+                :aria-expanded="settingsOpen"
+                @click="settingsOpen = !settingsOpen"
+              >
+                <Icon icon="lucide:type" />
+              </button>
+              <EditorSettingsPopover
+                v-if="settingsOpen"
+                v-model:prefs="prefs"
+                class="prefs-anchor__pop"
+                @format-content="formatChapterContent"
+              />
+            </div>
+
+            <button
+              :class="['icon-btn', { 'icon-btn--active': loreOpen && !focusMode }]"
+              type="button"
+              title="设定库速查"
+              :aria-pressed="loreOpen && !focusMode"
+              @click="
+                focusMode = false;
+                loreOpen = !loreOpen
+              "
+            >
+              <Icon icon="lucide:book-marked" />
+            </button>
+
+            <button
+              :class="['icon-btn', { 'icon-btn--active': focusMode }]"
+              type="button"
+              :title="focusMode ? '退出专注模式 (Esc)' : '专注模式 (Ctrl+Shift+F)'"
+              :aria-pressed="focusMode"
+              @click="focusMode = !focusMode"
+            >
+              <Icon :icon="focusMode ? 'lucide:minimize-2' : 'lucide:maximize-2'" />
+            </button>
           </template>
         </header>
+
+        <div v-if="chapter && findOpen" class="find-anchor">
+          <EditorFindBar
+            ref="findBarRef"
+            :content="draft.content"
+            v-model:show-replace="findShowReplace"
+            @close="findOpen = false"
+            @select-range="selectContentRange"
+            @replace-content="replaceContent"
+          />
+        </div>
 
         <div v-if="chapter && (conflict || saveError || localDraft)" class="notice-wrap">
           <div v-if="conflict" class="notice notice--warn" role="alert">
@@ -490,7 +798,12 @@ onBeforeUnmount(() => {
           />
           <StateBlock v-else-if="chapterError" state="error" :description="chapterError" />
           <Transition v-else name="sheet" mode="out-in" appear @enter="onSheetEnter">
-            <article v-if="chapter" :key="String(chapter.id)" :class="['sheet', { 'sheet--loading': chapterLoading }]">
+            <article
+              v-if="chapter"
+              :key="String(chapter.id)"
+              :style="sheetStyle"
+              :class="['sheet', { 'sheet--loading': chapterLoading }]"
+            >
               <label class="sr-only" for="chapter-title">章节标题</label>
               <textarea
                 id="chapter-title"
@@ -524,10 +837,77 @@ onBeforeUnmount(() => {
                 spellcheck="false"
                 @input="autosize(contentEl)"
               />
+
+              <nav class="sheet__nav" aria-label="章节切换">
+                <button
+                  v-if="prevChapter"
+                  class="sheet__nav-btn"
+                  type="button"
+                  @click="selectChapter(prevChapter.id)"
+                >
+                  <Icon icon="lucide:arrow-left" />
+                  <span>
+                    <small>上一章</small>
+                    <strong>{{ prevChapter.title }}</strong>
+                  </span>
+                </button>
+                <span v-else />
+
+                <button
+                  v-if="nextChapter"
+                  class="sheet__nav-btn sheet__nav-btn--next"
+                  type="button"
+                  @click="selectChapter(nextChapter.id)"
+                >
+                  <span>
+                    <small>下一章</small>
+                    <strong>{{ nextChapter.title }}</strong>
+                  </span>
+                  <Icon icon="lucide:arrow-right" />
+                </button>
+                <button
+                  v-else
+                  class="sheet__nav-btn sheet__nav-btn--next sheet__nav-btn--create"
+                  type="button"
+                  :disabled="creating"
+                  @click="newChapter"
+                >
+                  <span>
+                    <small>写完这一章了？</small>
+                    <strong>{{ creating ? '创建中…' : '新建下一章' }}</strong>
+                  </span>
+                  <Icon icon="lucide:plus" />
+                </button>
+              </nav>
             </article>
           </Transition>
         </div>
+
+        <footer v-if="chapter" class="stage__foot">
+          <div class="goal" :title="`今日净增 ${dailyWords.toLocaleString()} 字 / 目标 ${prefs.dailyGoal.toLocaleString()} 字`">
+            <span class="goal__text">
+              今日 <b>{{ dailyWords.toLocaleString() }}</b> / {{ prefs.dailyGoal.toLocaleString() }} 字
+            </span>
+            <span class="goal__bar" aria-hidden="true">
+              <i :style="{ width: `${dailyPercent}%` }" />
+            </span>
+            <span class="goal__pct">{{ dailyPercent }}%</span>
+          </div>
+          <span class="stage__foot-sep" aria-hidden="true">·</span>
+          <span class="stage__foot-meta">本章 {{ words.toLocaleString() }} 字 · 约 {{ readMinutes }} 分钟读完</span>
+          <span class="stage__spacer" />
+          <span class="stage__foot-hint">Ctrl+S 保存 · Ctrl+F 查找 · Ctrl+Shift+F 专注</span>
+        </footer>
       </main>
+
+      <EditorLorePanel
+        v-if="loreOpen && !focusMode"
+        class="desk__lore"
+        :work-id="workId"
+        :content="draft.content"
+        @close="loreOpen = false"
+        @insert="insertLoreText"
+      />
     </template>
   </div>
 </template>
@@ -547,9 +927,22 @@ onBeforeUnmount(() => {
 
 .desk__rail {
   flex-shrink: 0;
+  transition: width var(--duration-panel) var(--ease-soft), opacity var(--duration-leave) var(--ease-soft);
+}
+
+.desk--rail-collapsed .desk__rail {
+  width: 0;
+  overflow: hidden;
+  border-right-width: 0;
+  opacity: 0;
+}
+
+.desk__lore {
+  flex-shrink: 0;
 }
 
 .stage {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -559,15 +952,53 @@ onBeforeUnmount(() => {
 .stage__bar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  min-height: 3.25rem;
-  padding: 0.5rem 1.25rem;
+  gap: 0.55rem;
+  min-height: 3.35rem;
+  padding: 0.5rem 1.1rem;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  transition: opacity var(--duration-leave) var(--ease-soft);
+}
+
+.desk--focus .stage__bar {
+  background: var(--color-bg-canvas);
+  border-bottom-color: transparent;
+  opacity: 0.35;
+}
+
+.desk--focus .stage__bar:hover,
+.desk--focus .stage__bar:focus-within {
+  opacity: 1;
 }
 
 .stage__toc {
   display: none;
+}
+
+.stage__divider {
+  width: 1px;
+  height: 1.15rem;
+  background: var(--color-border);
+  margin-inline: 0.15rem;
+}
+
+.prefs-anchor {
+  position: relative;
+}
+
+.prefs-anchor__pop {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 40;
+}
+
+.find-anchor {
+  position: absolute;
+  top: 3.6rem;
+  right: 1.25rem;
+  z-index: 35;
 }
 
 .stage__crumb {
@@ -594,20 +1025,6 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.status__select {
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-canvas);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.status__select:focus {
-  outline: none;
-  border-color: var(--color-brand);
-}
-
 .save-state {
   display: inline-flex;
   align-items: center;
@@ -632,7 +1049,7 @@ onBeforeUnmount(() => {
 }
 
 .save-state--warn {
-  color: #d97706;
+  color: var(--color-warning);
 }
 
 .notice-wrap {
@@ -664,22 +1081,17 @@ onBeforeUnmount(() => {
 }
 
 .notice--warn {
-  border-color: color-mix(in srgb, #d97706 45%, var(--color-border));
-  background: color-mix(in srgb, #d97706 8%, var(--color-bg-surface));
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-warning) 8%, var(--color-bg-surface));
 }
 
 .notice--warn > svg {
-  color: #d97706;
+  color: var(--color-warning);
 }
 
 .notice__text {
   flex: 1;
   min-width: 12rem;
-}
-
-.btn--sm {
-  padding: 0.3rem 0.7rem;
-  font-size: 0.82rem;
 }
 
 .stage__scroll {
@@ -691,10 +1103,18 @@ onBeforeUnmount(() => {
 .sheet {
   display: flex;
   flex-direction: column;
-  max-width: calc(var(--measure-prose) + 4rem);
-  margin: 0 auto;
-  padding: 2.5rem 2rem 40vh;
-  transition: opacity var(--duration-leave) var(--ease-soft);
+  max-width: calc(var(--editor-measure, var(--measure-prose)) + 6.5rem);
+  margin: 1.75rem auto 20vh;
+  padding: 2.75rem 3.25rem 3.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-surface);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-sm);
+  transition:
+    opacity var(--duration-leave) var(--ease-soft),
+    max-width var(--duration-panel) var(--ease-soft);
 }
 
 .sheet--loading {
@@ -722,48 +1142,162 @@ onBeforeUnmount(() => {
 
 .sheet__title {
   font-family: var(--font-serif);
-  font-size: 1.6rem;
+  font-size: 1.72rem;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
 }
 
 .sheet__synopsis {
-  margin-top: 0.75rem;
-  padding: 0.6rem 0.8rem !important;
-  border-left: 3px solid var(--color-border) !important;
+  margin-top: 0.9rem;
+  padding: 0.7rem 0.95rem !important;
+  border-left: 3px solid color-mix(in srgb, var(--color-brand) 45%, var(--color-border)) !important;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: color-mix(in srgb, var(--color-bg-soft) 52%, transparent) !important;
   font-size: 0.9rem;
-  line-height: 1.7;
+  line-height: 1.75;
   color: var(--color-text-secondary);
 }
 
 .sheet__content {
   min-height: 50vh;
   margin-top: 1.75rem;
-  font-family: var(--font-serif);
-  font-size: 1.08rem;
-  line-height: 2;
+  font-family: var(--editor-font-family, var(--font-serif));
+  font-size: var(--editor-font-size, 1.08rem);
+  line-height: var(--editor-line-height, 2);
 }
 
-.icon-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border: 0;
+.sheet__nav {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 4rem;
+  padding-top: 1.75rem;
+  border-top: 1px dashed var(--color-border);
+}
+
+.sheet__nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: 48%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: none;
-  color: var(--color-text-secondary);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  text-align: left;
   cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
 }
 
-.icon-btn:hover {
-  background: var(--color-bg-soft);
+.sheet__nav-btn:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  transform: translateY(-1px);
+}
+
+.sheet__nav-btn--next {
+  text-align: right;
+}
+
+.sheet__nav-btn--create {
+  border-style: dashed;
+  color: var(--color-brand);
+}
+
+.sheet__nav-btn span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sheet__nav-btn small {
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}
+
+.sheet__nav-btn strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet__nav-btn svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.sheet__nav-btn--create svg {
+  color: var(--color-brand);
+}
+
+.stage__foot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.15rem;
+  padding: 0.25rem 1.25rem;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--duration-leave) var(--ease-soft);
+}
+
+.desk--focus .stage__foot {
+  background: var(--color-bg-canvas);
+  border-top-color: transparent;
+  opacity: 0.35;
+}
+
+.desk--focus .stage__foot:hover {
+  opacity: 1;
+}
+
+.goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.goal__text b {
   color: var(--color-text-primary);
 }
 
-.icon-btn svg {
-  width: 1.1rem;
-  height: 1.1rem;
+.goal__bar {
+  display: inline-block;
+  width: 4.5rem;
+  height: 0.32rem;
+  border-radius: 999px;
+  background: var(--color-bg-soft);
+  overflow: hidden;
+}
+
+.goal__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-accent);
+  transition: width 0.25s var(--ease-soft);
+}
+
+.goal__pct {
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.stage__foot-sep {
+  opacity: 0.45;
+}
+
+.stage__foot-hint {
+  opacity: 0.75;
 }
 
 .sr-only {
@@ -814,6 +1348,26 @@ onBeforeUnmount(() => {
     display: inline-grid;
   }
 
+  .stage__rail-toggle,
+  .stage__divider,
+  .stage__foot-hint,
+  .stage__foot-sep,
+  .stage__foot-meta {
+    display: none;
+  }
+
+  .desk__lore {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 32;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .desk--rail-collapsed .desk__rail {
+    width: 16rem;
+    opacity: 1;
+  }
+
   .desk__rail {
     position: fixed;
     inset: 0 auto 0 0;
@@ -845,7 +1399,12 @@ onBeforeUnmount(() => {
   }
 
   .sheet {
-    padding: 1.75rem 1rem 40vh;
+    margin: 0 auto;
+    padding: 1.75rem 1.1rem 25vh;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 }
 

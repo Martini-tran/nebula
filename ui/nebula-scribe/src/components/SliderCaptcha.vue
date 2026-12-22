@@ -312,7 +312,7 @@ onMounted(load)
 }
 
 .captcha__track--failed .captcha__handle {
-  background: #dc2626;
+  background: var(--color-danger);
 }
 
 .captcha__handle svg,

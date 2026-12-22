@@ -31,14 +31,14 @@ const BASE = '/scribe'
  * 作品与目录分模块接入后端，各自可单独切 mock（见 .env 的 VITE_REAL_MODULES）。
  * 卷与章节同属「目录」，结构操作互相牵连，共用 chapters 一个开关。
  */
-const WORKS_MOCK = useMockFor('works')
-const CHAPTERS_MOCK = useMockFor('chapters')
+const isWorksMock = () => useMockFor('works')
+const isChaptersMock = () => useMockFor('chapters')
 
 /** 分页查询我的作品。 */
 export const fetchWorks = async (
   query: WorkPageQuery = {},
 ): Promise<PageResult<WorkListItem>> => {
-  if (WORKS_MOCK) {
+  if (isWorksMock()) {
     const keyword = query.keyword?.trim()
     let records = [...mockWorks]
 
@@ -76,7 +76,7 @@ export const fetchWorks = async (
 
 /** 作品详情（含卷章树）。 */
 export const fetchWorkDetail = async (id: EntityId): Promise<WorkDetail> => {
-  if (WORKS_MOCK) {
+  if (isWorksMock()) {
     const detail = mockWorkDetails[Number(id)]
     if (!detail) {
       throw new Error('作品不存在')
@@ -89,7 +89,7 @@ export const fetchWorkDetail = async (id: EntityId): Promise<WorkDetail> => {
 
 /** 新建作品。 */
 export const createWork = async (body: WorkCreateRequest): Promise<WorkListItem> => {
-  if (WORKS_MOCK) {
+  if (isWorksMock()) {
     const created: WorkListItem = {
       id: Date.now(),
       title: body.title,
@@ -111,7 +111,7 @@ export const createWork = async (body: WorkCreateRequest): Promise<WorkListItem>
 
 /** 修改作品（整表单覆盖）。 */
 export const updateWork = async (id: EntityId, body: WorkUpdateRequest): Promise<WorkDetail> => {
-  if (WORKS_MOCK) {
+  if (isWorksMock()) {
     const detail = mockWorkDetails[Number(id)]
     if (!detail) {
       throw new Error('作品不存在')
@@ -124,7 +124,7 @@ export const updateWork = async (id: EntityId, body: WorkUpdateRequest): Promise
 
 /** 删除作品（移入回收站）。 */
 export const deleteWork = async (id: EntityId): Promise<void> => {
-  if (WORKS_MOCK) {
+  if (isWorksMock()) {
     await delay(null)
     return
   }
@@ -195,7 +195,7 @@ const sameMembers = (ids: EntityId[], expected: EntityId[]) => {
 
 /** 章节目录（不含正文）。 */
 export const fetchChapters = async (workId: EntityId): Promise<ChapterListItem[]> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     return delay(mockToc(workId).chapters)
   }
 
@@ -204,7 +204,7 @@ export const fetchChapters = async (workId: EntityId): Promise<ChapterListItem[]
 
 /** 作品的卷，按排序值升序。 */
 export const fetchVolumes = async (workId: EntityId): Promise<Volume[]> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     return delay(mockToc(workId).volumes)
   }
 
@@ -224,7 +224,7 @@ export const createChapter = async (
   workId: EntityId,
   options: { title?: string; volumeId?: EntityId | null } = {},
 ): Promise<ChapterDetail> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const list = mockChaptersOf(workId)
     const volumeId = options.volumeId ?? bySort(mockVolumesOf(workId)).at(-1)?.id ?? null
     const siblings = bySort(list.filter((c) => sameVolume(c.volumeId, volumeId)))
@@ -253,7 +253,7 @@ export const createChapter = async (
 
 /** 章节详情（含正文）。 */
 export const fetchChapter = async (workId: EntityId, chapterId: EntityId): Promise<ChapterDetail> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     return delay({ ...findMockChapter(workId, chapterId) })
   }
 
@@ -266,7 +266,7 @@ export const saveChapter = async (
   chapterId: EntityId,
   body: ChapterSaveRequest,
 ): Promise<ChapterDetail> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     await delay(null, 420)
     const chapter = findMockChapter(workId, chapterId)
     if (String(chapter.revision) !== String(body.revision)) {
@@ -292,7 +292,7 @@ export const saveChapter = async (
 
 /** 删除章节（移入回收站）。 */
 export const deleteChapter = async (workId: EntityId, chapterId: EntityId): Promise<void> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const list = mockChaptersOf(workId)
     const index = list.findIndex((c) => String(c.id) === String(chapterId))
     if (index >= 0) list.splice(index, 1)
@@ -308,7 +308,7 @@ export const createVolume = async (
   workId: EntityId,
   body: { title?: string; synopsis?: string } = {},
 ): Promise<Volume> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const volumes = mockVolumesOf(workId)
     const created: Volume = {
       id: Date.now(),
@@ -334,7 +334,7 @@ export const updateVolume = async (
   volumeId: EntityId,
   body: { title: string; synopsis?: string | null },
 ): Promise<Volume> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const volume = findMockVolume(workId, volumeId)
     if (!body.title.trim()) {
       throw new ApiError('卷名不能为空', 400)
@@ -350,7 +350,7 @@ export const updateVolume = async (
 
 /** 删除卷：只删卷不删章节，章节并入相邻卷（删唯一一卷则回到无卷）。返回新目录。 */
 export const deleteVolume = async (workId: EntityId, volumeId: EntityId): Promise<Toc> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const volumes = mockVolumesOf(workId)
     const ordered = bySort(volumes)
     const index = ordered.findIndex((v) => String(v.id) === String(volumeId))
@@ -379,7 +379,7 @@ export const deleteVolume = async (workId: EntityId, volumeId: EntityId): Promis
 
 /** 整棵目录树重排：卷顺序、卷内顺序、跨卷移动一次提交。返回新目录。 */
 export const saveToc = async (workId: EntityId, body: TocSortRequest): Promise<Toc> => {
-  if (CHAPTERS_MOCK) {
+  if (isChaptersMock()) {
     const volumes = mockVolumesOf(workId)
     const chapters = mockChaptersOf(workId)
     const changed = () => new ApiError('目录已变化，请刷新后再调整', 409)

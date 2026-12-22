@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import BrandMark from '../BrandMark.vue'
+import MockToggle from '../MockToggle.vue'
 import ThemeToggle from '../ThemeToggle.vue'
 import { navItems, product, socialLinks } from '../../data/product'
 import type { NavItem } from '../../data/product'
@@ -104,6 +105,7 @@ const onNav = (item: NavItem) => {
         >
           <Icon :icon="social.icon" />
         </a>
+        <MockToggle />
         <ThemeToggle />
         <template v-if="authStore.isLoggedIn">
           <span class="user" :title="authStore.user?.username">
@@ -178,18 +180,20 @@ const onNav = (item: NavItem) => {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--color-bg-canvas) 80%, transparent);
-  backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--color-bg-canvas) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
   border-bottom: 1px solid transparent;
   transition:
-    border-color 0.25s ease,
-    box-shadow 0.25s ease,
-    background 0.25s ease;
+    border-color 0.25s var(--ease-soft),
+    box-shadow 0.25s var(--ease-soft),
+    background 0.25s var(--ease-soft);
 }
 
 .app-header--scrolled {
+  background: color-mix(in srgb, var(--color-bg-surface) 86%, transparent);
   border-bottom-color: var(--color-border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-xs);
 }
 
 .app-header__inner {
@@ -212,9 +216,10 @@ const onNav = (item: NavItem) => {
 }
 
 .brand__name {
-  font-size: 1.2rem;
-  font-weight: 800;
-  letter-spacing: 0.01em;
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--color-text-primary);
 }
 

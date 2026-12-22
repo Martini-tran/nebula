@@ -842,8 +842,8 @@ onBeforeUnmount(() => {
   gap: 0.6rem;
   padding: 0.6rem 0.8rem;
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, #dc2626 12%, transparent);
-  color: #dc2626;
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
   font-size: 0.9rem;
 }
 

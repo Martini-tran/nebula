@@ -1,0 +1,48 @@
+/**
+ * 纸张主题（护眼古籍暖纸，低对比度适合长时间码字）
+ */
+@mixin theme-paper {
+  --color-bg-canvas: #ede3cf;
+  --color-bg-surface: #f7efe0;
+  --color-bg-soft: #e3d6bc;
+  --color-bg-elevated: #2b2318;
+
+  --color-text-primary: #302517;
+  --color-text-secondary: #75644b;
+
+  --color-border: rgba(66, 48, 24, 0.14);
+  --color-border-strong: rgba(66, 48, 24, 0.24);
+  --color-surface-highlight: rgba(255, 250, 238, 0.6);
+
+  --color-brand: #94581e;
+  --color-brand-hover: #774515;
+  --color-brand-soft: rgba(148, 88, 30, 0.12);
+  --color-on-brand: #faf4e6;
+
+  --color-accent: #457039;
+  --color-accent-hover: #375c2d;
+  --color-accent-soft: rgba(69, 112, 57, 0.12);
+  --color-accent-text: #3a6030;
+
+  /* 语义状态色（暖纸协调色） */
+  --color-danger: #c53030;
+  --color-danger-hover: #9b2c2c;
+  --color-on-danger: #faf4e6;
+  --color-warning: #c06c14;
+  --color-success: #2f855a;
+
+  --shadow-xs: 0 1px 2px rgba(48, 37, 23, 0.05);
+  --shadow-sm:
+    0 1px 2px rgba(48, 37, 23, 0.06),
+    0 4px 12px rgba(48, 37, 23, 0.05);
+  --shadow-md:
+    0 2px 6px rgba(48, 37, 23, 0.07),
+    0 12px 32px rgba(48, 37, 23, 0.1);
+  --shadow-lg:
+    0 4px 12px rgba(48, 37, 23, 0.08),
+    0 24px 60px rgba(48, 37, 23, 0.18);
+
+  --gradient-hero:
+    radial-gradient(95% 95% at 84% -8%, rgba(148, 88, 30, 0.15), transparent 58%),
+    radial-gradient(85% 85% at 8% 12%, rgba(69, 112, 57, 0.11), transparent 56%);
+}

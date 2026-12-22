@@ -18,7 +18,7 @@ import type {
  * 会话 REST 已按契约写好真实分支；发消息的流式接口到 C2（非流式）/ C3（SSE）再接。
  */
 const BASE = '/scribe/dialogs'
-const DIALOG_MOCK = useMockFor('dialogs')
+const isDialogMock = () => useMockFor('dialogs')
 
 // ─────────────────────────────── mock 数据 ───────────────────────────────
 
@@ -189,7 +189,7 @@ const mockStream = async (
 
 /** 我的会话列表（按最后活动时间倒序）。 */
 export const fetchDialogs = async (keyword?: string): Promise<DialogListItem[]> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const kw = keyword?.trim()
     const rows = mockDialogs
       .filter((item) => !kw || item.title.includes(kw))
@@ -206,7 +206,7 @@ export const fetchDialogs = async (keyword?: string): Promise<DialogListItem[]> 
 
 /** 新建会话（发出首条消息时才调用）。 */
 export const createDialog = async (body: DialogCreateRequest): Promise<DialogDetail> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const dialog: MockDialog = {
       id: ++mockSeq,
       title: body.title?.trim() || '新对话',
@@ -225,14 +225,14 @@ export const createDialog = async (body: DialogCreateRequest): Promise<DialogDet
 
 /** mock 模式下由页面告知作品标题（真实接口由后端联表返回）。 */
 export const setMockWorkTitle = (id: EntityId, workTitle: string | null) => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     findMock(id).workTitle = workTitle
   }
 }
 
 /** 重命名会话。 */
 export const updateDialog = async (id: EntityId, body: DialogUpdateRequest): Promise<DialogDetail> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const dialog = findMock(id)
     dialog.title = body.title.trim()
     return delay(toListItem(dialog), 150)
@@ -243,7 +243,7 @@ export const updateDialog = async (id: EntityId, body: DialogUpdateRequest): Pro
 
 /** 删除会话（硬删，含全部消息）。 */
 export const deleteDialog = async (id: EntityId): Promise<void> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const index = mockDialogs.findIndex((item) => String(item.id) === String(id))
     if (index >= 0) mockDialogs.splice(index, 1)
     await delay(null, 150)
@@ -255,7 +255,7 @@ export const deleteDialog = async (id: EntityId): Promise<void> => {
 
 /** 会话详情（含消息数，用于判断关联作品是否已锁定）。 */
 export const fetchDialog = async (id: EntityId): Promise<DialogDetail> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     return delay(toListItem(findMock(id)), 150)
   }
 
@@ -264,7 +264,7 @@ export const fetchDialog = async (id: EntityId): Promise<DialogDetail> => {
 
 /** 历史消息，按时间正序返回（向上翻页加载更早消息留到 C2）。 */
 export const fetchMessages = async (id: EntityId): Promise<DialogMessage[]> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     return delay(findMock(id).messages.map((item) => ({ ...item })), 200)
   }
 
@@ -280,7 +280,7 @@ export const sendMessage = async (
   handlers: DialogStreamHandlers,
   signal?: AbortSignal,
 ): Promise<DialogStreamResult> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const dialog = findMock(id)
     dialog.messages.push({ id: ++mockSeq, role: 'user', content, status: 'DONE', createTime: iso(0) })
     return mockStream(dialog, content, handlers, signal)
@@ -295,7 +295,7 @@ export const regenerateReply = async (
   handlers: DialogStreamHandlers,
   signal?: AbortSignal,
 ): Promise<DialogStreamResult> => {
-  if (DIALOG_MOCK) {
+  if (isDialogMock()) {
     const dialog = findMock(id)
     if (dialog.messages.at(-1)?.role === 'assistant') {
       dialog.messages.pop()

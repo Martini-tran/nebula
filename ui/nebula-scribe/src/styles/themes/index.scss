@@ -1,0 +1,31 @@
+/**
+ * 颜色主题统一入口：
+ * - 新增主题只需在 themes/ 下新建 _xxx.scss 并在下方注册 [data-theme='xxx']，
+ *   同时在 src/utils/theme.ts 的 THEME_PRESETS 中补充一条元信息即可。
+ * - 默认回退 light，系统偏好深色且未显式指定 data-theme 时自动回退 dark。
+ */
+@use './light' as light;
+@use './dark' as dark;
+@use './paper' as paper;
+
+:root {
+  @include light.theme-light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    @include dark.theme-dark;
+  }
+}
+
+:root[data-theme='light'] {
+  @include light.theme-light;
+}
+
+:root[data-theme='dark'] {
+  @include dark.theme-dark;
+}
+
+:root[data-theme='paper'] {
+  @include paper.theme-paper;
+}

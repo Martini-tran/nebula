@@ -1,0 +1,190 @@
+/**
+ * 按钮与图标按钮体系：
+ * - 常规按钮：.btn + (.btn--primary | .btn--ghost | .btn--quiet | .btn--danger | .btn--danger-ghost)
+ * - 尺寸修饰：.btn--sm | .btn--xs
+ * - 图标按钮：.icon-btn + (.icon-btn--sm | .icon-btn--active | .icon-btn--danger)
+ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 0.56rem 1.05rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  background: none;
+  white-space: nowrap;
+  transition:
+    background 0.2s var(--ease-soft),
+    border-color 0.2s var(--ease-soft),
+    color 0.2s var(--ease-soft),
+    box-shadow 0.2s var(--ease-soft),
+    transform 0.15s var(--ease-soft);
+}
+
+.btn svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.btn:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.btn--primary {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-brand) 92%, #ffffff),
+    var(--color-brand)
+  );
+  color: var(--color-on-brand);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 2px rgba(29, 25, 21, 0.16),
+    0 4px 12px color-mix(in srgb, var(--color-brand) 26%, transparent);
+}
+
+.btn--primary:not(:disabled):hover {
+  background: linear-gradient(180deg, var(--color-brand), var(--color-brand-hover));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 2px 6px rgba(29, 25, 21, 0.18),
+    0 8px 18px color-mix(in srgb, var(--color-brand) 30%, transparent);
+  transform: translateY(-1px);
+}
+
+.btn--ghost {
+  border-color: var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-xs);
+}
+
+.btn--ghost:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-brand-soft) 55%, var(--color-bg-surface));
+  color: var(--color-brand);
+}
+
+.btn--quiet {
+  color: var(--color-text-secondary);
+}
+
+.btn--quiet:not(:disabled):hover {
+  background: var(--color-bg-soft);
+  color: var(--color-text-primary);
+}
+
+.btn--danger {
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn--danger:not(:disabled):hover {
+  background: var(--color-danger-hover);
+  transform: translateY(-1px);
+}
+
+.btn--danger-ghost {
+  border-color: var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-danger);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn--danger-ghost:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-bg-surface));
+}
+
+.btn--sm {
+  padding: 0.34rem 0.72rem;
+  font-size: 0.82rem;
+  border-radius: var(--radius-sm);
+}
+
+.btn--sm svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.btn--xs {
+  padding: 0.24rem 0.58rem;
+  font-size: 0.78rem;
+  border-radius: var(--radius-sm);
+}
+
+.btn--xs svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* 图标按钮 */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 0.16s var(--ease-soft),
+    border-color 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft);
+}
+
+.icon-btn svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.icon-btn:not(:disabled):hover {
+  background: var(--color-bg-soft);
+  color: var(--color-text-primary);
+}
+
+.icon-btn--sm {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-sm);
+}
+
+.icon-btn--sm svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.icon-btn--active {
+  border-color: color-mix(in srgb, var(--color-brand) 25%, transparent);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.icon-btn--danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+}

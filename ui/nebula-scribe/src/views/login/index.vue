@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { login } from '../../api/auth'
+import { buildMockLoginResult, login } from '../../api/auth'
+import { isMockMode, setMockMode } from '../../api/mock'
 import SliderCaptcha from '../../components/SliderCaptcha.vue'
 import { useAuthStore } from '../../stores/auth'
 import type { CaptchaType } from '../../types/auth'
@@ -30,14 +31,37 @@ const redirectTarget = computed(() => {
   return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/works'
 })
 
-/** 第一步：校验表单，通过后弹出验证码 */
-const submit = () => {
+/** 第一步：校验表单，通过后弹出验证码；Mock 模式下直接免验证码进入 */
+const submit = async () => {
   submitted.value = true
   errorMessage.value = ''
   if (!username.value.trim() || !password.value || submitting.value) {
     return
   }
+  if (isMockMode.value) {
+    submitting.value = true
+    try {
+      const result = await login({
+        username: username.value.trim(),
+        password: password.value,
+        captchaType: 'blockPuzzle',
+        captchaVerifyToken: 'mock-verify-token',
+      })
+      authStore.login(result)
+      await router.replace(redirectTarget.value)
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
   captchaOpen.value = true
+}
+
+/** 无后端一键进入 Mock 体验模式 */
+const enterMockMode = async () => {
+  setMockMode(true)
+  authStore.login(buildMockLoginResult(username.value.trim() || 'demo'))
+  await router.replace(redirectTarget.value)
 }
 
 /** 第二步：拼图通过即带着一次性 verifyToken 登录，无需再点一次按钮 */
@@ -130,7 +154,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
         <button class="btn btn--primary login__submit" type="submit" :disabled="submitting">
           <Icon v-if="submitting" icon="lucide:loader-circle" class="spin" />
-          {{ submitting ? '登录中…' : '登录' }}
+          {{ submitting ? '登录中…' : isMockMode ? 'Mock 登录' : '登录' }}
+        </button>
+
+        <button class="btn btn--ghost login__mock" type="button" :disabled="submitting" @click="enterMockMode">
+          <Icon icon="lucide:flask-conical" />
+          无后端体验（开启 Mock 模式）
         </button>
       </form>
     </div>
@@ -183,6 +212,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   font-size: 1.35rem;
   font-weight: 800;
   margin-bottom: 0.35rem;
+}
+
+.login__mock {
+  width: 100%;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+
+.login__mock svg {
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .mask {

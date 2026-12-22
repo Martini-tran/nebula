@@ -67,21 +67,39 @@ const statusTone = computed(() => {
 
 <style scoped lang="scss">
 .work {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  padding: 1.25rem;
+  gap: 0.78rem;
+  padding: 1.35rem 1.4rem;
+  overflow: hidden;
   cursor: pointer;
   transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease,
-    border-color 0.2s ease;
+    transform 0.24s var(--ease-soft),
+    box-shadow 0.24s var(--ease-soft),
+    border-color 0.24s var(--ease-soft);
+}
+
+.work::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--color-brand);
+  opacity: 0;
+  transition: opacity 0.22s var(--ease-soft);
 }
 
 .work:hover {
-  transform: translateY(-2px);
-  border-color: var(--color-brand);
-  box-shadow: var(--shadow-md);
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-md);
+}
+
+.work:hover::before {
+  opacity: 1;
 }
 
 .work:hover .work__cta {
@@ -96,8 +114,11 @@ const statusTone = computed(() => {
 }
 
 .work__title {
-  font-size: 1.1rem;
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
   font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
 }
 
 .work__summary {

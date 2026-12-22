@@ -64,7 +64,7 @@ watch(
       <span v-if="entry.updateTime" class="view__time">{{ formatRelative(entry.updateTime) }}更新</span>
 
       <template v-if="!confirming">
-        <button class="btn btn--ghost danger" type="button" @click="confirming = true">
+        <button class="btn btn--danger-ghost" type="button" @click="confirming = true">
           <Icon icon="lucide:trash-2" />
           删除
         </button>
@@ -76,7 +76,7 @@ watch(
       <div v-else class="confirm">
         <span class="confirm__ask">确定删除「{{ entry.name }}」？</span>
         <button class="btn btn--ghost" type="button" :disabled="deleting" @click="confirming = false">取消</button>
-        <button class="btn danger danger--solid" type="button" :disabled="deleting" @click="emit('delete')">
+        <button class="btn btn--danger" type="button" :disabled="deleting" @click="emit('delete')">
           <Icon v-if="deleting" icon="lucide:loader-circle" class="spin" />
           {{ deleting ? '删除中…' : '确认删除' }}
         </button>
@@ -201,19 +201,6 @@ watch(
 .confirm__ask {
   font-size: 0.9rem;
   font-weight: 600;
-}
-
-.danger {
-  color: #dc2626;
-}
-
-.danger--solid {
-  color: #fff;
-  background: #dc2626;
-}
-
-.danger--solid:not(:disabled):hover {
-  background: #b91c1c;
 }
 
 .view__error {

@@ -42,9 +42,38 @@ a {
   text-decoration: none;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  color: var(--color-text-primary);
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid color-mix(in srgb, var(--color-brand) 70%, transparent);
   outline-offset: 2px;
+}
+
+/* 细腻滚动条：安静不抢正文视线 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-strong);
 }
 
 /* 主题切换瞬间的过渡，切换结束后由 store 移除该类，避免常驻拖慢交互 */

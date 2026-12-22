@@ -2,24 +2,16 @@
 import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useThemeStore } from '../stores/theme'
-import type { ThemeMode } from '../utils/theme'
+import { THEME_PRESETS, getThemePreset } from '../utils/theme'
 
 const themeStore = useThemeStore()
 
-const order: ThemeMode[] = ['light', 'dark', 'paper']
-
-const meta: Record<ThemeMode, { icon: string; label: string }> = {
-  light: { icon: 'lucide:sun', label: '浅色' },
-  dark: { icon: 'lucide:moon', label: '深色' },
-  paper: { icon: 'lucide:book-open', label: '纸张' },
-}
-
-const current = computed(() => meta[themeStore.currentTheme])
+const current = computed(() => getThemePreset(themeStore.currentTheme))
 
 const cycle = () => {
-  const index = order.indexOf(themeStore.currentTheme)
-  const next = order[(index + 1) % order.length]!
-  themeStore.apply(next)
+  const index = THEME_PRESETS.findIndex((item) => item.id === themeStore.currentTheme)
+  const next = THEME_PRESETS[(index + 1) % THEME_PRESETS.length]!
+  themeStore.apply(next.id)
 }
 </script>
 
@@ -39,27 +31,32 @@ const cycle = () => {
 .theme-toggle {
   display: inline-grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-bg-surface);
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-xs);
   cursor: pointer;
   transition:
-    border-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
+    border-color 0.2s var(--ease-soft),
+    color 0.2s var(--ease-soft),
+    background-color 0.2s var(--ease-soft),
+    transform 0.18s var(--ease-soft);
 }
 
 .theme-toggle:hover {
-  border-color: var(--color-brand);
+  border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-brand-soft) 45%, var(--color-bg-surface));
   color: var(--color-brand);
   transform: translateY(-1px);
 }
 
 .theme-toggle__icon {
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 1.05rem;
+  height: 1.05rem;
 }
 </style>

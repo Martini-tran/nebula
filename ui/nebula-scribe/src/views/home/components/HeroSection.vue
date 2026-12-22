@@ -100,17 +100,19 @@ const router = useRouter()
 }
 
 .hero__title {
-  margin-top: 1rem;
-  font-size: clamp(1.9rem, 4.2vw, 3rem);
-  font-weight: 800;
-  line-height: 1.3;
+  margin-top: 1.1rem;
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 4.3vw, 3.1rem);
+  font-weight: 700;
+  line-height: 1.28;
   letter-spacing: -0.02em;
 }
 
 .hero__desc {
-  margin-top: 1.1rem;
+  margin-top: 1.15rem;
   max-width: 34rem;
   font-size: 1.02rem;
+  line-height: 1.75;
   color: var(--color-text-secondary);
 }
 

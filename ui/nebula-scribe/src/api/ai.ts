@@ -1,5 +1,5 @@
 import { post } from '../utils/request'
-import { USE_MOCK, delay } from './mock'
+import { delay, useMockFor } from './mock'
 import type { AiGenerateRequest, AiGenerateResult } from '../types/ai'
 
 /**
@@ -42,7 +42,7 @@ const MOCK_OPTIONS: Record<string, string[]> = {
 
 /** 触发一次 AI 生成。 */
 export const generate = async (body: AiGenerateRequest): Promise<AiGenerateResult> => {
-  if (USE_MOCK) {
+  if (useMockFor('ai')) {
     return delay(
       {
         id: `mock-${Date.now()}`,
@@ -61,7 +61,7 @@ export const generate = async (body: AiGenerateRequest): Promise<AiGenerateResul
 
 /** 全书一致性检查（长任务，后端异步执行）。 */
 export const checkConsistency = async (workId: number | string): Promise<AiGenerateResult> => {
-  if (USE_MOCK) {
+  if (useMockFor('ai')) {
     return delay(
       {
         id: `mock-check-${Date.now()}`,

@@ -1,0 +1,90 @@
+/**
+ * 页面容器、卡片表面、浮层与分段选择器：
+ * - .page / .page-title / .page-subtitle
+ * - .surface（主卡片容器）
+ * - .ui-popover（下拉/设置浮层）
+ * - .ui-seg / .ui-seg__btn（分段切换器）
+ */
+.page {
+  max-width: var(--container-max-width);
+  margin: 0 auto;
+  padding: var(--space-page-y) var(--space-page-x);
+}
+
+.page-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.6rem, 3.2vw, 2.15rem);
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+}
+
+.page-subtitle {
+  margin-top: 0.45rem;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: var(--color-text-secondary);
+}
+
+.surface {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-sm);
+}
+
+.ui-popover {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  box-shadow:
+    inset 0 1px 0 var(--color-surface-highlight),
+    var(--shadow-lg);
+}
+
+/* 分段选择器（主题、字号、行距、视图切换等） */
+.ui-seg {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.22rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.ui-seg__btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.32rem 0.45rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft),
+    box-shadow 0.16s var(--ease-soft);
+}
+
+.ui-seg__btn svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.ui-seg__btn:hover {
+  color: var(--color-text-primary);
+}
+
+.ui-seg__btn--on {
+  background: var(--color-bg-surface);
+  color: var(--color-brand);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}

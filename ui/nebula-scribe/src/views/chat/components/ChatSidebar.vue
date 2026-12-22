@@ -64,7 +64,7 @@ const listStyle = { backgroundColor: 'transparent', width: '100%', padding: '0',
 
 const menu: ConversationMenu[] = [
   { label: '重命名', key: 'rename', command: 'rename' },
-  { label: '删除', key: 'delete', command: 'delete', menuItemStyle: { color: '#dc2626' } },
+  { label: '删除', key: 'delete', command: 'delete', menuItemStyle: { color: 'var(--color-danger)' } },
 ]
 
 const onChange = (item: ConversationItem) => {

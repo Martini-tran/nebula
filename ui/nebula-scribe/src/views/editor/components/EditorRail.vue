@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { formatCount } from '../../../utils/format'
 import type { TocGroup } from '../../../utils/toc'
@@ -19,7 +19,23 @@ const emit = defineEmits<{
   back: []
 }>()
 
+const filterText = ref('')
+
 const chapterTotal = computed(() => props.groups.reduce((sum, g) => sum + g.chapters.length, 0))
+const wordTotal = computed(() =>
+  props.groups.reduce((sum, g) => sum + g.chapters.reduce((s, c) => s + (c.wordCount ?? 0), 0), 0),
+)
+
+const filteredGroups = computed(() => {
+  const q = filterText.value.trim().toLowerCase()
+  if (!q) return props.groups
+  return props.groups
+    .map((group) => ({
+      ...group,
+      chapters: group.chapters.filter((c) => c.title.toLowerCase().includes(q)),
+    }))
+    .filter((group) => group.chapters.length > 0)
+})
 </script>
 
 <template>
@@ -31,9 +47,16 @@ const chapterTotal = computed(() => props.groups.reduce((sum, g) => sum + g.chap
       </button>
     </div>
 
-    <p class="rail__label">章节 · {{ chapterTotal }}</p>
+    <div class="rail__meta">
+      <p class="rail__label">章节 · {{ chapterTotal }}（{{ formatCount(wordTotal) }} 字）</p>
+      <label v-if="chapterTotal > 5" class="ui-search">
+        <Icon icon="lucide:search" />
+        <input v-model="filterText" type="search" placeholder="筛选章节…" aria-label="筛选章节" />
+      </label>
+    </div>
     <div class="rail__list">
-      <section v-for="group in groups" :key="group.volume ? String(group.volume.id) : 'flat'" class="rail__group">
+      <p v-if="filterText.trim() && filteredGroups.length === 0" class="rail__empty">没有匹配的章节</p>
+      <section v-for="group in filteredGroups" :key="group.volume ? String(group.volume.id) : 'flat'" class="rail__group">
         <h3 v-if="group.volume" class="rail__volume" :title="group.volume.title">{{ group.volume.title }}</h3>
         <p v-if="group.volume && group.chapters.length === 0" class="rail__empty">空卷</p>
         <ol>
@@ -107,8 +130,15 @@ const chapterTotal = computed(() => props.groups.reduce((sum, g) => sum + g.chap
   white-space: nowrap;
 }
 
+.rail__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem 0.45rem;
+}
+
 .rail__label {
-  padding: 0.5rem 1.25rem 0.35rem;
+  padding: 0 0.45rem;
   font-size: 0.78rem;
   color: var(--color-text-secondary);
 }
@@ -195,29 +225,5 @@ const chapterTotal = computed(() => props.groups.reduce((sum, g) => sum + g.chap
 .rail__new svg {
   width: 1rem;
   height: 1rem;
-}
-
-.dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 999px;
-  background: var(--color-text-secondary);
-}
-
-.dot--outline {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-text-secondary);
-}
-
-.dot--drafting {
-  background: #d97706;
-}
-
-.dot--revising {
-  background: var(--color-brand);
-}
-
-.dot--done {
-  background: #16a34a;
 }
 </style>

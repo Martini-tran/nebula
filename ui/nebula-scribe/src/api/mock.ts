@@ -1,12 +1,16 @@
+import { ref } from 'vue'
+
 /**
  * mock 开关与工具。
  *
- * 所有 api/*.ts 的函数都遵循同一形态：
- *   if (USE_MOCK) return delay(假数据)
- *   return get/post(真实路径)
- * 后端就绪后把 VITE_USE_MOCK 置为 false 即可整体切换，页面代码不动；
- * 也可以把已接通的模块写进 VITE_REAL_MODULES，单独切到真实接口。
+ * 支持两种控制方式：
+ * 1. 页面右上角 / 登录页的「无后端 Mock」开关（持久化在 localStorage）：
+ *    开启后所有模块（含登录、作品、章节、设定库、对话、AI）全部走本地假数据，无需启动任何后端。
+ * 2. 未开启全量 Mock 时，回退到 .env 的 VITE_USE_MOCK 与 VITE_REAL_MODULES 配置。
  */
+
+const MOCK_STORAGE_KEY = 'nebula-scribe:mock-mode'
+export const MOCK_TOKEN = 'mock-local-token'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false'
 
@@ -18,8 +22,34 @@ const REAL_MODULES = new Set(
     .filter(Boolean),
 )
 
-/** 按模块判断是否使用 mock：后端逐个模块接入时，前端也逐个模块切换。 */
-export const useMockFor = (module: string) => USE_MOCK && !REAL_MODULES.has(module)
+const readStoredMockMode = (): boolean => {
+  if (typeof window === 'undefined') return false
+  try {
+    return localStorage.getItem(MOCK_STORAGE_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+/** 运行时「无后端全量 Mock」开关（响应式，供顶栏/登录页开关组件绑定） */
+export const isMockMode = ref<boolean>(readStoredMockMode())
+
+export const setMockMode = (enabled: boolean) => {
+  isMockMode.value = enabled
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(MOCK_STORAGE_KEY, enabled ? 'on' : 'off')
+  } catch {
+    // 隐私模式等场景忽略存储异常
+  }
+}
+
+/** 按模块动态判断是否使用 mock：开启「无后端 Mock」时全部模块一律走本地假数据。 */
+export const useMockFor = (module: string) => {
+  if (isMockMode.value) return true
+  if (module === 'auth') return false
+  return USE_MOCK && !REAL_MODULES.has(module)
+}
 
 /** 模拟网络时延，让加载态在开发期也能被看到。 */
 export const delay = <T>(data: T, ms = 260): Promise<T> =>

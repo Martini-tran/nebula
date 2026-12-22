@@ -195,7 +195,7 @@ const toggle = (volumeId: EntityId) => {
               <p class="confirm__hint">{{ describeVolumeRemoval(groups, group.volume.id) }}</p>
               <div class="confirm__actions">
                 <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="confirming = null">取消</button>
-                <button class="btn btn--sm danger" type="button" :disabled="busy" @click="removeVolume(group.volume)">
+                <button class="btn btn--sm btn--danger" type="button" :disabled="busy" @click="removeVolume(group.volume)">
                   删除卷
                 </button>
               </div>
@@ -264,7 +264,7 @@ const toggle = (volumeId: EntityId) => {
               <p class="chap__ask">删除「{{ chapter.title }}」？</p>
               <div class="confirm__actions">
                 <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="confirming = null">取消</button>
-                <button class="btn btn--sm danger" type="button" :disabled="busy" @click="removeChapter(chapter)">删除</button>
+                <button class="btn btn--sm btn--danger" type="button" :disabled="busy" @click="removeChapter(chapter)">删除</button>
               </div>
             </template>
             <template v-else>
@@ -582,7 +582,7 @@ const toggle = (volumeId: EntityId) => {
 }
 
 .icon-btn--danger:not(:disabled):hover {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .icon-btn svg {
@@ -616,20 +616,6 @@ const toggle = (volumeId: EntityId) => {
   margin-top: 0;
 }
 
-.btn--sm {
-  padding: 0.3rem 0.6rem;
-  font-size: 0.82rem;
-}
-
-.danger {
-  color: #fff;
-  background: #dc2626;
-}
-
-.danger:not(:disabled):hover {
-  background: #b91c1c;
-}
-
 .toc__foot {
   display: flex;
   align-items: center;
@@ -646,29 +632,5 @@ const toggle = (volumeId: EntityId) => {
 
 .toc__error {
   margin: 0.5rem 1.35rem 0;
-}
-
-.dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 999px;
-  background: var(--color-text-secondary);
-}
-
-.dot--outline {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-text-secondary);
-}
-
-.dot--drafting {
-  background: #d97706;
-}
-
-.dot--revising {
-  background: var(--color-brand);
-}
-
-.dot--done {
-  background: #16a34a;
 }
 </style>

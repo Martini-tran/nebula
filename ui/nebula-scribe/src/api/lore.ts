@@ -7,7 +7,7 @@ import type { LoreEntry, LoreKind, LoreSaveRequest } from '../types/lore'
 /** 设定库接口，挂在作品下：/scribe/works/{workId}/lore。 */
 const BASE = '/scribe'
 
-const LORE_MOCK = useMockFor('lore')
+const isLoreMock = () => useMockFor('lore')
 
 /**
  * mock 设定库：按作品懒初始化，规则对齐后端——
@@ -57,7 +57,7 @@ const applyMockSave = (workId: EntityId, body: LoreSaveRequest, selfId?: number)
 
 /** 某作品的设定条目，可按类型过滤；不带 detail。 */
 export const fetchLoreEntries = async (workId: EntityId, kind?: LoreKind): Promise<LoreEntry[]> => {
-  if (LORE_MOCK) {
+  if (isLoreMock()) {
     const records = mockEntriesOf(workId)
       .filter((item) => !kind || item.kind === kind)
       .sort(
@@ -74,7 +74,7 @@ export const fetchLoreEntries = async (workId: EntityId, kind?: LoreKind): Promi
 
 /** 单条设定详情。 */
 export const fetchLoreEntry = async (workId: EntityId, entryId: EntityId): Promise<LoreEntry> => {
-  if (LORE_MOCK) {
+  if (isLoreMock()) {
     return delay({ ...findMockEntry(workId, entryId) })
   }
 
@@ -83,7 +83,7 @@ export const fetchLoreEntry = async (workId: EntityId, entryId: EntityId): Promi
 
 /** 新建设定；同名时抛出 code=409 的 ApiError。 */
 export const createLoreEntry = async (workId: EntityId, body: LoreSaveRequest): Promise<LoreEntry> => {
-  if (LORE_MOCK) {
+  if (isLoreMock()) {
     const created: LoreEntry = { id: Date.now(), ...applyMockSave(workId, body) }
     mockEntriesOf(workId).push(created)
     return delay({ ...created })
@@ -98,7 +98,7 @@ export const updateLoreEntry = async (
   entryId: EntityId,
   body: LoreSaveRequest,
 ): Promise<LoreEntry> => {
-  if (LORE_MOCK) {
+  if (isLoreMock()) {
     const entry = findMockEntry(workId, entryId)
     Object.assign(entry, applyMockSave(workId, body, entry.id))
     return delay({ ...entry })
@@ -109,7 +109,7 @@ export const updateLoreEntry = async (
 
 /** 删除设定（移入回收站）。 */
 export const deleteLoreEntry = async (workId: EntityId, entryId: EntityId): Promise<void> => {
-  if (LORE_MOCK) {
+  if (isLoreMock()) {
     const list = mockEntriesOf(workId)
     list.splice(list.indexOf(findMockEntry(workId, entryId)), 1)
     await delay(null)

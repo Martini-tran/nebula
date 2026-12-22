@@ -1,0 +1,50 @@
+/**
+ * 浅色主题（宣纸与松烟墨）
+ */
+@mixin theme-light {
+  --color-bg-canvas: #f6f3ec;
+  --color-bg-surface: #fffdfa;
+  --color-bg-soft: #eee8dc;
+  --color-bg-elevated: #1c1815;
+
+  --color-text-primary: #1d1915;
+  --color-text-secondary: #6e6459;
+
+  --color-border: rgba(44, 34, 22, 0.11);
+  --color-border-strong: rgba(44, 34, 22, 0.2);
+  --color-surface-highlight: rgba(255, 255, 255, 0.78);
+
+  --color-brand: #a84b10;
+  --color-brand-hover: #8a3b0a;
+  --color-brand-soft: rgba(168, 75, 16, 0.1);
+  --color-on-brand: #fffdf9;
+
+  --color-accent: #146c63;
+  --color-accent-hover: #0f564f;
+  --color-accent-soft: rgba(20, 108, 99, 0.11);
+  --color-accent-text: #0f5f57;
+
+  /* 语义状态色 */
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-on-danger: #ffffff;
+  --color-warning: #d97706;
+  --color-success: #16a34a;
+
+  /* 多层暖调阴影 */
+  --shadow-xs: 0 1px 2px rgba(29, 25, 21, 0.04);
+  --shadow-sm:
+    0 1px 2px rgba(29, 25, 21, 0.05),
+    0 4px 12px rgba(29, 25, 21, 0.04);
+  --shadow-md:
+    0 2px 6px rgba(29, 25, 21, 0.05),
+    0 12px 32px rgba(29, 25, 21, 0.08);
+  --shadow-lg:
+    0 4px 12px rgba(29, 25, 21, 0.06),
+    0 24px 60px rgba(29, 25, 21, 0.14);
+
+  --gradient-hero:
+    radial-gradient(95% 95% at 84% -8%, rgba(168, 75, 16, 0.13), transparent 58%),
+    radial-gradient(85% 85% at 8% 12%, rgba(20, 108, 99, 0.09), transparent 56%),
+    linear-gradient(180deg, rgba(255, 253, 250, 0.45), transparent 65%);
+}

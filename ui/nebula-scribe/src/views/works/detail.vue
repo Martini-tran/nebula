@@ -370,7 +370,7 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
             <p class="danger__desc">作品会移入回收站，不会立即清除。</p>
             <p v-if="deleteError" class="form__error" role="alert">{{ deleteError }}</p>
             <div v-if="!confirmingDelete">
-              <button class="btn btn--ghost danger__btn" type="button" @click="confirmingDelete = true">
+              <button class="btn btn--danger-ghost" type="button" @click="confirmingDelete = true">
                 <Icon icon="lucide:trash-2" />
                 删除这部作品
               </button>
@@ -381,7 +381,7 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
                 <button class="btn btn--ghost" type="button" :disabled="deleting" @click="confirmingDelete = false">
                   取消
                 </button>
-                <button class="btn danger__btn danger__btn--solid" type="button" :disabled="deleting" @click="remove">
+                <button class="btn btn--danger" type="button" :disabled="deleting" @click="remove">
                   <Icon v-if="deleting" icon="lucide:loader-circle" class="spin" />
                   {{ deleting ? '删除中…' : '确认删除' }}
                 </button>
@@ -498,24 +498,6 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
 .danger__actions {
   display: flex;
   gap: 0.6rem;
-}
-
-.danger__btn {
-  color: #dc2626;
-}
-
-.danger__btn svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.danger__btn--solid {
-  color: #fff;
-  background: #dc2626;
-}
-
-.danger__btn--solid:not(:disabled):hover {
-  background: #b91c1c;
 }
 
 @media (max-width: 900px) {
