@@ -14,14 +14,17 @@ import {
   useRouter,
 } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElOption, ElSelect } from 'element-plus'
+import { ElOption, ElSegmented, ElSelect } from 'element-plus'
 import { fetchWorks } from '../../api/work'
 import { createLoreEntry, deleteLoreEntry, fetchLoreEntries, fetchLoreEntry, updateLoreEntry } from '../../api/lore'
+import { fetchLoreRelations } from '../../api/relation'
 import { ApiError } from '../../utils/request'
 import StateBlock from '../../components/StateBlock.vue'
+import RelationGraph, { type GraphEdgeItem, type GraphNodeItem } from '../../components/RelationGraph.vue'
 import LoreForm from './components/LoreForm.vue'
 import LoreView from './components/LoreView.vue'
 import type { WorkListItem } from '../../types/work'
+import type { LoreRelation } from '../../types/relation'
 import { LORE_KIND_ICON, LORE_KIND_LABEL, type LoreEntry, type LoreKind, type LoreSaveRequest } from '../../types/lore'
 
 const route = useRoute()
@@ -96,8 +99,39 @@ const onPickWork = async (nextWorkId: string) => {
 // ----------------------------------------------------------------- 条目列表
 
 const entries = ref<LoreEntry[]>([])
+const relations = ref<LoreRelation[]>([])
+const viewMode = ref<'list' | 'graph'>('list')
+const viewModeOptions = [
+  { label: '设定列表', value: 'list' },
+  { label: '关系图谱', value: 'graph' },
+]
 const entriesLoading = ref(false)
 const entriesFailed = ref(false)
+
+const graphNodes = computed<GraphNodeItem[]>(() =>
+  entries.value.map((e) => ({
+    id: String(e.id),
+    name: e.name,
+    kind: e.kind,
+    subtitle: e.summary ?? undefined,
+    pinned: e.pinned,
+  })),
+)
+
+const graphEdges = computed<GraphEdgeItem[]>(() =>
+  relations.value.map((r) => ({
+    id: String(r.id),
+    source: String(r.sourceId),
+    target: String(r.targetId),
+    label: r.label,
+    category: r.category,
+  })),
+)
+
+const onSelectGraphNode = (id: string) => {
+  viewMode.value = 'list'
+  router.replace({ query: { workId: workId.value, entry: id } })
+}
 
 const kind = ref<LoreKind | ''>('')
 const keyword = ref('')
@@ -107,9 +141,13 @@ const loadEntries = async () => {
   entriesLoading.value = true
   entriesFailed.value = false
   try {
-    const list = await fetchLoreEntries(id)
+    const [list, rels] = await Promise.all([
+      fetchLoreEntries(id),
+      fetchLoreRelations(id).catch(() => []),
+    ])
     if (id === workId.value) {
       entries.value = list
+      relations.value = rels
     }
   } catch {
     if (id === workId.value) {
@@ -378,6 +416,24 @@ const onDelete = async () => {
     />
 
     <template v-else-if="currentWork">
+      <div class="lore-view-bar">
+        <ElSegmented v-model="viewMode" :options="viewModeOptions" />
+        <span class="lore-view-bar__stat">
+          共 {{ entries.length }} 条设定 · {{ relations.length }} 条关联
+        </span>
+      </div>
+
+      <RelationGraph
+        v-if="viewMode === 'graph'"
+        :nodes="graphNodes"
+        :edges="graphEdges"
+        :selected-id="entryId || null"
+        show-kind-legend
+        height="580px"
+        @select-node="onSelectGraphNode"
+      />
+
+      <template v-else>
       <div class="toolbar">
         <div class="search">
           <Icon icon="lucide:search" class="search__icon" />
@@ -510,6 +566,7 @@ const onDelete = async () => {
           </div>
         </section>
       </div>
+      </template>
     </template>
   </div>
 </template>
@@ -855,6 +912,21 @@ const onDelete = async () => {
     max-width: 11rem;
   }
 }
+.lore-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.lore-view-bar__stat {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .work-picker {
   width: 13.5rem;
 }
@@ -866,7 +938,22 @@ const onDelete = async () => {
 }
 
 @media (max-width: 640px) {
-  .work-picker {
+  .lore-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.lore-view-bar__stat {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-picker {
     width: 100%;
   }
 }

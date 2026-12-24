@@ -254,6 +254,10 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
             <Icon icon="lucide:pen-line" class="btn-icon" />
             继续写作
           </ElButton>
+          <ElButton @click="router.push({ path: '/characters', query: { workId } })">
+            <Icon icon="lucide:users" class="btn-icon" />
+            人物
+          </ElButton>
           <ElButton @click="router.push({ path: '/lore', query: { workId } })">
             <Icon icon="lucide:book-marked" class="btn-icon" />
             设定库

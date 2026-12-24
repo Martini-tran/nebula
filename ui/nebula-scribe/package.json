@@ -9,11 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@antv/g6": "^5.1.1",
     "@iconify/vue": "^5.0.0",
     "@imengyu/vue3-context-menu": "^1.5.4",
     "@tailwindcss/vite": "^4.2.2",
     "axios": "^1.15.2",
     "crypto-js": "^4.2.0",
+    "echarts": "^6.1.0",
     "element-plus": "^2.14.6",
     "md-editor-v3": "^6.4.2",
     "pinia": "^3.0.4",

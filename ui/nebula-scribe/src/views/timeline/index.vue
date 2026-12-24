@@ -29,6 +29,7 @@ import {
   updateTimelineEvent,
 } from '../../api/timeline'
 import StateBlock from '../../components/StateBlock.vue'
+import TimelineCharts from './components/TimelineCharts.vue'
 import type { ChapterListItem, EntityId, WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
 import {
@@ -109,6 +110,12 @@ const onPickWork = (nextId: string) => {
 const events = ref<TimelineEvent[]>([])
 const loading = ref(false)
 const loadError = ref('')
+
+const viewMode = ref<'axis' | 'charts'>('axis')
+const viewModeOptions = [
+  { label: '编年轴', value: 'axis' },
+  { label: '图谱与统计', value: 'charts' },
+]
 
 const trackFilter = ref<'all' | TimelineTrack>('all')
 const loreFilter = ref<string>('')
@@ -366,9 +373,12 @@ const openLore = (entryId: EntityId) => {
 
     <template v-else>
       <div class="toolbar">
-        <ElSegmented v-model="trackFilter" :options="trackFilterOptions" />
+        <div class="toolbar__left">
+          <ElSegmented v-model="viewMode" :options="viewModeOptions" />
+          <ElSegmented v-if="viewMode === 'axis'" v-model="trackFilter" :options="trackFilterOptions" />
+        </div>
 
-        <div class="toolbar__right">
+        <div v-if="viewMode === 'axis'" class="toolbar__right">
           <ElSelect
             v-model="loreFilter"
             class="lore-filter"
@@ -418,6 +428,13 @@ const openLore = (entryId: EntityId) => {
         "
         :action-label="events.length === 0 ? '新建第一个事件' : undefined"
         @action="openCreate"
+      />
+
+      <TimelineCharts
+        v-else-if="viewMode === 'charts'"
+        :events="events"
+        :lore-entries="loreEntries"
+        @select-event="openEdit"
       />
 
       <ol v-else class="axis">
@@ -651,6 +668,7 @@ const openLore = (entryId: EntityId) => {
   margin-bottom: 1.75rem;
 }
 
+.toolbar__left,
 .toolbar__right {
   display: flex;
   flex-wrap: wrap;

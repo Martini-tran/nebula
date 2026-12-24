@@ -91,6 +91,10 @@ const reloadAll = () => {
   void loadTimeline()
 }
 
+const expandedLoreId = ref<string | null>(null)
+const detailMap = reactive<Record<string, LoreEntry>>({})
+const detailLoadingId = ref<string | null>(null)
+
 watch(
   () => props.workId,
   () => {
@@ -139,10 +143,6 @@ const chapterEvents = computed(() => {
 })
 
 // ----------------------------------------------------------------- 设定详情懒加载
-
-const expandedLoreId = ref<string | null>(null)
-const detailMap = reactive<Record<string, LoreEntry>>({})
-const detailLoadingId = ref<string | null>(null)
 
 const toggleLoreExpand = async (entry: LoreEntry) => {
   const key = String(entry.id)
