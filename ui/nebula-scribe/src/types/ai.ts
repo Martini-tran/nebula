@@ -135,3 +135,36 @@ export interface AiHistoryItem extends AiGenerateResult {
   promptDigest?: string | null
   adopted?: boolean
 }
+
+/** 站内 AI 生图服务状态。 */
+export interface ImageGenerateStatus {
+  available: boolean
+  provider: string
+  defaultSize: string
+  supportsReferenceEdit: boolean
+}
+
+/** 站内 AI 生图请求（兼容文生图与参考图图生图）。 */
+export interface ImageGenerateRequest {
+  prompt: string
+  negativePrompt?: string | null
+  aspectRatio?: string | null
+  size?: string | null
+  model?: string | null
+  referenceImages?: string[]
+}
+
+/** 站内 AI 生图返回结果。 */
+export interface ImageGenerateResult {
+  url: string
+  mimeType: string
+  width?: number | null
+  height?: number | null
+  size: string
+  mode: 't2i' | 'i2i' | string
+  provider: string
+  model?: string | null
+  revisedPrompt?: string | null
+  costMs?: number | null
+  createTime?: string | null
+}

@@ -3,9 +3,13 @@ package com.nebula.scribe.controller;
 import cn.dev33.satoken.annotation.SaCheckLogin;
 import com.nebula.common.core.domain.R;
 import com.nebula.scribe.dto.AiGenerateRequest;
+import com.nebula.scribe.dto.ImageGenerateRequest;
 import com.nebula.scribe.service.ScribeAiService;
+import com.nebula.scribe.service.ScribeImageService;
+import com.nebula.scribe.service.ScribePromptService;
 import com.nebula.scribe.vo.AiGenerateResultVO;
 import com.nebula.scribe.vo.ChapterMemoryExtractResultVO;
+import com.nebula.scribe.vo.ImageGenerateResultVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,12 +20,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /**
- * 作者端 AI 写作辅助与章节记忆提炼控制器
+ * 作者端 AI 写作辅助、章节记忆提炼与 AI 生图控制器
  * 1. 对齐前端 {@code ai.ts} 提供 {@code POST /ai/generate} 与 {@code POST /ai/works/{workId}/consistency-check}
- * 2. 提供章节正文一键提炼 L1/L2 记忆卡接口及站内 AI 模型就绪状态查询接口
+ * 2. 提供章节正文一键提炼 L1/L2 记忆卡接口、共享 {@code ai_prompt} 模板查询及文生图/图生图统一接口
  *
  * @date: 2026-12-26 18:22:00
  * @author xiangqian
@@ -38,6 +43,29 @@ public class ScribeAiController {
     private final ScribeAiService aiService;
 
     /**
+     * 站内 AI 生图服务
+     */
+    private final ScribeImageService imageService;
+
+    /**
+     * 写作台公共 AI 提示词模板服务
+     */
+    private final ScribePromptService promptService;
+
+    /**
+     * 查询写作台可用的公共 AI 提示词模板（合并 ai_prompt 表与内置默认模板）
+     *
+     * @param prefix  可选编码前缀（默认 scribe.）
+     * @param keyword 可选关键词
+     * @return 模板列表
+     */
+    @GetMapping("/prompts")
+    public R<List<Map<String, Object>>> listPrompts(@RequestParam(required = false) String prefix,
+                                                    @RequestParam(required = false) String keyword) {
+        return R.success(promptService.listTemplates(prefix, keyword));
+    }
+
+    /**
      * 查询站内 AI 模型与 L3 检索引擎就绪状态
      *
      * @return 状态映射
@@ -45,6 +73,27 @@ public class ScribeAiController {
     @GetMapping("/status")
     public R<Map<String, Object>> status() {
         return R.success(aiService.status());
+    }
+
+    /**
+     * 查询站内 AI 生图服务就绪状态与能力元数据
+     *
+     * @return 生图状态映射
+     */
+    @GetMapping("/images/status")
+    public R<Map<String, Object>> imageStatus() {
+        return R.success(imageService.status());
+    }
+
+    /**
+     * 调用站内 AI 生图服务生成视觉定妆参考图或短剧分镜首帧
+     *
+     * @param req 生图请求体（支持文生图与参考图引导图生图）
+     * @return 生图结果视图
+     */
+    @PostMapping("/images/generate")
+    public R<ImageGenerateResultVO> generateImage(@RequestBody @Valid ImageGenerateRequest req) {
+        return R.success(imageService.generate(req));
     }
 
     /**

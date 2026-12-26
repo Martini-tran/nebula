@@ -52,8 +52,13 @@ public class ScribeMcpConfig {
                - 拆镜或出图前先调 get_episode_pack 获取该集分镜、关联原文段落、时间线、定妆参考图组与画风圣经；
                - 短剧遵循「前 3 秒黄金钩子、避免连续 3 镜低张力、集尾强卡点、按角色语速控台词字数」；
                - save_episode_shots 在该集已有镜头时默认拒绝静默覆盖，需合并后显式传 overwrite=true；
-               - 生图/生视频完成后，单镜回写首帧或视频请优先用 append_shot_take，避免重写整集。
-            4. 安全边界：所有 ID 统一按数字字符串收发；本服务不提供任何删除类工具，删除操作请在网页端完成。
+               - 外部生图/生视频完成后，单镜回写首帧或视频请优先用 append_shot_take，避免重写整集。
+            4. 公共提示词库与站内 AI 生图（面向 Codex / 本地 AI 编导）：
+               - 本服务已接入站内 AI 生图能力（Rova OpenAI 兼容文生图 + 参考图图生图）及平台共享 ai_prompt 数据库提示词库；
+               - 生图前先调 get_image_generation_capability 与 list_prompt_templates / get_prompt_template 查看模板规范与画幅参数，再结合作品画风圣经与设定撰写精细提示词；
+               - 人物/场景/道具出图直接调 generate_casting_image（先生成正面锚点图，后续多视角传 referenceImageIds 走图生图保持同一张脸），分镜首帧直接调 generate_storyboard_keyframe（默认自动附带绑定定妆主图并写入 Takes 池），单集 9:16 竖版封面可用 generate_image(saveAsEpisodeCover=true)；
+               - 如需沉淀或迭代项目专属提示词模板，可调 save_prompt_template（限定 scribe.* 编码前缀）直接同步到共享 ai_prompt 表。
+            5. 安全边界：所有 ID 统一按数字字符串收发；本服务不提供任何删除类工具，删除操作请在网页端完成。
             """;
 
     /**

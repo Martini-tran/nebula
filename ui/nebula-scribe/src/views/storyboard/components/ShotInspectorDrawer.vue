@@ -8,6 +8,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
   ElButton,
+  ElCheckbox,
   ElDrawer,
   ElForm,
   ElFormItem,
@@ -24,6 +25,7 @@ import {
   ElUpload,
   type UploadFile,
 } from 'element-plus'
+import { generateImage } from '../../../api/ai'
 import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/casting'
 import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
 import type { LoreEntry } from '../../../types/lore'
@@ -57,6 +59,7 @@ const props = defineProps<{
   open: boolean
   shot: StoryboardShot | null
   shotCode: string
+  aspectRatio?: string
   loreEntries: LoreEntry[]
   castingGroups: CharacterImageGroup[]
   voices: CharacterVoiceProfile[]
@@ -264,6 +267,84 @@ const copyPrompt = async () => {
 
 const takeModel = ref('Kling 2.1')
 const takeNote = ref('')
+const useBoundRefs = ref(true)
+const generatingTake = ref(false)
+
+/** 收集本镜头绑定角色与场景的主参考图（最多 3 张），用于图生图保持跨镜一致 */
+const boundReferenceImageUrls = computed(() => {
+  const urls: string[] = []
+  const pushUnique = (url?: string | null) => {
+    if (url && !urls.includes(url) && urls.length < 3) {
+      urls.push(url)
+    }
+  }
+  for (const b of draft.characterBindings) {
+    if (b.groupId) {
+      const grp = groupMap.value.get(b.groupId)
+      const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+      pushUnique(img?.url)
+    } else {
+      pushUnique(getCharacterPrimaryImageUrl(props.castingGroups, b.characterId))
+    }
+  }
+  if (draft.locationGroupId) {
+    const grp = groupMap.value.get(draft.locationGroupId)
+    const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+    pushUnique(img?.url)
+  } else if (draft.locationId) {
+    pushUnique(getCharacterPrimaryImageUrl(props.castingGroups, draft.locationId))
+  }
+  return urls
+})
+
+const onGenerateAiTake = async () => {
+  if (!props.shot) return
+  if (!draft.videoPrompt.trim()) {
+    draft.videoPrompt = assembleShotVideoPrompt({
+      shot: buildCurrentShotObject(),
+      styleBible: props.styleBible,
+      loreMap: loreMap.value,
+      groupMap: groupMap.value,
+    })
+  }
+  if (!draft.videoPrompt.trim()) {
+    ElMessage.warning('请先填写画面动作描述或生视频提示词')
+    return
+  }
+
+  generatingTake.value = true
+  try {
+    const refs = useBoundRefs.value ? boundReferenceImageUrls.value : []
+    const res = await generateImage({
+      prompt: draft.videoPrompt.trim(),
+      negativePrompt: props.styleBible?.negativePrompt ?? undefined,
+      aspectRatio: props.aspectRatio || props.styleBible?.aspectRatio || '9:16',
+      referenceImages: refs.length ? refs : undefined,
+    })
+    const nextIdx = draft.takes.length + 1
+    draft.takes.forEach((t) => {
+      t.selected = false
+    })
+    const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
+    draft.takes.push({
+      id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: `Take ${nextIdx} · AI 首帧`,
+      kind: 'keyframe',
+      imageUrl: res.url,
+      model: res.model ? `${res.provider}/${res.model}` : `Rova (${res.mode === 'i2i' ? '参考图' : '文生图'})`,
+      note: takeNote.value.trim() || (costSec ? `耗时 ${costSec}` : undefined),
+      selected: true,
+      createTime: new Date().toISOString(),
+    })
+    if (draft.status === 'draft') draft.status = 'keyframe_ready'
+    takeNote.value = ''
+    ElMessage.success(`已 AI 生成 Take ${nextIdx} 并选定入片${costSec ? `（${costSec}）` : ''}`)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : 'AI 生成分镜首帧失败')
+  } finally {
+    generatingTake.value = false
+  }
+}
 
 const onUploadTake = async (uploadFile: UploadFile) => {
   const raw = uploadFile.raw
@@ -599,6 +680,21 @@ const onSave = () => {
           <section class="sec">
             <div class="sec__head">
               <h4>抽卡版本池（Takes · 共 {{ draft.takes.length }} 版）</h4>
+              <ElButton
+                size="small"
+                type="primary"
+                :loading="generatingTake"
+                @click="onGenerateAiTake"
+              >
+                <Icon v-if="!generatingTake" icon="lucide:wand-sparkles" class="btn-ic" />
+                {{ generatingTake ? 'AI 生成中…' : 'AI 生成首帧' }}
+              </ElButton>
+            </div>
+
+            <div class="take-ai-hint">
+              <ElCheckbox v-model="useBoundRefs" :disabled="boundReferenceImageUrls.length === 0">
+                附带已绑定定妆参考图（{{ boundReferenceImageUrls.length }} 张，保持人物/场景一致）
+              </ElCheckbox>
             </div>
 
             <div class="take-upload-bar">
@@ -829,6 +925,10 @@ const onSave = () => {
   width: 0.85rem;
   height: 0.85rem;
   margin-right: 0.25rem;
+}
+
+.take-ai-hint {
+  margin-bottom: 0.45rem;
 }
 
 .take-upload-bar {

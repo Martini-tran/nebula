@@ -1201,7 +1201,7 @@ const openExport = (scope: 'work' | 'asset') => {
                   >
                     <Icon icon="lucide:image-plus" class="add-tile__icon" />
                     <strong>继续添加参考图</strong>
-                    <span>支持多选上传或贴入链接</span>
+                    <span>支持 AI 生图、多选上传或贴入链接</span>
                   </button>
                 </div>
 
@@ -1258,6 +1258,9 @@ const openExport = (scope: 'work' | 'asset') => {
       v-model:open="addImagesOpen"
       :saving="addingImages"
       :group-name="activeGroup?.name ?? ''"
+      :asset-name="selectedAsset?.name ?? ''"
+      :group="activeGroup"
+      :style-bible="styleBible"
       @submit="submitAddImages"
     />
 

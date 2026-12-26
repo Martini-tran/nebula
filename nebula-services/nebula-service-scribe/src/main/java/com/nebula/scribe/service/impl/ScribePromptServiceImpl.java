@@ -1,0 +1,514 @@
+package com.nebula.scribe.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.nebula.common.ai.util.AiTemplateUtils;
+import com.nebula.common.core.constant.HttpStatus;
+import com.nebula.common.core.exception.BizException;
+import com.nebula.scribe.entity.ScribeAiPrompt;
+import com.nebula.scribe.mapper.ScribeAiPromptMapper;
+import com.nebula.scribe.service.ScribePromptService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 写作台公共 AI 提示词模板服务实现
+ * 1. 直接复用平台共享表 {@code ai_prompt} 与 {@link AiTemplateUtils#render} 占位符引擎，支持在后台管理端或 MCP 热更新
+ * 2. 内置 7 套短剧生图与写作辅助标准模板，库中未配置时自动兜底，避免空表阻断创作流程
+ *
+ * @date: 2026-12-26 19:16:00
+ * @author xiangqian
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ScribePromptServiceImpl implements ScribePromptService {
+
+    /**
+     * 写作台专属提示词编码前缀（防止 MCP 越权覆盖平台其它模块提示词）
+     */
+    public static final String SCRIBE_PREFIX = "scribe.";
+
+    /**
+     * 合法消息角色集合
+     */
+    private static final Set<String> VALID_ROLES = Set.of("system", "user", "assistant");
+
+    /**
+     * JSON 序列化器（解析与回写 variables 列）
+     */
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    /**
+     * 内置写作台默认模板注册表（按顺序展示，数据库同名编码优先覆盖）
+     */
+    private static final Map<String, BuiltinTemplate> BUILTIN_TEMPLATES = initBuiltins();
+
+    /**
+     * 平台共享提示词表 Mapper
+     */
+    private final ScribeAiPromptMapper promptMapper;
+
+    /**
+     * 列出写作台可用的提示词模板（合并数据库记录与内置默认模板）
+     *
+     * @param prefix  编码前缀（为空默认 {@code scribe.}）
+     * @param keyword 可选关键词
+     * @return 模板摘要列表
+     */
+    @Override
+    public List<Map<String, Object>> listTemplates(String prefix, String keyword) {
+        String effectivePrefix = StringUtils.hasText(prefix) ? prefix.trim() : SCRIBE_PREFIX;
+        String kw = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : "";
+
+        Map<String, Map<String, Object>> merged = new LinkedHashMap<>();
+        // 1. 先载入匹配前缀的内置模板
+        for (BuiltinTemplate builtin : BUILTIN_TEMPLATES.values()) {
+            if (builtin.promptCode().startsWith(effectivePrefix)) {
+                merged.put(builtin.promptCode(), toView(builtin));
+            }
+        }
+        // 2. 再用数据库 ai_prompt 同名或扩展记录覆盖/追加
+        LambdaQueryWrapper<ScribeAiPrompt> qw = new LambdaQueryWrapper<ScribeAiPrompt>()
+                .likeRight(ScribeAiPrompt::getPromptCode, effectivePrefix)
+                .orderByAsc(ScribeAiPrompt::getPromptCode);
+        List<ScribeAiPrompt> dbRows = promptMapper.selectList(qw);
+        if (dbRows != null) {
+            for (ScribeAiPrompt row : dbRows) {
+                merged.put(row.getPromptCode(), toView(row));
+            }
+        }
+
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (Map<String, Object> item : merged.values()) {
+            if (kw.isEmpty() || matchesKeyword(item, kw)) {
+                results.add(item);
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 按编码查询单个提示词模板，若传入变量则一并渲染返回
+     *
+     * @param promptCode 提示词编码
+     * @param variables  可选模板变量映射
+     * @return 模板详情视图
+     */
+    @Override
+    public Map<String, Object> getAndRender(String promptCode, Map<String, Object> variables) {
+        if (!StringUtils.hasText(promptCode)) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "提示词编码 promptCode 不能为空");
+        }
+        String code = promptCode.trim();
+        ScribeAiPrompt dbRow = promptMapper.selectOne(
+                new LambdaQueryWrapper<ScribeAiPrompt>().eq(ScribeAiPrompt::getPromptCode, code).last("LIMIT 1"));
+
+        Map<String, Object> view;
+        if (dbRow != null) {
+            view = toView(dbRow);
+        } else {
+            BuiltinTemplate builtin = BUILTIN_TEMPLATES.get(code);
+            if (builtin == null) {
+                throw new BizException(HttpStatus.NOT_FOUND, "未找到提示词模板: " + code);
+            }
+            view = toView(builtin);
+        }
+
+        if (variables != null && !variables.isEmpty()) {
+            String rawContent = String.valueOf(view.getOrDefault("content", ""));
+            view.put("renderedContent", AiTemplateUtils.render(rawContent, variables));
+        }
+        return view;
+    }
+
+    /**
+     * 新建或更新 {@code scribe.*} 提示词模板到共享表 {@code ai_prompt}
+     *
+     * @param promptCode 提示词编码
+     * @param name       模板名称
+     * @param role       角色
+     * @param content    模板正文
+     * @param variables  变量声明
+     * @param remark     备注
+     * @return 保存后的模板视图
+     */
+    @Override
+    public Map<String, Object> saveTemplate(String promptCode,
+                                            String name,
+                                            String role,
+                                            String content,
+                                            List<Map<String, Object>> variables,
+                                            String remark) {
+        if (!StringUtils.hasText(promptCode)) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "promptCode 不能为空");
+        }
+        String code = promptCode.trim();
+        if (!code.startsWith(SCRIBE_PREFIX) || code.length() > 64) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "写作台提示词编码必须以 scribe. 开头且不超过 64 字符");
+        }
+        if (!StringUtils.hasText(content)) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "提示词正文 content 不能为空");
+        }
+        String normalizedRole = StringUtils.hasText(role) ? role.trim().toLowerCase(Locale.ROOT) : "user";
+        if (!VALID_ROLES.contains(normalizedRole)) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "role 仅支持 system / user / assistant");
+        }
+
+        String variablesJson = variables != null ? JSON.writeValueAsString(variables) : null;
+        ScribeAiPrompt existing = promptMapper.selectOne(
+                new LambdaQueryWrapper<ScribeAiPrompt>().eq(ScribeAiPrompt::getPromptCode, code).last("LIMIT 1"));
+
+        if (existing == null) {
+            ScribeAiPrompt entity = new ScribeAiPrompt();
+            entity.setPromptCode(code);
+            entity.setName(StringUtils.hasText(name) ? name.trim() : code);
+            entity.setRole(normalizedRole);
+            entity.setContent(content.trim());
+            entity.setVariables(variablesJson);
+            entity.setRemark(StringUtils.hasText(remark) ? remark.trim() : null);
+            promptMapper.insert(entity);
+            log.info("写作台新增公共提示词模板, promptCode={}, id={}", code, entity.getId());
+            return toView(entity);
+        }
+
+        if (StringUtils.hasText(name)) {
+            existing.setName(name.trim());
+        }
+        existing.setRole(normalizedRole);
+        existing.setContent(content.trim());
+        if (variables != null) {
+            existing.setVariables(variablesJson);
+        }
+        if (remark != null) {
+            existing.setRemark(remark.trim());
+        }
+        promptMapper.updateById(existing);
+        log.info("写作台更新公共提示词模板, promptCode={}, id={}", code, existing.getId());
+        return toView(existing);
+    }
+
+    /**
+     * 将数据库实体转为标准视图 Map
+     *
+     * @param row 数据库实体
+     * @return 视图 Map
+     */
+    private Map<String, Object> toView(ScribeAiPrompt row) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", row.getId() != null ? String.valueOf(row.getId()) : null);
+        map.put("promptCode", row.getPromptCode());
+        map.put("name", row.getName());
+        map.put("role", row.getRole());
+        map.put("content", row.getContent());
+        map.put("variables", parseVariables(row.getVariables()));
+        map.put("remark", row.getRemark());
+        map.put("source", "database");
+        map.put("updateTime", row.getUpdateTime() != null ? row.getUpdateTime().toString() : null);
+        return map;
+    }
+
+    /**
+     * 将内置模板转为标准视图 Map
+     *
+     * @param builtin 内置模板记录
+     * @return 视图 Map
+     */
+    private Map<String, Object> toView(BuiltinTemplate builtin) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", null);
+        map.put("promptCode", builtin.promptCode());
+        map.put("name", builtin.name());
+        map.put("role", builtin.role());
+        map.put("content", builtin.content());
+        map.put("variables", builtin.variables());
+        map.put("remark", builtin.remark());
+        map.put("source", "builtin");
+        map.put("updateTime", null);
+        return map;
+    }
+
+    /**
+     * 解析数据库 JSON 数组形式的变量声明
+     *
+     * @param rawJson 原始 JSON 字符串
+     * @return 变量声明列表
+     */
+    private List<Map<String, Object>> parseVariables(String rawJson) {
+        if (!StringUtils.hasText(rawJson)) {
+            return Collections.emptyList();
+        }
+        try {
+            return JSON.readValue(rawJson, new TypeReference<List<Map<String, Object>>>() {
+            });
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 判断模板视图是否命中关键词搜索
+     *
+     * @param item 模板视图
+     * @param kw   小写关键词
+     * @return 是否命中
+     */
+    private static boolean matchesKeyword(Map<String, Object> item, String kw) {
+        return contains(item.get("promptCode"), kw)
+                || contains(item.get("name"), kw)
+                || contains(item.get("remark"), kw)
+                || contains(item.get("content"), kw);
+    }
+
+    /**
+     * 判断对象字符串是否包含指定小写子串
+     *
+     * @param value 目标对象
+     * @param kw    小写关键词
+     * @return 是否包含
+     */
+    private static boolean contains(Object value, String kw) {
+        return value != null && String.valueOf(value).toLowerCase(Locale.ROOT).contains(kw);
+    }
+
+    /**
+     * 构建写作台 7 套默认提示词模板（覆盖定妆生图、分镜首帧、剧集封面与写作记忆）
+     *
+     * @return 有序模板映射
+     */
+    private static Map<String, BuiltinTemplate> initBuiltins() {
+        Map<String, BuiltinTemplate> map = new LinkedHashMap<>();
+
+        register(map, new BuiltinTemplate(
+                "scribe.image.casting.character",
+                "人物视觉定妆生图提示词模板",
+                "user",
+                """
+                        画幅 {{aspect_ratio}}，单幅高质量短剧角色定妆参考图，非拼贴、无文字、无水印。
+                        全剧画风基调：{{style_prompt}}
+                        角色姓名与定位：{{character_name}}（{{group_name}}）
+                        外貌与服化道细节：{{appearance_prompt}}
+                        镜头与构图要求：{{shot_role_guidance}}
+                        光影与背景：{{lighting_background}}
+                        一致性要求：{{consistency_instruction}}
+                        """,
+                List.of(
+                        varSpec("aspect_ratio", "目标画幅（如 9:16、3:4、1:1）", true),
+                        varSpec("style_prompt", "全剧画风圣经正向词", true),
+                        varSpec("character_name", "角色姓名", true),
+                        varSpec("group_name", "定妆造型组名称（如 常服定妆）", false),
+                        varSpec("appearance_prompt", "年龄、五官特征、发型、服装材质与配饰细节", true),
+                        varSpec("shot_role_guidance", "当前视角要求（正面特写 / 三视图 / 全身立绘 / 侧颜 / 神态）", true),
+                        varSpec("lighting_background", "布光方向与素色/氛围背景描述", false),
+                        varSpec("consistency_instruction", "参考图编辑一致性约束（图生图时填写）", false)
+                ),
+                "供 Codex 与视觉定妆页生成角色正脸锚点图及多视角一致图时使用"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.image.casting.location",
+                "场景环境定妆生图提示词模板",
+                "user",
+                """
+                        画幅 {{aspect_ratio}}，单幅电影级短剧场景概念参考图，无文字、无水印、画面无人。
+                        全剧画风基调：{{style_prompt}}
+                        场景名称与空间结构：{{location_name}} — {{scene_architecture}}
+                        气候时段与布光：{{time_weather_lighting}}
+                        镜头机位与构图纵深：{{camera_composition}}
+                        """,
+                List.of(
+                        varSpec("aspect_ratio", "目标画幅（9:16 / 16:9）", true),
+                        varSpec("style_prompt", "全剧画风圣经正向词", true),
+                        varSpec("location_name", "场景地点名称", true),
+                        varSpec("scene_architecture", "建筑风格、材质、陈设与前景中景远景层次", true),
+                        varSpec("time_weather_lighting", "时间段、天气、主光源与色温对比", true),
+                        varSpec("camera_composition", "机位高度、焦段与人物预留通道构图", false)
+                ),
+                "供 Codex 与视觉定妆页生成空镜场景基准图与时段光影参考图"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.image.casting.item",
+                "关键道具特写定妆生图提示词模板",
+                "user",
+                """
+                        画幅 {{aspect_ratio}}，单幅电影级关键道具高精度特写参考图，无文字、无水印。
+                        全剧画风基调：{{style_prompt}}
+                        道具名称与结构：{{item_name}} — {{item_detail}}
+                        材质纹理与磨损细节：{{material_wear}}
+                        陈列环境与浅景深光影：{{lighting_setup}}
+                        """,
+                List.of(
+                        varSpec("aspect_ratio", "目标画幅", true),
+                        varSpec("style_prompt", "全剧画风圣经正向词", true),
+                        varSpec("item_name", "道具名称", true),
+                        varSpec("item_detail", "外形比例、雕刻花纹与结构特征", true),
+                        varSpec("material_wear", "金属/玉石/布料质感、划痕与包浆细节", true),
+                        varSpec("lighting_setup", "摆放位置、局部高光与浅景深氛围", false)
+                ),
+                "供 Codex 与视觉定妆页生成核心道具特写参考图"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.image.storyboard.keyframe",
+                "短剧分镜首帧生图提示词模板",
+                "user",
+                """
+                        画幅 {{aspect_ratio}}，单幅电影级短剧分镜关键帧，无字幕、无水印、非多格漫画。
+                        全剧画风圣经：{{style_prompt}}
+                        镜头语言：{{shot_size}}，{{camera_angle}}，{{camera_move}} 起始构图。
+                        出场人物与造型一致性：{{character_visuals}}
+                        所在场景与光影氛围：{{location_lighting}}
+                        核心画面动作与情绪焦点：{{visual_action}}
+                        道具与细节呼应：{{props_detail}}
+                        """,
+                List.of(
+                        varSpec("aspect_ratio", "目标画幅（短剧默认 9:16）", true),
+                        varSpec("style_prompt", "全剧画风圣经正向词", true),
+                        varSpec("shot_size", "景别（特写/近景/中景/全景/远景）", true),
+                        varSpec("camera_angle", "机位角度（平视/仰拍/俯拍/过肩/倾斜）", true),
+                        varSpec("camera_move", "运镜意图（推镜/拉镜/横摇/跟拍等）", false),
+                        varSpec("character_visuals", "出场角色动作神态与参考图一致约束", false),
+                        varSpec("location_lighting", "场景空间、光线色温与体积雾/雨雪氛围", true),
+                        varSpec("visual_action", "这一帧最抓眼的瞬间动作与戏剧张力", true),
+                        varSpec("props_detail", "关键道具位置与视觉焦点", false)
+                ),
+                "供 Codex 在拆完分镜后撰写高质量生图提示词，再配合 generate_storyboard_keyframe 生成首帧并回写 Takes"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.image.episode.cover",
+                "短剧单集竖版封面海报生图提示词模板",
+                "user",
+                """
+                        画幅 9:16，短剧高点击率竖版主视觉封面海报，电影级戏剧张力，画面中不要自带任何文字或 Logo（顶部 22% 留出干净深色/柔光安全区以便后期加标题花字）。
+                        全剧画风圣经：{{style_prompt}}
+                        本集核心冲突画面：{{climax_visual}}
+                        核心主角情绪特写与站位：{{hero_focus}}
+                        色彩对比与视觉钩子：{{color_hook}}
+                        """,
+                List.of(
+                        varSpec("style_prompt", "全剧画风圣经正向词", true),
+                        varSpec("climax_visual", "本集最炸裂的冲突或悬念瞬间画面", true),
+                        varSpec("hero_focus", "主角神态、眼神与姿态构图", true),
+                        varSpec("color_hook", "强冷暖对比或悬疑氛围色", false)
+                ),
+                "供 Codex 生成短剧单集 9:16 竖版封面图并直传发行记录"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.writing.system",
+                "写作台 AI 续写与润色系统提示词",
+                "system",
+                """
+                        你是 Nebula Scribe 长篇小说协作写作顾问，擅长保持长篇连载的文风一致、人物不 OOC、伏笔严密呼应。
+                        请严格遵守以下四层作品记忆约束：
+                        {{memory_context}}
+                        本次风格指令：{{style_hint}}
+                        """,
+                List.of(
+                        varSpec("memory_context", "L0 文风圣经 + L1 章节滚动摘要 + L2 伏笔与角色状态 + L3 语义召回", true),
+                        varSpec("style_hint", "本次写作风格约束", false)
+                ),
+                "站内 AI 写作辅助通用系统模板"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.memory.extract",
+                "章节正文提炼 L1/L2 记忆卡提示词",
+                "system",
+                """
+                        你是长篇小说连载记忆总编。请阅读指定章节正文，提炼结构化 JSON，包含：
+                        1. summary（120-260字剧情摘要）
+                        2. keyEvents（核心事件数组）
+                        3. characterChanges（人物状态/伤势/立场变化）
+                        4. newForeshadowings（新埋设伏笔）
+                        5. resolvedForeshadowings（回收旧伏笔）
+                        6. nextChapterHook（章尾钩子）
+                        仅输出合法 JSON，不附加解释。
+                        """,
+                Collections.emptyList(),
+                "供章节一键提炼记忆或 Codex 批量整理全书记忆使用"
+        ));
+
+        return Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * 注册单条内置模板
+     *
+     * @param map      目标映射
+     * @param template 模板记录
+     */
+    private static void register(Map<String, BuiltinTemplate> map, BuiltinTemplate template) {
+        map.put(template.promptCode(), template);
+    }
+
+    /**
+     * 构造变量声明元数据 Map（与 {@code ai_prompt.variables} 后台编辑器格式一致）
+     *
+     * @param name        变量名
+     * @param description 中文说明
+     * @param required    是否必填
+     * @return 变量声明 Map
+     */
+    private static Map<String, Object> varSpec(String name, String description, boolean required) {
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("name", name);
+        spec.put("type", "string");
+        spec.put("required", required);
+        spec.put("description", description);
+        return spec;
+    }
+
+    /**
+     * 内置默认提示词模板记录
+     *
+     * @param promptCode 提示词编码
+     * @param name       模板名称
+     * @param role       消息角色
+     * @param content    正文模板
+     * @param variables  变量声明列表
+     * @param remark     备注说明
+     * @date: 2026-12-26 19:16:00
+     * @author xiangqian
+     */
+    private record BuiltinTemplate(
+            /**
+             * 提示词编码
+             */
+            String promptCode,
+            /**
+             * 模板名称
+             */
+            String name,
+            /**
+             * 消息角色
+             */
+            String role,
+            /**
+             * 正文模板
+             */
+            String content,
+            /**
+             * 变量声明列表
+             */
+            List<Map<String, Object>> variables,
+            /**
+             * 备注说明
+             */
+            String remark
+    ) {
+    }
+}

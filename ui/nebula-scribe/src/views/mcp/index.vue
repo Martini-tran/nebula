@@ -72,7 +72,7 @@ const expireOptions = [
 const expireSelectVal = ref<number>(90)
 const canManageKeys = computed(() => authStore.isLoggedIn || isMockMode.value)
 
-const activeGuideTab = ref<'claude' | 'json' | 'upload' | 'spi'>('upload')
+const activeGuideTab = ref<'codex' | 'claude' | 'json' | 'upload' | 'spi'>('codex')
 const searchKeyword = ref('')
 const kindFilter = ref<'all' | 'read' | 'add' | 'change'>('all')
 const activeGroupId = ref<string>('all')
@@ -94,6 +94,11 @@ const gatewayEndpoint = computed(() => `${origin.value}/api${catalog.value?.endp
 const localEndpoint = computed(() => `http://localhost:8085${catalog.value?.endpointPath ?? '/scribe/mcp'}`)
 
 const activeKeyPlaceholder = computed(() => newlyCreatedKey.value ?? 'AK-你的API密钥')
+
+const codexTomlSnippet = computed(
+  () =>
+    `[mcp_servers.nebula-scribe]\nurl = "${gatewayEndpoint.value}"\nhttp_headers = { apikey = "${activeKeyPlaceholder.value}" }`,
+)
 
 const claudeCliSnippet = computed(
   () =>
@@ -458,7 +463,7 @@ const copyText = async (text: string, label: string) => {
             复制 SK
           </ElButton>
         </div>
-        <small>下方「Claude Code CLI」与「Cursor JSON」接入代码已自动替换为此 SK，可直接复制使用。</small>
+        <small>下方「Codex CLI」「Claude Code CLI」与「Cursor JSON」接入代码已自动替换为此 SK，可直接复制使用。</small>
       </div>
 
       <div v-if="!canManageKeys" class="empty-tip">
@@ -525,6 +530,21 @@ const copyText = async (text: string, label: string) => {
       </div>
 
       <ElTabs v-model="activeGuideTab" class="guide-tabs">
+        <ElTabPane label="Codex CLI (TOML)" name="codex">
+          <div class="code-box">
+            <div class="code-box__bar">
+              <span>写入 ~/.codex/config.toml 即可让 Codex 直连写作台、公共提示词库与站内 AI 生图</span>
+              <ElButton size="small" plain @click="copyText(codexTomlSnippet, 'Codex TOML 配置')">
+                复制 TOML
+              </ElButton>
+            </div>
+            <pre><code>{{ codexTomlSnippet }}</code></pre>
+          </div>
+          <p class="tab-tip">
+            接入后 Codex 会自动发现全部 {{ catalog?.totalTools ?? 44 }} 个工具（含 <code>get_image_generation_capability</code>、<code>list_prompt_templates</code>、<code>generate_casting_image</code>、<code>generate_storyboard_keyframe</code>）。你可以直接对 Codex 说：「先查一下写作台的提示词模板和画风圣经，给主角生成正脸和全身定妆图，再把第 1 集前 3 个分镜首帧直接生图入库」。
+          </p>
+        </ElTabPane>
+
         <ElTabPane label="本地 AI 剧情一键上传" name="upload">
           <div class="workflow-steps">
             <div class="wf-step">

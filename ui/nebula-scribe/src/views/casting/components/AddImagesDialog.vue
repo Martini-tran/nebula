@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
  * 批量向定妆组添加多张参考图弹窗：
- * - 模式一：本地多图拖拽 / 选择上传（逐张指定镜头视角与标题）
- * - 模式二：批量贴入图片 URL（每行一张，快速接入生图工具产出的外链）
+ * - 模式一：AI 生图（接入站内 Rova OpenAI 兼容文生图 / 参考图图生图，自动融合画风圣经与定妆词）
+ * - 模式二：本地多图拖拽 / 选择上传（逐张指定镜头视角与标题）
+ * - 模式三：批量贴入图片 URL（每行一张，快速接入生图工具产出的外链）
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
+  ElAlert,
   ElButton,
   ElDialog,
   ElForm,
@@ -16,20 +18,30 @@ import {
   ElOption,
   ElSegmented,
   ElSelect,
+  ElTag,
   ElUpload,
   type UploadFile,
 } from 'element-plus'
+import { fetchImageGenStatus, generateImage } from '../../../api/ai'
 import { fileToImageAsset } from '../../../api/casting'
+import type { ImageGenerateStatus } from '../../../types/ai'
 import {
+  ASPECT_RATIO_LABEL,
   SHOT_ROLE_LABEL,
   type CharacterImageAddItem,
+  type CharacterImageGroup,
+  type DramaAspectRatio,
   type ShotRole,
+  type WorkStyleBible,
 } from '../../../types/casting'
 
 const props = defineProps<{
   open: boolean
   saving?: boolean
   groupName: string
+  assetName?: string
+  group?: CharacterImageGroup | null
+  styleBible?: WorkStyleBible | null
 }>()
 
 const emit = defineEmits<{
@@ -45,31 +57,143 @@ interface PendingLocalItem {
   height?: number
   role: ShotRole
   label: string
+  note?: string
 }
 
-const mode = ref<'upload' | 'url'>('upload')
+const mode = ref<'ai' | 'upload' | 'url'>('upload')
 const modeOptions = [
+  { label: 'AI 生图', value: 'ai' },
   { label: '本地批量上传', value: 'upload' },
   { label: '贴入图片链接', value: 'url' },
 ]
 
 const roleOptions = Object.entries(SHOT_ROLE_LABEL) as Array<[ShotRole, string]>
+const aspectOptions = Object.entries(ASPECT_RATIO_LABEL) as Array<[DramaAspectRatio, string]>
+
+const ROLE_PROMPT_GUIDANCE: Record<ShotRole, string> = {
+  front: '正面胸上特写定妆照，清晰五官与发型细节，头顶留白完整，干净纯色背景',
+  turnaround: '角色正面/侧面/背面三视图设定稿，比例统一、服饰材质与配饰细节清晰',
+  full_body: '正面自然站姿全身立绘，头顶到鞋履完整入画，清晰展现服饰轮廓与配饰',
+  profile: '侧面半身特写，展现侧脸轮廓、发饰与衣领质感，电影级柔和侧光',
+  expression: '面部神态与情绪特写，眼神富有层次与戏剧张力',
+  action: '关键动态剧照构图，极具电影镜头感与光影氛围',
+  establishing: '宽阔大远景环境概念图，建筑空间层次与光影气候清晰，画面无人',
+  lighting: '关键时段光线与材质氛围参考图，明暗对比富有电影质感',
+  detail: '道具/材质高精度特写，纹理、划痕与光泽细节清晰，浅景深电影质感',
+  other: '单幅干净高质量视觉参考图，无文字、无水印、无拼贴',
+}
 
 const defaultRole = ref<ShotRole>('front')
 const pendingFiles = ref<PendingLocalItem[]>([])
 const processing = ref(false)
 const urlText = ref('')
 
+// ----------------------------------------------------------------- AI 生图状态
+
+const aiStatus = ref<ImageGenerateStatus | null>(null)
+const aiPrompt = ref('')
+const aiNegativePrompt = ref('')
+const aiAspectRatio = ref<DramaAspectRatio>('9:16')
+const aiRefImageId = ref<string>('')
+const aiGenerating = ref(false)
+
+const existingGroupImages = computed(() => props.group?.images ?? [])
+
+const buildSuggestedPrompt = (role: ShotRole) => {
+  const parts: string[] = []
+  const ratio = aiAspectRatio.value || props.group?.aspectRatio || props.styleBible?.aspectRatio || '9:16'
+  parts.push(`画幅 ${ratio}，单幅高质量参考图，无文字、无水印、无拼贴。`)
+  if (props.styleBible?.stylePrompt?.trim()) {
+    parts.push(props.styleBible.stylePrompt.trim())
+  }
+  if (props.assetName?.trim()) {
+    parts.push(`主体：${props.assetName.trim()}（${props.groupName}）。`)
+  }
+  if (props.group?.visualPrompt?.trim()) {
+    parts.push(props.group.visualPrompt.trim())
+  } else if (props.group?.description?.trim()) {
+    parts.push(props.group.description.trim())
+  }
+  parts.push(ROLE_PROMPT_GUIDANCE[role] ?? ROLE_PROMPT_GUIDANCE.other)
+  if (aiRefImageId.value) {
+    parts.push('严格参考上传的定妆参考图，保持人物五官脸型、发型、服饰配色与画风高度一致。')
+  }
+  return parts.join('\n')
+}
+
+const refillAiPrompt = () => {
+  aiPrompt.value = buildSuggestedPrompt(defaultRole.value)
+  const negParts = [props.styleBible?.negativePrompt?.trim(), props.group?.negativePrompt?.trim()].filter(Boolean)
+  aiNegativePrompt.value = negParts.join('，')
+}
+
+const loadAiImageStatus = async () => {
+  try {
+    aiStatus.value = await fetchImageGenStatus()
+  } catch {
+    aiStatus.value = {
+      available: false,
+      provider: 'rova',
+      defaultSize: '1024x1792',
+      supportsReferenceEdit: true,
+    }
+  }
+}
+
 watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return
-    mode.value = 'upload'
+    mode.value = 'ai'
     defaultRole.value = 'front'
     pendingFiles.value = []
     urlText.value = ''
+    aiAspectRatio.value = props.group?.aspectRatio ?? props.styleBible?.aspectRatio ?? '9:16'
+    const primaryImg = props.group?.images.find((i) => i.isPrimary) ?? props.group?.images[0]
+    aiRefImageId.value = primaryImg ? primaryImg.id : ''
+    refillAiPrompt()
+    void loadAiImageStatus()
   },
 )
+
+const onGenerateAiImage = async () => {
+  if (!aiPrompt.value.trim()) {
+    ElMessage.warning('请先填写生图提示词，或点击「自动拼装定妆词」')
+    return
+  }
+  aiGenerating.value = true
+  try {
+    const refImg = aiRefImageId.value
+      ? existingGroupImages.value.find((img) => img.id === aiRefImageId.value)
+      : undefined
+    const res = await generateImage({
+      prompt: aiPrompt.value.trim(),
+      negativePrompt: aiNegativePrompt.value.trim() || undefined,
+      aspectRatio: aiAspectRatio.value,
+      referenceImages: refImg ? [refImg.url] : undefined,
+    })
+    const role = defaultRole.value
+    const seq = pendingFiles.value.length + 1
+    const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
+    pendingFiles.value.push({
+      uid: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      previewUrl: res.url,
+      fileName: `ai-${role}-${seq}.png`,
+      width: res.width ?? undefined,
+      height: res.height ?? undefined,
+      role,
+      label: `${SHOT_ROLE_LABEL[role]} · AI ${seq}`,
+      note: `AI ${res.mode === 'i2i' ? '参考图生图' : '文生图'}（${res.provider}${costSec ? ` · ${costSec}` : ''}）`,
+    })
+    ElMessage.success(
+      `AI 生图完成（${res.mode === 'i2i' ? '参考图一致模式' : '文生图'}${costSec ? ` · ${costSec}` : ''}），已加入待保存队列`,
+    )
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : 'AI 生图失败，请稍后重试')
+  } finally {
+    aiGenerating.value = false
+  }
+}
 
 /** 根据文件名关键词智能猜测镜头视角，减少批量标注工作量 */
 const guessRoleFromName = (name: string, fallback: ShotRole): ShotRole => {
@@ -120,15 +244,16 @@ const removePending = (uid: string) => {
 }
 
 const onSubmit = () => {
-  if (mode.value === 'upload') {
+  if (mode.value === 'upload' || mode.value === 'ai') {
     if (pendingFiles.value.length === 0) {
-      ElMessage.warning('请先选择至少一张图片')
+      ElMessage.warning(mode.value === 'ai' ? '请先点击「AI 生成一张」产出参考图' : '请先选择至少一张图片')
       return
     }
     const items: CharacterImageAddItem[] = pendingFiles.value.map((item) => ({
       url: item.previewUrl,
       role: item.role,
       label: item.label.trim() || SHOT_ROLE_LABEL[item.role],
+      note: item.note,
       fileName: item.fileName,
       width: item.width,
       height: item.height,
@@ -166,7 +291,7 @@ const onSubmit = () => {
   <ElDialog
     :model-value="open"
     :title="`添加多张参考图 · ${groupName}`"
-    width="640px"
+    width="680px"
     destroy-on-close
     @update:model-value="(val) => emit('update:open', val)"
   >
@@ -180,8 +305,92 @@ const onSubmit = () => {
       </div>
     </div>
 
+    <!-- AI 生图 -->
+    <template v-if="mode === 'ai'">
+      <ElAlert
+        v-if="aiStatus && !aiStatus.available"
+        title="站内 AI 生图尚未启用，请在 nebula-scribe-local.yml 中配置 nebula.scribe.image.enabled=true 与 api-key"
+        type="warning"
+        show-icon
+        :closable="false"
+        class="ai-alert"
+      />
+
+      <ElForm label-position="top" class="ai-form">
+        <div class="ai-row">
+          <ElFormItem label="出图画幅" class="ai-row__item">
+            <ElSelect v-model="aiAspectRatio" size="default" style="width: 100%">
+              <ElOption v-for="[val, label] in aspectOptions" :key="val" :label="label" :value="val" />
+            </ElSelect>
+          </ElFormItem>
+
+          <ElFormItem label="一致性参考图（可选 · 图生图）" class="ai-row__item">
+            <ElSelect
+              v-model="aiRefImageId"
+              size="default"
+              clearable
+              placeholder="不选则纯文生图"
+              style="width: 100%"
+            >
+              <ElOption
+                v-for="img in existingGroupImages"
+                :key="img.id"
+                :label="`${img.label || SHOT_ROLE_LABEL[img.role]}${img.isPrimary ? '（主参考）' : ''}`"
+                :value="img.id"
+              />
+            </ElSelect>
+          </ElFormItem>
+        </div>
+
+        <ElFormItem>
+          <template #label>
+            <div class="ai-prompt-label">
+              <span>生图提示词</span>
+              <ElButton size="small" type="primary" link @click="refillAiPrompt">
+                <Icon icon="lucide:sparkles" class="btn-ic" />
+                按当前视角重拼定妆词
+              </ElButton>
+            </div>
+          </template>
+          <ElInput
+            v-model="aiPrompt"
+            type="textarea"
+            :rows="4"
+            placeholder="描述角色外貌、服饰、构图、光线与画风（可点右上角自动融合画风圣经与本组定妆词）"
+          />
+        </ElFormItem>
+
+        <ElFormItem label="负向排除词（可选）">
+          <ElInput
+            v-model="aiNegativePrompt"
+            placeholder="如：文字、水印、多手指、拼贴、低清晰度"
+          />
+        </ElFormItem>
+
+        <div class="ai-action-bar">
+          <div class="ai-action-bar__meta">
+            <ElTag v-if="aiStatus?.available" size="small" type="success" effect="plain">
+              已接入 {{ aiStatus.provider }}
+            </ElTag>
+            <span class="ai-action-bar__hint">
+              {{ aiRefImageId ? '将基于所选参考图执行图生图（保持同一张脸/画风）' : '文生图模式 · 单张约需 30-50 秒' }}
+            </span>
+          </div>
+          <ElButton
+            type="primary"
+            :loading="aiGenerating"
+            :disabled="aiStatus !== null && !aiStatus.available"
+            @click="onGenerateAiImage"
+          >
+            <Icon v-if="!aiGenerating" icon="lucide:wand-sparkles" class="btn-ic" />
+            {{ aiGenerating ? 'AI 生成中（约 30-50 秒）…' : 'AI 生成一张并加入队列' }}
+          </ElButton>
+        </div>
+      </ElForm>
+    </template>
+
     <!-- 本地多图上传 -->
-    <template v-if="mode === 'upload'">
+    <template v-else-if="mode === 'upload'">
       <ElUpload
         class="drop-zone"
         drag
@@ -197,33 +406,6 @@ const onSubmit = () => {
           <p class="drop-zone__hint">支持 PNG / JPG / WebP，建议一次导入正面特写、三视图、全身与神态图</p>
         </div>
       </ElUpload>
-
-      <div v-if="pendingFiles.length" class="queue">
-        <div class="queue__head">
-          <span>待加入本组（{{ pendingFiles.length }} 张）</span>
-          <ElButton size="small" link type="danger" @click="pendingFiles = []">清空列表</ElButton>
-        </div>
-        <ul class="queue__list">
-          <li v-for="item in pendingFiles" :key="item.uid" class="queue__item">
-            <img :src="item.previewUrl" :alt="item.label" class="queue__thumb" />
-            <div class="queue__fields">
-              <ElInput v-model="item.label" size="small" maxlength="40" placeholder="图片标题（如：正面定妆）" />
-              <ElSelect v-model="item.role" size="small" style="width: 100%">
-                <ElOption v-for="[val, label] in roleOptions" :key="val" :label="label" :value="val" />
-              </ElSelect>
-            </div>
-            <ElButton
-              size="small"
-              text
-              type="danger"
-              title="移除"
-              @click="removePending(item.uid)"
-            >
-              <Icon icon="lucide:trash-2" />
-            </ElButton>
-          </li>
-        </ul>
-      </div>
     </template>
 
     <!-- 链接批量添加 -->
@@ -238,14 +420,43 @@ const onSubmit = () => {
       </ElFormItem>
     </ElForm>
 
+    <!-- AI 生图与本地上传共用待入库队列 -->
+    <div v-if="(mode === 'upload' || mode === 'ai') && pendingFiles.length" class="queue">
+      <div class="queue__head">
+        <span>待加入本组（{{ pendingFiles.length }} 张）</span>
+        <ElButton size="small" link type="danger" @click="pendingFiles = []">清空列表</ElButton>
+      </div>
+      <ul class="queue__list">
+        <li v-for="item in pendingFiles" :key="item.uid" class="queue__item">
+          <img :src="item.previewUrl" :alt="item.label" class="queue__thumb" />
+          <div class="queue__fields">
+            <ElInput v-model="item.label" size="small" maxlength="40" placeholder="图片标题（如：正面定妆）" />
+            <ElSelect v-model="item.role" size="small" style="width: 100%">
+              <ElOption v-for="[val, label] in roleOptions" :key="val" :label="label" :value="val" />
+            </ElSelect>
+          </div>
+          <ElButton
+            size="small"
+            text
+            type="danger"
+            title="移除"
+            @click="removePending(item.uid)"
+          >
+            <Icon icon="lucide:trash-2" />
+          </ElButton>
+        </li>
+      </ul>
+    </div>
+
     <template #footer>
-      <ElButton @click="emit('update:open', false)">取消</ElButton>
+      <ElButton :disabled="aiGenerating" @click="emit('update:open', false)">取消</ElButton>
       <ElButton
         type="primary"
         :loading="saving || processing"
+        :disabled="aiGenerating"
         @click="onSubmit"
       >
-        {{ mode === 'upload' ? `确认加入（${pendingFiles.length} 张）` : '批量导入链接' }}
+        {{ mode === 'url' ? '批量导入链接' : `确认加入（${pendingFiles.length} 张）` }}
       </ElButton>
     </template>
   </ElDialog>
@@ -267,6 +478,59 @@ const onSubmit = () => {
   gap: 0.45rem;
   font-size: 0.8rem;
   color: var(--color-text-secondary);
+}
+
+.ai-alert {
+  margin-bottom: 0.85rem;
+}
+
+.ai-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.ai-prompt-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.ai-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+}
+
+.ai-action-bar__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ai-action-bar__hint {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.btn-ic {
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.25rem;
 }
 
 .drop-zone {
@@ -356,6 +620,7 @@ const onSubmit = () => {
 }
 
 @media (max-width: 640px) {
+  .ai-row,
   .queue__list {
     grid-template-columns: minmax(0, 1fr);
   }

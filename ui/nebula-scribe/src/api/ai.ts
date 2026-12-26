@@ -1,6 +1,12 @@
-import { post } from '../utils/request'
+import { get, post } from '../utils/request'
 import { delay, useMockFor } from './mock'
-import type { AiGenerateRequest, AiGenerateResult } from '../types/ai'
+import type {
+  AiGenerateRequest,
+  AiGenerateResult,
+  ImageGenerateRequest,
+  ImageGenerateResult,
+  ImageGenerateStatus,
+} from '../types/ai'
 
 /**
  * AI 写作辅助接口。
@@ -76,4 +82,55 @@ export const checkConsistency = async (workId: number | string): Promise<AiGener
   }
 
   return post<AiGenerateResult>(`${BASE}/works/${workId}/consistency-check`)
+}
+
+const buildMockPlaceholderSvg = (prompt: string, ratio: string): string => {
+  const [w, h] = ratio === '16:9' ? [1280, 720] : ratio === '1:1' ? [1024, 1024] : [720, 1280]
+  const digest = prompt.slice(0, 28).replace(/[<>&"]/g, '')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="100%" stop-color="#0f766e"/></linearGradient></defs>
+    <rect width="100%" height="100%" fill="url(#g)"/>
+    <text x="50%" y="48%" fill="#ffffff" font-family="sans-serif" font-size="34" text-anchor="middle">AI Mock 预览 (${ratio})</text>
+    <text x="50%" y="54%" fill="#e2e8f0" font-family="sans-serif" font-size="22" text-anchor="middle">${digest}</text>
+  </svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+/** 查询站内 AI 生图服务就绪状态。 */
+export const fetchImageGenStatus = async (): Promise<ImageGenerateStatus> => {
+  if (useMockFor('ai')) {
+    return {
+      available: true,
+      provider: 'mock',
+      defaultSize: '1024x1792',
+      supportsReferenceEdit: true,
+    }
+  }
+  return get<ImageGenerateStatus>(`${BASE}/images/status`)
+}
+
+/** 调用站内 AI 生图（Rova 等 OpenAI 兼容生图接口，自动配置 240s 长超时）。 */
+export const generateImage = async (body: ImageGenerateRequest): Promise<ImageGenerateResult> => {
+  if (useMockFor('ai')) {
+    const ratio = body.aspectRatio || '9:16'
+    return delay(
+      {
+        url: buildMockPlaceholderSvg(body.prompt, ratio),
+        mimeType: 'image/svg+xml',
+        width: ratio === '16:9' ? 1280 : ratio === '1:1' ? 1024 : 720,
+        height: ratio === '16:9' ? 720 : ratio === '1:1' ? 1024 : 1280,
+        size: body.size || '1024x1792',
+        mode: body.referenceImages?.length ? 'i2i' : 't2i',
+        provider: 'mock',
+        model: 'mock-image',
+        costMs: 900,
+        createTime: new Date().toISOString(),
+      },
+      900,
+    )
+  }
+
+  return post<ImageGenerateResult>(`${BASE}/images/generate`, body, {
+    timeout: 240_000,
+  })
 }

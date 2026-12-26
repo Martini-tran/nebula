@@ -43,6 +43,17 @@ nebula:
       temperature: ${SCRIBE_AI_TEMPERATURE:0.7}
       max-tokens: ${SCRIBE_AI_MAX_TOKENS:4096}
       timeout-ms: ${SCRIBE_AI_TIMEOUT_MS:120000}
+  scribe:
+    image:
+      # 站内 AI 生图（兼容 OpenAI /v1/images/generations 与 /v1/images/edits，如 Rova）
+      enabled: ${SCRIBE_IMAGE_ENABLED:false}
+      provider: ${SCRIBE_IMAGE_PROVIDER:rova}
+      base-url: ${SCRIBE_IMAGE_BASE_URL:${ROVA_BASE_URL:https://api.rova.chat/v1}}
+      api-key: ${SCRIBE_IMAGE_API_KEY:${ROVA_API_KEY:}}
+      # 留空时由上游服务端使用默认模型
+      model: ${SCRIBE_IMAGE_MODEL:}
+      default-size: ${SCRIBE_IMAGE_DEFAULT_SIZE:1024x1792}
+      timeout-ms: ${SCRIBE_IMAGE_TIMEOUT_MS:240000}
 
 mybatis-plus:
   configuration:

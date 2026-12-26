@@ -1059,6 +1059,7 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
       v-model:open="inspectorOpen"
       :shot="inspectedShot"
       :shot-code="inspectedCode"
+      :aspect-ratio="activeEpisode?.aspectRatio"
       :lore-entries="loreEntries"
       :casting-groups="castingGroups"
       :voices="voices"
