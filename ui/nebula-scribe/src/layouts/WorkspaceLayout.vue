@@ -52,6 +52,7 @@ const workspaceNav = [
   { label: '设定库', href: '/lore', icon: 'lucide:book-marked' },
   { label: '时间线', href: '/timeline', icon: 'lucide:clock-3' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
+  { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
 ] as const
 
 const themeOptions = THEME_PRESETS.map((item) => ({ label: item.label, value: item.id }))

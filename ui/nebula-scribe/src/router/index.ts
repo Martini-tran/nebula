@@ -91,6 +91,11 @@ const router = createRouter({
           name: 'discover',
           component: () => import('../views/discover/index.vue'),
         },
+        {
+          path: 'mcp',
+          name: 'mcp',
+          component: () => import('../views/mcp/index.vue'),
+        },
       ],
     },
     {

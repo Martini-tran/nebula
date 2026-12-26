@@ -35,6 +35,15 @@
             <groupId>com.nebula</groupId>
             <artifactId>nebula-starter-redis</artifactId>
         </dependency>
+        <!-- MCP 服务端：POST /scribe/mcp，面向本地 AI 写作/编导/剧情上传客户端 -->
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-json-jackson3</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
