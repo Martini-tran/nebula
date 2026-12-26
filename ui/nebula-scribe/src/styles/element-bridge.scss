@@ -81,18 +81,43 @@ html:root .el-dropdown__popper.el-popper {
   box-shadow: var(--shadow-lg);
 }
 
+html:root .el-dialog {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+  background-color: var(--color-bg-surface);
+}
+
+html:root .el-dialog__title {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
 html:root .el-segmented {
   --el-segmented-bg-color: var(--color-bg-soft);
   --el-segmented-item-selected-bg-color: var(--color-bg-surface);
-  --el-segmented-item-selected-color: var(--color-brand);
+  --el-segmented-item-selected-color: var(--color-text-primary);
   --el-segmented-color: var(--color-text-secondary);
   --el-segmented-border-radius-base: var(--radius-md);
   padding: 3px;
+  border: 1px solid var(--color-border);
 }
 
 html:root .el-segmented__item-selected {
   border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
   box-shadow: var(--shadow-xs);
+}
+
+html:root .el-segmented__item.is-selected {
+  font-weight: 600;
+}
+
+html:root .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-text-color: var(--color-on-brand);
+  --el-button-hover-text-color: var(--color-on-brand);
+  --el-button-active-text-color: var(--color-on-brand);
 }
 
 html:root .el-input__wrapper {
@@ -105,6 +130,19 @@ html:root .el-input__wrapper.is-focus {
   box-shadow:
     0 0 0 1px var(--color-brand) inset,
     0 0 0 3px var(--color-brand-soft);
+}
+
+/* Windows 下中文字体（Noto Sans SC / 微软雅黑）会把密码圆点渲染成全角宽，切回紧凑西文字体避免点距过宽 */
+html:root input[type='password'],
+html:root .el-input__inner[type='password'] {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+html:root input[type='password']::placeholder,
+html:root .el-input__inner[type='password']::placeholder {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
 }
 
 html:root .el-upload-dragger {
