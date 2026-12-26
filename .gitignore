@@ -51,10 +51,12 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Environment files
+# Environment & local secret configs
 .env
 .env.local
 .env.*.local
+*-local.yml
+*-local.yaml
 
 # Misc
 *.bak

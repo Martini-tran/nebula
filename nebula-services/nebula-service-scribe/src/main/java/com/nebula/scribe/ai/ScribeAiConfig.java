@@ -1,6 +1,8 @@
 package com.nebula.scribe.ai;
 
 import com.nebula.common.ai.api.AiService;
+import com.nebula.common.ai.properties.AiProperties;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -14,18 +16,28 @@ import org.springframework.context.annotation.Configuration;
  * @date: 2026-12-26 18:18:00
  * @author xiangqian
  */
+@Slf4j
 @Configuration
 public class ScribeAiConfig {
 
     /**
-     * 注册默认写作台模型网关
+     * 注册默认写作台模型网关并打印脱敏后的启动就绪状态
      *
-     * @param aiServiceProvider 可选注入的公共 AiService
+     * @param aiServiceProvider    可选注入的公共 AiService
+     * @param aiPropertiesProvider 可选注入的公共 AiProperties
      * @return 默认模型网关实例
      */
     @Bean
     @ConditionalOnMissingBean(ScribeAiGateway.class)
-    public ScribeAiGateway scribeAiGateway(ObjectProvider<AiService> aiServiceProvider) {
-        return new NebulaSdkAiGateway(aiServiceProvider);
+    public ScribeAiGateway scribeAiGateway(ObjectProvider<AiService> aiServiceProvider,
+                                           ObjectProvider<AiProperties> aiPropertiesProvider) {
+        NebulaSdkAiGateway gateway = new NebulaSdkAiGateway(aiServiceProvider, aiPropertiesProvider);
+        AiProperties props = aiPropertiesProvider.getIfAvailable();
+        String provider = props != null ? props.getProvider() : "none";
+        String model = props != null && props.getOpenai() != null ? props.getOpenai().getModel() : "none";
+        String baseUrl = props != null && props.getOpenai() != null ? props.getOpenai().getBaseUrl() : "none";
+        log.info("写作台 AI 网关初始化完成, available={}, provider={}, model={}, baseUrl={}",
+                gateway.isAvailable(), provider, model, baseUrl);
+        return gateway;
     }
 }

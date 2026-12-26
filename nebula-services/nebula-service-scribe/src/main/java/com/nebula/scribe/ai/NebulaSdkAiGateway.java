@@ -2,6 +2,7 @@ package com.nebula.scribe.ai;
 
 import com.nebula.common.ai.api.AiService;
 import com.nebula.common.ai.domain.AiRequest;
+import com.nebula.common.ai.properties.AiProperties;
 import com.nebula.common.core.constant.HttpStatus;
 import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
@@ -14,8 +15,8 @@ import java.util.Map;
 
 /**
  * 基于 {@code nebula-sdk-ai} 的默认写作台模型网关实现
- * 1. 当 {@code nebula.ai.enabled=true} 且容器中存在 {@link AiService} 时直接发起 OpenAI 兼容推理
- * 2. 未启用 AI 配置时不阻断写作台启动，调用时给出明确可操作的 503 提示
+ * 1. 当 {@code nebula.ai.enabled=true} 且已配置有效模型密钥时直接发起 OpenAI 兼容推理
+ * 2. 未启用 AI 配置或缺失密钥时不阻断写作台启动，调用时给出明确可操作的 503 提示
  *
  * @date: 2026-12-26 18:18:00
  * @author xiangqian
@@ -29,22 +30,37 @@ public class NebulaSdkAiGateway implements ScribeAiGateway {
     private final ObjectProvider<AiService> aiServiceProvider;
 
     /**
+     * 延迟获取的 AI 配置属性（用于校验密钥就绪状态与诊断输出）
+     */
+    private final ObjectProvider<AiProperties> aiPropertiesProvider;
+
+    /**
      * 构造默认模型网关
      *
-     * @param aiServiceProvider Spring 延迟依赖提供者
+     * @param aiServiceProvider    Spring 延迟依赖提供者（AiService）
+     * @param aiPropertiesProvider Spring 延迟依赖提供者（AiProperties）
      */
-    public NebulaSdkAiGateway(ObjectProvider<AiService> aiServiceProvider) {
+    public NebulaSdkAiGateway(ObjectProvider<AiService> aiServiceProvider,
+                              ObjectProvider<AiProperties> aiPropertiesProvider) {
         this.aiServiceProvider = aiServiceProvider;
+        this.aiPropertiesProvider = aiPropertiesProvider;
     }
 
     /**
-     * 检查 {@link AiService} Bean 是否可用
+     * 检查 {@link AiService} Bean 与 API 密钥是否均已就绪
      *
      * @return 是否可用
      */
     @Override
     public boolean isAvailable() {
-        return aiServiceProvider.getIfAvailable() != null;
+        if (aiServiceProvider.getIfAvailable() == null) {
+            return false;
+        }
+        AiProperties properties = aiPropertiesProvider.getIfAvailable();
+        if (properties != null && properties.getOpenai() != null) {
+            return StringUtils.hasText(properties.getOpenai().getApiKey());
+        }
+        return true;
     }
 
     /**
@@ -58,11 +74,11 @@ public class NebulaSdkAiGateway implements ScribeAiGateway {
      */
     @Override
     public AiCompletion complete(String systemPrompt, String userPrompt, double temperature, Integer maxTokens) {
-        AiService aiService = aiServiceProvider.getIfAvailable();
-        if (aiService == null) {
+        if (!isAvailable()) {
             throw new BizException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "站内 AI 模型尚未启用，请配置 nebula.ai.enabled=true 及模型端点密钥后重试");
+                    "站内 AI 模型尚未启用或缺少 API 密钥，请配置 nebula.ai.enabled=true 与 nebula.ai.openai.api-key 后重试");
         }
+        AiService aiService = aiServiceProvider.getIfAvailable();
 
         long startMs = System.currentTimeMillis();
         AiRequest request = new AiRequest()
