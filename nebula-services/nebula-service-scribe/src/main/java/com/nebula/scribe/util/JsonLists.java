@@ -22,6 +22,9 @@ public final class JsonLists {
     private static final TypeReference<List<Long>> LONG_LIST = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<Integer>> INT_LIST = new TypeReference<>() {
+    };
+
     /**
      * 只读写字符串数组，不需要全局 Jackson 配置；
      * 容器里有多个 JsonMapper（含 redisJsonMapper），按类型注入会歧义，故自持一个。
@@ -112,5 +115,85 @@ public final class JsonLists {
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+    }
+
+    /**
+     * 清理并序列化整型列表（如正文段落序号）；空列表存 null
+     *
+     * @param values 原始整型列表
+     * @return JSON 数组文本，无有效元素时返回 null
+     */
+    public static String writeInts(List<Integer> values) {
+        List<Integer> cleaned = cleanInts(values);
+        return cleaned.isEmpty() ? null : JSON.writeValueAsString(cleaned);
+    }
+
+    /**
+     * 反序列化整型数组，解析失败按空列表降级处理
+     *
+     * @param json JSON 数组文本
+     * @return 去空去重后的整型列表
+     */
+    public static List<Integer> readInts(String json) {
+        if (!StringUtils.hasText(json)) {
+            return Collections.emptyList();
+        }
+        try {
+            return cleanInts(JSON.readValue(json, INT_LIST));
+        } catch (JacksonException e) {
+            log.warn("JSON 整型数组字段解析失败，按空处理");
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 过滤 null 及非正整数并去重，保持原顺序
+     *
+     * @param values 原始整型列表
+     * @return 清洗后的不可变列表
+     */
+    public static List<Integer> cleanInts(List<Integer> values) {
+        if (values == null) {
+            return Collections.emptyList();
+        }
+        return values.stream()
+                .filter(v -> v != null && v > 0)
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * 序列化任意对象列表为 JSON 文本；空列表存 null
+     *
+     * @param values 对象列表
+     * @param <T>    列表元素类型
+     * @return JSON 数组文本，空列表返回 null
+     */
+    public static <T> String writeObjects(List<T> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        return JSON.writeValueAsString(values);
+    }
+
+    /**
+     * 按目标类型反序列化对象数组，解析失败按空列表降级处理
+     *
+     * @param json    JSON 数组文本
+     * @param typeRef Jackson 目标泛型引用
+     * @param <T>     列表元素类型
+     * @return 解析结果列表，空或异常时返回空列表
+     */
+    public static <T> List<T> readObjects(String json, TypeReference<List<T>> typeRef) {
+        if (!StringUtils.hasText(json)) {
+            return Collections.emptyList();
+        }
+        try {
+            List<T> parsed = JSON.readValue(json, typeRef);
+            return parsed != null ? parsed : Collections.emptyList();
+        } catch (JacksonException e) {
+            log.warn("JSON 对象数组字段解析失败，按空处理");
+            return Collections.emptyList();
+        }
     }
 }

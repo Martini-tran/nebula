@@ -1,0 +1,108 @@
+-- ============================================================================
+-- Nebula Scribe 第 3 批增量表结构：短剧分镜台（分镜集、镜头明细）& 剧集多平台发行管理
+-- 可重复执行（CREATE TABLE IF NOT EXISTS），字符集与既有 scribe_* 表保持一致
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS `scribe_storyboard_episode` (
+  `id`                  bigint(20)    NOT NULL AUTO_INCREMENT COMMENT '分镜集ID',
+  `work_id`             bigint(20)    NOT NULL COMMENT '所属作品ID（归属校验走作品的 user_id）',
+  `episode_no`          int(11)       NOT NULL DEFAULT 1 COMMENT '剧集编号（第 N 集，从 1 开始）',
+  `title`               varchar(120)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '单集标题',
+  `chapter_ids`         text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '改编来源章节ID列表（JSON Long数组）',
+  `timeline_event_ids`  text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '本集推进的时间线事件ID列表（JSON Long数组）',
+  `aspect_ratio`        varchar(16)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT '9:16' COMMENT '目标画幅：9:16/16:9/3:4/1:1',
+  `target_duration_sec` int(11)       NOT NULL DEFAULT 75 COMMENT '目标集长（秒），竖屏短剧常用 60~90s',
+  `hook`                varchar(500)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '短剧开篇黄金钩子',
+  `climax`              varchar(500)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '本集核心爆点',
+  `cliffhanger`         varchar(500)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '集尾悬念卡点',
+  `create_by`           bigint(20)    NULL DEFAULT NULL COMMENT '创建人ID',
+  `create_time`         datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`           bigint(20)    NULL DEFAULT NULL COMMENT '更新人ID',
+  `update_time`         datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted`             tinyint(4)    NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+  `delete_time`         datetime      NULL DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_scribe_sb_ep_work` (`work_id` ASC, `deleted` ASC, `episode_no` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '写作台短剧分镜集表' ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE IF NOT EXISTS `scribe_storyboard_shot` (
+  `id`                 bigint(20)    NOT NULL AUTO_INCREMENT COMMENT '镜头ID',
+  `work_id`            bigint(20)    NOT NULL COMMENT '所属作品ID',
+  `episode_id`         bigint(20)    NOT NULL COMMENT '所属分镜集ID（关联 scribe_storyboard_episode.id）',
+  `sort_order`         int(11)       NOT NULL DEFAULT 0 COMMENT '集内镜头排序值，按 1000 间隔稀疏分配',
+  `duration_sec`       int(11)       NOT NULL DEFAULT 4 COMMENT '单镜时长（秒），建议 2~10s',
+  `shot_size`          varchar(32)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'medium' COMMENT '景别：extreme_closeup/closeup/medium_close/medium/full/wide',
+  `camera_move`        varchar(32)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'static' COMMENT '运镜：static/push_in/pull_out/pan/follow/orbit/handheld',
+  `camera_angle`       varchar(32)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'eye' COMMENT '机位角度：eye/low/high/ots/dutch',
+  `continuity`         varchar(32)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'cut' COMMENT '剪辑续接方式：cut/carry_tail/shot_reverse/j_cut/l_cut',
+  `transition_note`    varchar(300)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '转场或轴线提醒',
+  `source_chapter_id`  bigint(20)    NULL DEFAULT NULL COMMENT '原文锚点章节ID',
+  `source_paragraphs`  varchar(500)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '对应章节正文段落编号列表（1-indexed JSON Int数组）',
+  `source_quote`       text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '原文摘录快照',
+  `timeline_event_id`  bigint(20)    NULL DEFAULT NULL COMMENT '关联时间线剧情节点ID',
+  `beat_type`          varchar(32)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'setup' COMMENT '剧情节拍：hook/setup/conflict/twist/climax/cliffhanger',
+  `tension`            tinyint(4)    NOT NULL DEFAULT 3 COMMENT '情绪/冲突张力值（1~5）',
+  `character_bindings` text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '镜头绑定角色与造型组列表（JSON数组：{characterId, groupId}）',
+  `location_id`        bigint(20)    NULL DEFAULT NULL COMMENT '绑定场景设定条目ID',
+  `location_group_id`  varchar(64)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '绑定场景定妆图集组ID',
+  `item_ids`           varchar(500)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '绑定关键道具设定条目ID列表（JSON Long数组）',
+  `visual_action`      text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '画面动作与构图描述',
+  `dialogue`           text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '角色台词/独白文案',
+  `speaker_id`         bigint(20)    NULL DEFAULT NULL COMMENT '说话角色设定条目ID',
+  `voice_mode`         varchar(16)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'lipsync' COMMENT '口型驱动模式：lipsync/vo/os/silent',
+  `sfx`                varchar(300)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '音效与BGM提示',
+  `video_prompt`       text          CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '单镜生视频提示词',
+  `status`             varchar(24)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'draft' COMMENT '单镜出片状态：draft/keyframe_ready/video_ready/approved',
+  `takes`              mediumtext    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '抽卡版本池（JSON数组：首帧/视频多版本记录）',
+  `create_by`          bigint(20)    NULL DEFAULT NULL COMMENT '创建人ID',
+  `create_time`        datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`          bigint(20)    NULL DEFAULT NULL COMMENT '更新人ID',
+  `update_time`        datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted`            tinyint(4)    NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+  `delete_time`        datetime      NULL DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_scribe_sb_shot_ep` (`episode_id` ASC, `deleted` ASC, `sort_order` ASC) USING BTREE,
+  INDEX `idx_scribe_sb_shot_work` (`work_id` ASC, `deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '写作台短剧分镜镜头表' ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE IF NOT EXISTS `scribe_distribution_config` (
+  `id`                     bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '发行配置ID',
+  `work_id`                bigint(20)   NOT NULL COMMENT '所属作品ID（一部作品一条有效配置）',
+  `enabled_platforms`      varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '已启用的发行平台列表（JSON String数组）',
+  `monetization_model`     varchar(32)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'freemium_paywall' COMMENT '变现模式：free_ad/freemium_paywall/platform_buyout',
+  `free_episode_limit`     int(11)      NOT NULL DEFAULT 10 COMMENT '前 N 集免费试看上限',
+  `filing_number`          varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '微短剧备案号/上线登记号',
+  `promo_tagline`          varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '宣发一句话核心卖点',
+  `default_hashtags`       text         CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '默认通用话题标签列表（JSON String数组）',
+  `planned_total_episodes` int(11)      NOT NULL DEFAULT 60 COMMENT '计划全剧总集数',
+  `create_by`              bigint(20)   NULL DEFAULT NULL COMMENT '创建人ID',
+  `create_time`            datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`              bigint(20)   NULL DEFAULT NULL COMMENT '更新人ID',
+  `update_time`            datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted`                tinyint(4)   NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+  `delete_time`            datetime     NULL DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_scribe_dist_cfg_work` (`work_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '写作台作品短剧发行总配置表' ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE IF NOT EXISTS `scribe_episode_distribution` (
+  `id`                   bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '剧集发行记录ID',
+  `work_id`              bigint(20)   NOT NULL COMMENT '所属作品ID',
+  `episode_id`           bigint(20)   NOT NULL COMMENT '关联分镜集ID（关联 scribe_storyboard_episode.id）',
+  `stage`                varchar(24)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'planning' COMMENT '制片阶段：planning/storyboarding/producing/editing/ready/published',
+  `access_type`          varchar(24)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'free' COMMENT '商业化解锁策略：free/ad_unlock/paid',
+  `planned_release_date` varchar(32)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '计划交付/上线日期（YYYY-MM-DD）',
+  `cover_url`            mediumtext   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '剧集 9:16 竖版封面图URL或DataURI',
+  `cover_title`          varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '封面主标题花字文案',
+  `producer_note`        varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '制片负责人与备注',
+  `releases`             mediumtext   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '多平台发布状态与复盘数据（JSON数组）',
+  `create_by`            bigint(20)   NULL DEFAULT NULL COMMENT '创建人ID',
+  `create_time`          datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`            bigint(20)   NULL DEFAULT NULL COMMENT '更新人ID',
+  `update_time`          datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted`              tinyint(4)   NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+  `delete_time`          datetime     NULL DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_scribe_ep_dist_ep` (`episode_id` ASC) USING BTREE,
+  INDEX `idx_scribe_ep_dist_work` (`work_id` ASC, `deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '写作台单集制片与多平台发行记录表' ROW_FORMAT = DYNAMIC;
