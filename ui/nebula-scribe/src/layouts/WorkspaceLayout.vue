@@ -51,6 +51,7 @@ const workspaceNav = [
   { label: '剧集发行', href: '/episodes', icon: 'lucide:tv' },
   { label: '设定库', href: '/lore', icon: 'lucide:book-marked' },
   { label: '时间线', href: '/timeline', icon: 'lucide:clock-3' },
+  { label: '作品记忆', href: '/memory', icon: 'lucide:brain' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
   { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
 ] as const

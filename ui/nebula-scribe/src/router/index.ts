@@ -87,6 +87,12 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'memory',
+          name: 'memory',
+          component: () => import('../views/memory/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'discover',
           name: 'discover',
           component: () => import('../views/discover/index.vue'),
