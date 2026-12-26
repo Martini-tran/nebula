@@ -19,6 +19,9 @@ public final class JsonLists {
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<Long>> LONG_LIST = new TypeReference<>() {
+    };
+
     /**
      * 只读写字符串数组，不需要全局 Jackson 配置；
      * 容器里有多个 JsonMapper（含 redisJsonMapper），按类型注入会歧义，故自持一个。
@@ -62,6 +65,51 @@ public final class JsonLists {
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * 清理并序列化 Long 型 ID 列表；空列表存 null，避免库里出现大量 "[]"
+     *
+     * @param values 原始 ID 列表
+     * @return JSON 数组文本，无有效元素时返回 null
+     */
+    public static String writeLongs(List<Long> values) {
+        List<Long> cleaned = cleanLongs(values);
+        return cleaned.isEmpty() ? null : JSON.writeValueAsString(cleaned);
+    }
+
+    /**
+     * 反序列化 Long 型 ID 数组，解析失败按空列表降级处理
+     *
+     * @param json JSON 数组文本
+     * @return 去空后的 ID 列表
+     */
+    public static List<Long> readLongs(String json) {
+        if (!StringUtils.hasText(json)) {
+            return Collections.emptyList();
+        }
+        try {
+            return cleanLongs(JSON.readValue(json, LONG_LIST));
+        } catch (JacksonException e) {
+            log.warn("JSON 长整型数组字段解析失败，按空处理");
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 过滤 null 并去重，保持原顺序
+     *
+     * @param values 原始 Long 列表
+     * @return 清洗后的不可变列表
+     */
+    public static List<Long> cleanLongs(List<Long> values) {
+        if (values == null) {
+            return Collections.emptyList();
+        }
+        return values.stream()
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
     }
