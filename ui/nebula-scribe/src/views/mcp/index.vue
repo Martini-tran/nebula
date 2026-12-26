@@ -38,7 +38,7 @@ import {
   updateMyApiKeyStatus,
   type ScribeApiKeyItem,
 } from '../../api/apiKey'
-import { isMockMode } from '../../api/mock'
+import { isMockMode, MOCK_TOKEN, setMockMode } from '../../api/mock'
 import { useAuthStore } from '../../stores/auth'
 import type { McpCatalog, McpToolGroup, McpToolMeta } from '../../types/mcp'
 
@@ -70,7 +70,15 @@ const expireOptions = [
 ]
 
 const expireSelectVal = ref<number>(90)
-const canManageKeys = computed(() => authStore.isLoggedIn || isMockMode.value)
+const canManageKeys = computed(() => authStore.isLoggedIn && !isMockMode.value)
+
+const switchToRealBackend = async () => {
+  setMockMode(false)
+  if (authStore.token === MOCK_TOKEN) {
+    authStore.logout()
+  }
+  await router.push('/login?redirect=/mcp')
+}
 
 const activeGuideTab = ref<'codex' | 'claude' | 'json' | 'upload' | 'spi'>('codex')
 const searchKeyword = ref('')
@@ -438,18 +446,32 @@ const copyText = async (text: string, label: string) => {
           </p>
         </div>
         <div class="sk-head-actions">
-          <ElButton v-if="canManageKeys" plain :loading="keysLoading" @click="loadMyKeys">
-            刷新密钥
+          <ElButton v-if="isMockMode" type="warning" @click="switchToRealBackend">
+            切回真实后端并登录
           </ElButton>
-          <ElButton v-if="canManageKeys" type="primary" @click="openCreateKeyDialog">
-            <Icon icon="lucide:key-round" class="btn-icon" />
-            生成新 SK
-          </ElButton>
+          <template v-else-if="canManageKeys">
+            <ElButton plain :loading="keysLoading" @click="loadMyKeys">
+              刷新密钥
+            </ElButton>
+            <ElButton type="primary" @click="openCreateKeyDialog">
+              <Icon icon="lucide:key-round" class="btn-icon" />
+              生成新 SK
+            </ElButton>
+          </template>
           <ElButton v-else type="primary" @click="router.push('/login?redirect=/mcp')">
             去登录后管理 SK
           </ElButton>
         </div>
       </div>
+
+      <ElAlert
+        v-if="isMockMode"
+        type="warning"
+        show-icon
+        :closable="false"
+        title="当前处于本地 Mock 演示模式：无法签发真实后端 SK（假密钥无法通过 MCP 网关鉴权），请点击右上角「切回真实后端并登录」。"
+        class="mock-sk-alert"
+      />
 
       <!-- 一次性明文 SK 展示框 -->
       <div v-if="newlyCreatedKey" class="new-key-banner">
@@ -466,8 +488,12 @@ const copyText = async (text: string, label: string) => {
         <small>下方「Codex CLI」「Claude Code CLI」与「Cursor JSON」接入代码已自动替换为此 SK，可直接复制使用。</small>
       </div>
 
-      <div v-if="!canManageKeys" class="empty-tip">
+      <div v-if="!canManageKeys && !isMockMode" class="empty-tip">
         登录后即可自助生成、启停和吊销专属于你的写作台 SK（API Key）。
+      </div>
+
+      <div v-else-if="isMockMode" class="empty-tip">
+        切换至真实后端并登录后，这里会展示你在数据库中真实的写作台 SK。
       </div>
 
       <div v-else-if="apiKeys.length === 0 && !keysLoading" class="empty-tip">
