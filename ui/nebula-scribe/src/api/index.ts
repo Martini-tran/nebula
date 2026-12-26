@@ -1,4 +1,7 @@
 export * as workApi from './work'
 export * as loreApi from './lore'
 export * as aiApi from './ai'
+export * as castingApi from './casting'
+export * as storyboardApi from './storyboard'
+export * as episodeApi from './episode'
 export { USE_MOCK } from './mock'

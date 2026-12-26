@@ -21,12 +21,14 @@ import {
   ElTag,
 } from 'element-plus'
 import { fetchWorks } from '../../api/work'
-import { createLoreEntry, fetchLoreEntries, fetchLoreEntry } from '../../api/lore'
+import { fetchLoreEntries, fetchLoreEntry, createLoreEntry } from '../../api/lore'
 import { createLoreRelation, deleteLoreRelation, fetchLoreRelations } from '../../api/relation'
+import { fetchCharacterImageGroups, getCharacterPrimaryImageUrl } from '../../api/casting'
 import StateBlock from '../../components/StateBlock.vue'
 import RelationGraph, { type GraphEdgeItem, type GraphNodeItem } from '../../components/RelationGraph.vue'
 import type { WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
+import type { CharacterImageGroup } from '../../types/casting'
 import {
   RELATION_CATEGORY_LABEL,
   type LoreRelation,
@@ -96,6 +98,7 @@ const viewOptions = [
 
 const characters = ref<LoreEntry[]>([])
 const relations = ref<LoreRelation[]>([])
+const castingGroups = ref<CharacterImageGroup[]>([])
 const loading = ref(false)
 const keyword = ref('')
 
@@ -157,13 +160,15 @@ const loadBundle = async () => {
   if (!id) return
   loading.value = true
   try {
-    const [chars, rels] = await Promise.all([
+    const [chars, rels, groups] = await Promise.all([
       fetchLoreEntries(id, 'character'),
       fetchLoreRelations(id),
+      fetchCharacterImageGroups(id).catch(() => []),
     ])
     if (workId.value !== id) return
     characters.value = chars
     relations.value = rels
+    castingGroups.value = groups
     selectedId.value = chars[0] ? String(chars[0].id) : null
   } finally {
     loading.value = false
@@ -322,6 +327,18 @@ const relationCountOf = (charId: string) =>
   characterRelations.value.filter(
     (r) => String(r.sourceId) === charId || String(r.targetId) === charId,
   ).length
+
+const primaryPhotoOf = (charId: string) => getCharacterPrimaryImageUrl(castingGroups.value, charId)
+
+const castingStatsOf = (charId: string) => {
+  const groups = castingGroups.value.filter((g) => String(g.characterId) === charId)
+  const imageCount = groups.reduce((sum, g) => sum + g.images.length, 0)
+  return { groupCount: groups.length, imageCount }
+}
+
+const openCastingOf = (charId: string) => {
+  router.push({ name: 'casting', query: { workId: workId.value, characterId: charId } })
+}
 </script>
 
 <template>
@@ -410,7 +427,13 @@ const relationCountOf = (charId: string) =>
         <aside class="inspector surface">
           <template v-if="selectedCharacter">
             <div class="inspector__head">
-              <span class="inspector__avatar">{{ selectedCharacter.name.slice(0, 1) }}</span>
+              <img
+                v-if="primaryPhotoOf(String(selectedCharacter.id))"
+                :src="primaryPhotoOf(String(selectedCharacter.id))!"
+                :alt="selectedCharacter.name"
+                class="inspector__avatar-img"
+              />
+              <span v-else class="inspector__avatar">{{ selectedCharacter.name.slice(0, 1) }}</span>
               <div class="inspector__meta">
                 <h2>{{ selectedCharacter.name }}</h2>
                 <p v-if="(selectedCharacter.aliases ?? []).length" class="inspector__aliases">
@@ -422,7 +445,20 @@ const relationCountOf = (charId: string) =>
                 text
                 @click="router.push({ name: 'lore', query: { workId, entry: String(selectedCharacter.id) } })"
               >
-                去设定库编辑
+                设定库
+              </ElButton>
+            </div>
+
+            <div class="inspector__casting">
+              <div class="inspector__casting-info">
+                <Icon icon="lucide:clapperboard" />
+                <span>
+                  短剧定妆：{{ castingStatsOf(String(selectedCharacter.id)).groupCount }} 组 ·
+                  {{ castingStatsOf(String(selectedCharacter.id)).imageCount }} 张参考图
+                </span>
+              </div>
+              <ElButton size="small" type="primary" plain @click="openCastingOf(String(selectedCharacter.id))">
+                管理图集
               </ElButton>
             </div>
 
@@ -504,7 +540,13 @@ const relationCountOf = (charId: string) =>
           "
         >
           <div class="char-card__top">
-            <span class="inspector__avatar">{{ char.name.slice(0, 1) }}</span>
+            <img
+              v-if="primaryPhotoOf(String(char.id))"
+              :src="primaryPhotoOf(String(char.id))!"
+              :alt="char.name"
+              class="inspector__avatar-img"
+            />
+            <span v-else class="inspector__avatar">{{ char.name.slice(0, 1) }}</span>
             <div class="char-card__info">
               <h3>{{ char.name }}</h3>
               <small v-if="(char.aliases ?? []).length">{{ char.aliases?.join(' · ') }}</small>
@@ -513,14 +555,27 @@ const relationCountOf = (charId: string) =>
           </div>
           <p class="char-card__summary">{{ char.summary || '暂无简介' }}</p>
           <footer class="char-card__foot">
-            <span><Icon icon="lucide:git-branch" />{{ relationCountOf(String(char.id)) }} 条关系</span>
-            <button
-              class="char-card__link"
-              type="button"
-              @click.stop="router.push({ name: 'lore', query: { workId, entry: String(char.id) } })"
-            >
-              编辑档案
-            </button>
+            <span>
+              <Icon icon="lucide:git-branch" />{{ relationCountOf(String(char.id)) }} 关系
+              ·
+              <Icon icon="lucide:images" />{{ castingStatsOf(String(char.id)).imageCount }} 图
+            </span>
+            <div class="char-card__links">
+              <button
+                class="char-card__link"
+                type="button"
+                @click.stop="openCastingOf(String(char.id))"
+              >
+                定妆图集
+              </button>
+              <button
+                class="char-card__link"
+                type="button"
+                @click.stop="router.push({ name: 'lore', query: { workId, entry: String(char.id) } })"
+              >
+                编辑档案
+              </button>
+            </div>
           </footer>
         </article>
       </div>
@@ -669,6 +724,41 @@ const relationCountOf = (charId: string) =>
   color: var(--color-brand);
   font-size: 0.98rem;
   font-weight: 700;
+  flex-shrink: 0;
+}
+
+.inspector__avatar-img {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.inspector__casting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+}
+
+.inspector__casting-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.inspector__casting-info svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--color-brand);
   flex-shrink: 0;
 }
 
@@ -860,6 +950,12 @@ const relationCountOf = (charId: string) =>
 .char-card__foot svg {
   width: 0.85rem;
   height: 0.85rem;
+}
+
+.char-card__links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .char-card__link {

@@ -57,6 +57,24 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'casting',
+          name: 'casting',
+          component: () => import('../views/casting/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
+          path: 'storyboard',
+          name: 'storyboard',
+          component: () => import('../views/storyboard/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
+          path: 'episodes',
+          name: 'episodes',
+          component: () => import('../views/episodes/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'lore',
           name: 'lore',
           component: () => import('../views/lore/index.vue'),

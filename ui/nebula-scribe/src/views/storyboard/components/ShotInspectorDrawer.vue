@@ -1,0 +1,901 @@
+<script setup lang="ts">
+/**
+ * 单镜深度精修抽屉（ElDrawer）：
+ * - Tab 1「脚本与剧情走势」：景别/运镜/机位/时长/镜间续接、剧情节拍与张力值、关联时间线事件、台词与语速实时测算
+ * - Tab 2「定妆资产与抽卡 Takes」：绑定人物+具体造型组、场景+时段组、道具、一键拼装生视频 Prompt、多版本抽卡池（Takes）
+ */
+import { computed, reactive, ref, watch } from 'vue'
+import { Icon } from '@iconify/vue'
+import {
+  ElButton,
+  ElDrawer,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElOption,
+  ElPopconfirm,
+  ElSelect,
+  ElSlider,
+  ElTabPane,
+  ElTabs,
+  ElTag,
+  ElUpload,
+  type UploadFile,
+} from 'element-plus'
+import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/casting'
+import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
+import type { LoreEntry } from '../../../types/lore'
+import type { TimelineEvent } from '../../../types/timeline'
+import type {
+  CharacterImageGroup,
+  CharacterVoiceProfile,
+  WorkStyleBible,
+} from '../../../types/casting'
+import {
+  CAMERA_ANGLE_LABEL,
+  CAMERA_MOVE_LABEL,
+  CONTINUITY_LABEL,
+  PLOT_BEAT_LABEL,
+  SHOT_SIZE_LABEL,
+  SHOT_STATUS_LABEL,
+  VOICE_MODE_LABEL,
+  type CameraAngle,
+  type CameraMove,
+  type PlotBeatType,
+  type ShotCharacterBinding,
+  type ShotContinuity,
+  type ShotSize,
+  type ShotStatus,
+  type ShotTake,
+  type StoryboardShot,
+  type VoiceMode,
+} from '../../../types/storyboard'
+
+const props = defineProps<{
+  open: boolean
+  shot: StoryboardShot | null
+  shotCode: string
+  loreEntries: LoreEntry[]
+  castingGroups: CharacterImageGroup[]
+  voices: CharacterVoiceProfile[]
+  styleBible: WorkStyleBible | null
+  timelineEvents: TimelineEvent[]
+}>()
+
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  save: [updated: StoryboardShot]
+  jumpCasting: [assetId: string]
+}>()
+
+const activeTab = ref<'script' | 'visual'>('script')
+
+const shotSizeOptions = Object.entries(SHOT_SIZE_LABEL) as Array<[ShotSize, string]>
+const cameraMoveOptions = Object.entries(CAMERA_MOVE_LABEL) as Array<[CameraMove, string]>
+const cameraAngleOptions = Object.entries(CAMERA_ANGLE_LABEL) as Array<[CameraAngle, string]>
+const continuityOptions = Object.entries(CONTINUITY_LABEL) as Array<[ShotContinuity, string]>
+const beatOptions = Object.entries(PLOT_BEAT_LABEL) as Array<[PlotBeatType, string]>
+const voiceModeOptions = Object.entries(VOICE_MODE_LABEL) as Array<[VoiceMode, string]>
+const statusOptions = Object.entries(SHOT_STATUS_LABEL) as Array<[ShotStatus, string]>
+
+const tensionMarks = { 1: '1', 2: '2', 3: '3', 4: '4', 5: '5' }
+
+const characters = computed(() => props.loreEntries.filter((e) => e.kind === 'character'))
+const locations = computed(() => props.loreEntries.filter((e) => e.kind === 'location'))
+const items = computed(() => props.loreEntries.filter((e) => e.kind === 'item'))
+
+const loreMap = computed(() => new Map(props.loreEntries.map((e) => [String(e.id), e])))
+const groupMap = computed(() => new Map(props.castingGroups.map((g) => [g.id, g])))
+
+const groupsOfAsset = (assetId: string | number) =>
+  props.castingGroups.filter((g) => String(g.characterId) === String(assetId))
+
+const draft = reactive<{
+  durationSec: number
+  shotSize: ShotSize
+  cameraMove: CameraMove
+  cameraAngle: CameraAngle
+  continuity: ShotContinuity
+  transitionNote: string
+  timelineEventId: string
+  beatType: PlotBeatType
+  tension: number
+  characterBindings: ShotCharacterBinding[]
+  locationId: string
+  locationGroupId: string
+  itemIds: string[]
+  visualAction: string
+  dialogue: string
+  speakerId: string
+  voiceMode: VoiceMode
+  sfx: string
+  videoPrompt: string
+  status: ShotStatus
+  takes: ShotTake[]
+}>({
+  durationSec: 4,
+  shotSize: 'medium',
+  cameraMove: 'static',
+  cameraAngle: 'eye',
+  continuity: 'cut',
+  transitionNote: '',
+  timelineEventId: '',
+  beatType: 'setup',
+  tension: 3,
+  characterBindings: [],
+  locationId: '',
+  locationGroupId: '',
+  itemIds: [],
+  visualAction: '',
+  dialogue: '',
+  speakerId: '',
+  voiceMode: 'vo',
+  sfx: '',
+  videoPrompt: '',
+  status: 'draft',
+  takes: [],
+})
+
+watch(
+  () => [props.open, props.shot] as const,
+  ([isOpen, shot]) => {
+    if (!isOpen || !shot) return
+    activeTab.value = 'script'
+    draft.durationSec = shot.durationSec
+    draft.shotSize = shot.shotSize
+    draft.cameraMove = shot.cameraMove
+    draft.cameraAngle = shot.cameraAngle
+    draft.continuity = shot.continuity
+    draft.transitionNote = shot.transitionNote ?? ''
+    draft.timelineEventId = shot.timelineEventId ? String(shot.timelineEventId) : ''
+    draft.beatType = shot.beatType
+    draft.tension = shot.tension
+    draft.characterBindings = shot.characterBindings.map((b) => ({ ...b }))
+    draft.locationId = shot.locationId ? String(shot.locationId) : ''
+    draft.locationGroupId = shot.locationGroupId ?? ''
+    draft.itemIds = shot.itemIds.map((id) => String(id))
+    draft.visualAction = shot.visualAction
+    draft.dialogue = shot.dialogue ?? ''
+    draft.speakerId = shot.speakerId ? String(shot.speakerId) : ''
+    draft.voiceMode = shot.voiceMode
+    draft.sfx = shot.sfx ?? ''
+    draft.videoPrompt = shot.videoPrompt ?? ''
+    draft.status = shot.status
+    draft.takes = shot.takes.map((t) => ({ ...t }))
+  },
+  { immediate: true },
+)
+
+const buildCurrentShotObject = (): StoryboardShot => {
+  const base = props.shot!
+  return {
+    ...base,
+    durationSec: Math.max(1, Math.round(draft.durationSec)),
+    shotSize: draft.shotSize,
+    cameraMove: draft.cameraMove,
+    cameraAngle: draft.cameraAngle,
+    continuity: draft.continuity,
+    transitionNote: draft.transitionNote.trim() || null,
+    timelineEventId: draft.timelineEventId || null,
+    beatType: draft.beatType,
+    tension: Math.min(5, Math.max(1, Math.round(draft.tension))) as 1 | 2 | 3 | 4 | 5,
+    characterBindings: draft.characterBindings.map((b) => ({ ...b })),
+    locationId: draft.locationId || null,
+    locationGroupId: draft.locationGroupId || null,
+    itemIds: [...draft.itemIds],
+    visualAction: draft.visualAction.trim(),
+    dialogue: draft.dialogue.trim() || null,
+    speakerId: draft.speakerId || null,
+    voiceMode: draft.voiceMode,
+    sfx: draft.sfx.trim() || null,
+    videoPrompt: draft.videoPrompt.trim() || null,
+    status: draft.status,
+    takes: draft.takes.map((t) => ({ ...t })),
+    updateTime: new Date().toISOString(),
+  }
+}
+
+/** 实时台词语速测算 */
+const speechMetrics = computed(() => {
+  if (!props.shot) return { chars: 0, rate: 4.5, estimatedSec: 0, isOverrun: false }
+  return estimateDialogueSeconds(buildCurrentShotObject(), props.voices)
+})
+
+const locationGroups = computed(() => (draft.locationId ? groupsOfAsset(draft.locationId) : []))
+
+const onPickLocation = (locId: string) => {
+  draft.locationId = locId
+  const groups = locId ? groupsOfAsset(locId) : []
+  const def = groups.find((g) => g.isDefault) ?? groups[0]
+  draft.locationGroupId = def?.id ?? ''
+}
+
+// 绑定/解绑角色
+const charToAdd = ref('')
+
+const addCharacterBinding = () => {
+  if (!charToAdd.value) return
+  if (draft.characterBindings.some((b) => String(b.characterId) === charToAdd.value)) {
+    ElMessage.info('该角色已绑定在本镜头')
+    return
+  }
+  const groups = groupsOfAsset(charToAdd.value)
+  const def = groups.find((g) => g.isDefault) ?? groups[0]
+  draft.characterBindings.push({
+    characterId: charToAdd.value,
+    groupId: def?.id ?? null,
+  })
+  charToAdd.value = ''
+}
+
+const removeCharacterBinding = (charId: string | number) => {
+  draft.characterBindings = draft.characterBindings.filter(
+    (b) => String(b.characterId) !== String(charId),
+  )
+}
+
+const onAssemblePrompt = () => {
+  if (!props.shot) return
+  draft.videoPrompt = assembleShotVideoPrompt({
+    shot: buildCurrentShotObject(),
+    styleBible: props.styleBible,
+    loreMap: loreMap.value,
+    groupMap: groupMap.value,
+  })
+  ElMessage.success('已融合画风圣经与绑定定妆组，生成本镜生视频 Prompt')
+}
+
+const copyPrompt = async () => {
+  if (!draft.videoPrompt.trim()) {
+    ElMessage.warning('提示词为空，可先点「一键拼装 Prompt」')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(draft.videoPrompt)
+    ElMessage.success('已复制生视频 Prompt')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
+// ----------------------------------------------------------------- 抽卡版本池（Takes）
+
+const takeModel = ref('Kling 2.1')
+const takeNote = ref('')
+
+const onUploadTake = async (uploadFile: UploadFile) => {
+  const raw = uploadFile.raw
+  if (!raw || !raw.type.startsWith('image/')) {
+    ElMessage.warning('请上传图片作为首帧/抽卡版本')
+    return
+  }
+  try {
+    const asset = await fileToImageAsset(raw)
+    const nextIdx = draft.takes.length + 1
+    draft.takes.forEach((t) => {
+      t.selected = false
+    })
+    draft.takes.push({
+      id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: `Take ${nextIdx} · ${raw.name.replace(/\.[^.]+$/, '').slice(0, 14)}`,
+      kind: 'keyframe',
+      imageUrl: asset.url,
+      model: takeModel.value.trim() || undefined,
+      note: takeNote.value.trim() || undefined,
+      selected: true,
+      createTime: new Date().toISOString(),
+    })
+    if (draft.status === 'draft') draft.status = 'keyframe_ready'
+    takeNote.value = ''
+    ElMessage.success(`已新增 Take ${nextIdx} 并选定入片`)
+  } catch {
+    ElMessage.error('读取图片失败')
+  }
+}
+
+const selectTake = (takeId: string) => {
+  draft.takes.forEach((t) => {
+    t.selected = t.id === takeId
+  })
+}
+
+const removeTake = (takeId: string) => {
+  const idx = draft.takes.findIndex((t) => t.id === takeId)
+  if (idx === -1) return
+  const wasSelected = draft.takes[idx]?.selected
+  draft.takes.splice(idx, 1)
+  if (wasSelected && draft.takes[0]) {
+    draft.takes[0].selected = true
+  }
+}
+
+const onSave = () => {
+  if (!props.shot) return
+  emit('save', buildCurrentShotObject())
+  emit('update:open', false)
+}
+</script>
+
+<template>
+  <ElDrawer
+    :model-value="open"
+    :title="`精修镜头 · ${shotCode}`"
+    size="580px"
+    destroy-on-close
+    @update:model-value="(val) => emit('update:open', val)"
+  >
+    <template v-if="shot">
+      <ElTabs v-model="activeTab">
+        <!-- Tab 1：脚本、声音与剧情走势 -->
+        <ElTabPane label="脚本与剧情走势" name="script">
+          <ElForm label-position="top">
+            <div v-if="shot.sourceQuote" class="source-quote">
+              <div class="source-quote__head">
+                <Icon icon="lucide:book-open-text" />
+                <span>锚定原文（第 {{ shot.sourceParagraphs.join('、') || '-' }} 段）</span>
+              </div>
+              <p>{{ shot.sourceQuote }}</p>
+            </div>
+
+            <div class="grid-3">
+              <ElFormItem label="景别">
+                <ElSelect v-model="draft.shotSize" style="width: 100%">
+                  <ElOption v-for="[v, l] in shotSizeOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="运镜">
+                <ElSelect v-model="draft.cameraMove" style="width: 100%">
+                  <ElOption v-for="[v, l] in cameraMoveOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="机位角度">
+                <ElSelect v-model="draft.cameraAngle" style="width: 100%">
+                  <ElOption v-for="[v, l] in cameraAngleOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <div class="grid-3">
+              <ElFormItem label="镜长（秒）">
+                <ElInputNumber v-model="draft.durationSec" :min="1" :max="15" style="width: 100%" />
+              </ElFormItem>
+              <ElFormItem label="镜间续接">
+                <ElSelect v-model="draft.continuity" style="width: 100%">
+                  <ElOption v-for="[v, l] in continuityOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="出片状态">
+                <ElSelect v-model="draft.status" style="width: 100%">
+                  <ElOption v-for="[v, l] in statusOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <div class="grid-2">
+              <ElFormItem label="剧情节拍类型">
+                <ElSelect v-model="draft.beatType" style="width: 100%">
+                  <ElOption v-for="[v, l] in beatOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="关联时间线剧情节点">
+                <ElSelect
+                  v-model="draft.timelineEventId"
+                  clearable
+                  filterable
+                  placeholder="可选：绑定剧情事件"
+                  style="width: 100%"
+                >
+                  <ElOption
+                    v-for="ev in timelineEvents"
+                    :key="ev.id"
+                    :label="`${ev.timeLabel} · ${ev.title}`"
+                    :value="String(ev.id)"
+                  />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <ElFormItem :label="`情绪 / 冲突张力值（${draft.tension} / 5）`">
+              <div class="slider-wrap">
+                <ElSlider v-model="draft.tension" :min="1" :max="5" :step="1" :marks="tensionMarks" show-stops />
+              </div>
+            </ElFormItem>
+
+            <ElFormItem label="画面动作与构图描写">
+              <ElInput
+                v-model="draft.visualAction"
+                type="textarea"
+                :rows="3"
+                placeholder="描述画面里谁在做什么、光线氛围与核心视觉焦点"
+              />
+            </ElFormItem>
+
+            <div class="grid-2">
+              <ElFormItem label="发声 / 口型驱动方式">
+                <ElSelect v-model="draft.voiceMode" style="width: 100%">
+                  <ElOption v-for="[v, l] in voiceModeOptions" :key="v" :label="l" :value="v" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="说话角色（按音色卡算语速）">
+                <ElSelect
+                  v-model="draft.speakerId"
+                  clearable
+                  filterable
+                  placeholder="旁白或选择角色"
+                  style="width: 100%"
+                >
+                  <ElOption v-for="c in characters" :key="c.id" :label="c.name" :value="String(c.id)" />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <ElFormItem label="台词 / 旁白">
+              <ElInput
+                v-model="draft.dialogue"
+                type="textarea"
+                :rows="2"
+                :disabled="draft.voiceMode === 'silent'"
+                placeholder="输入本镜台词或内心独白"
+              />
+              <div v-if="draft.voiceMode !== 'silent' && speechMetrics.chars > 0" class="speech-meter">
+                <ElTag :type="speechMetrics.isOverrun ? 'danger' : 'success'" size="small" effect="plain">
+                  {{ speechMetrics.chars }} 字 · 按 {{ speechMetrics.rate }} 字/秒 ≈ {{ speechMetrics.estimatedSec }}s
+                </ElTag>
+                <span v-if="speechMetrics.isOverrun" class="speech-meter__warn">
+                  超出当前镜长 {{ draft.durationSec }}s，建议加长镜长或精简对白！
+                </span>
+              </div>
+            </ElFormItem>
+
+            <div class="grid-2">
+              <ElFormItem label="音效 / BGM 提示">
+                <ElInput v-model="draft.sfx" placeholder="如：暴雨声、远方更鼓声、拔刀声" />
+              </ElFormItem>
+              <ElFormItem label="剪辑 / 轴线备注">
+                <ElInput v-model="draft.transitionNote" placeholder="如：承接上一镜尾帧、声音提前入" />
+              </ElFormItem>
+            </div>
+          </ElForm>
+        </ElTabPane>
+
+        <!-- Tab 2：定妆资产绑定 + 提示词 + 抽卡版本池 -->
+        <ElTabPane label="定妆资产与抽卡 Takes" name="visual">
+          <section class="sec">
+            <div class="sec__head">
+              <h4>出场人物 & 绑定定妆造型组</h4>
+              <div class="add-char-row">
+                <ElSelect
+                  v-model="charToAdd"
+                  size="small"
+                  filterable
+                  placeholder="选择出场人物"
+                  style="width: 9.5rem"
+                >
+                  <ElOption v-for="c in characters" :key="c.id" :label="c.name" :value="String(c.id)" />
+                </ElSelect>
+                <ElButton size="small" type="primary" plain :disabled="!charToAdd" @click="addCharacterBinding">
+                  + 绑定
+                </ElButton>
+              </div>
+            </div>
+
+            <p v-if="draft.characterBindings.length === 0" class="sec__empty">
+              未绑定出场人物（空景/环境镜可留空）。
+            </p>
+            <ul v-else class="binding-list">
+              <li v-for="b in draft.characterBindings" :key="String(b.characterId)" class="binding-item">
+                <img
+                  v-if="getCharacterPrimaryImageUrl(castingGroups, b.characterId)"
+                  :src="getCharacterPrimaryImageUrl(castingGroups, b.characterId)!"
+                  class="binding-thumb"
+                  alt=""
+                />
+                <span v-else class="binding-avatar">
+                  {{ (loreMap.get(String(b.characterId))?.name ?? '?').slice(0, 1) }}
+                </span>
+
+                <div class="binding-info">
+                  <strong>{{ loreMap.get(String(b.characterId))?.name ?? `角色#${b.characterId}` }}</strong>
+                  <ElSelect
+                    v-model="b.groupId"
+                    size="small"
+                    placeholder="选择定妆造型组"
+                    style="width: 100%"
+                  >
+                    <ElOption
+                      v-for="g in groupsOfAsset(b.characterId)"
+                      :key="g.id"
+                      :label="`${g.name}（${g.images.length}张）`"
+                      :value="g.id"
+                    />
+                  </ElSelect>
+                </div>
+
+                <ElButton size="small" text @click="emit('jumpCasting', String(b.characterId))">
+                  去定妆
+                </ElButton>
+                <ElButton
+                  size="small"
+                  text
+                  type="danger"
+                  @click="removeCharacterBinding(b.characterId)"
+                >
+                  <Icon icon="lucide:x" />
+                </ElButton>
+              </li>
+            </ul>
+          </section>
+
+          <section class="sec">
+            <h4>场景定妆 & 关键道具</h4>
+            <div class="grid-2">
+              <ElFormItem label="绑定场景地点">
+                <ElSelect
+                  :model-value="draft.locationId"
+                  size="small"
+                  clearable
+                  filterable
+                  placeholder="选择设定库地点"
+                  style="width: 100%"
+                  @update:model-value="(val) => onPickLocation(String(val || ''))"
+                >
+                  <ElOption v-for="loc in locations" :key="loc.id" :label="loc.name" :value="String(loc.id)" />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="场景时段 / 光影定妆组">
+                <ElSelect
+                  v-model="draft.locationGroupId"
+                  size="small"
+                  clearable
+                  :disabled="!draft.locationId"
+                  placeholder="选择场景定妆组"
+                  style="width: 100%"
+                >
+                  <ElOption
+                    v-for="g in locationGroups"
+                    :key="g.id"
+                    :label="`${g.name}（${g.images.length}张）`"
+                    :value="g.id"
+                  />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <ElFormItem label="涉及关键道具">
+              <ElSelect
+                v-model="draft.itemIds"
+                size="small"
+                multiple
+                clearable
+                placeholder="如：断刀"
+                style="width: 100%"
+              >
+                <ElOption v-for="it in items" :key="it.id" :label="it.name" :value="String(it.id)" />
+              </ElSelect>
+            </ElFormItem>
+          </section>
+
+          <section class="sec">
+            <div class="sec__head">
+              <h4>生视频提示词（融合画风圣经与定妆组）</h4>
+              <div class="sec__ops">
+                <ElButton size="small" type="primary" link @click="onAssemblePrompt">
+                  <Icon icon="lucide:sparkles" class="btn-ic" />
+                  一键拼装
+                </ElButton>
+                <ElButton size="small" link @click="copyPrompt">复制</ElButton>
+              </div>
+            </div>
+            <ElInput
+              v-model="draft.videoPrompt"
+              type="textarea"
+              :rows="4"
+              placeholder="点击「一键拼装」自动融合全剧画风圣经、景别运镜与绑定角色/场景定妆词"
+            />
+          </section>
+
+          <section class="sec">
+            <div class="sec__head">
+              <h4>抽卡版本池（Takes · 共 {{ draft.takes.length }} 版）</h4>
+            </div>
+
+            <div class="take-upload-bar">
+              <ElInput v-model="takeModel" size="small" placeholder="模型（如 Kling 2.1）" style="width: 9rem" />
+              <ElInput v-model="takeNote" size="small" placeholder="抽卡备注（可选）" style="flex: 1" />
+              <ElUpload
+                accept="image/*"
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="onUploadTake"
+              >
+                <ElButton size="small" type="primary" plain>
+                  <Icon icon="lucide:upload" class="btn-ic" />
+                  新增 Take
+                </ElButton>
+              </ElUpload>
+            </div>
+
+            <p v-if="draft.takes.length === 0" class="sec__empty">
+              暂无抽卡版本，上传生成的首帧或截图可在此对比选片。
+            </p>
+            <div v-else class="takes-grid">
+              <article
+                v-for="take in draft.takes"
+                :key="take.id"
+                :class="['take-card', { 'take-card--selected': take.selected }]"
+              >
+                <div class="take-card__media" @click="selectTake(take.id)">
+                  <img :src="take.imageUrl" :alt="take.label" />
+                  <ElTag
+                    v-if="take.selected"
+                    size="small"
+                    type="primary"
+                    effect="dark"
+                    class="take-card__badge"
+                  >
+                    已选入片
+                  </ElTag>
+                </div>
+                <div class="take-card__body">
+                  <strong>{{ take.label }}</strong>
+                  <small v-if="take.model">{{ take.model }}{{ take.seed ? ` · #${take.seed}` : '' }}</small>
+                  <p v-if="take.note">{{ take.note }}</p>
+                  <div class="take-card__foot">
+                    <ElButton
+                      size="small"
+                      text
+                      type="primary"
+                      :disabled="take.selected"
+                      @click="selectTake(take.id)"
+                    >
+                      {{ take.selected ? '当前采用' : '选定入片' }}
+                    </ElButton>
+                    <ElPopconfirm
+                      title="删除该抽卡版本？"
+                      confirm-button-text="删除"
+                      cancel-button-text="取消"
+                      confirm-button-type="danger"
+                      @confirm="removeTake(take.id)"
+                    >
+                      <template #reference>
+                        <ElButton size="small" text type="danger">删除</ElButton>
+                      </template>
+                    </ElPopconfirm>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+        </ElTabPane>
+      </ElTabs>
+    </template>
+
+    <template #footer>
+      <ElButton @click="emit('update:open', false)">取消</ElButton>
+      <ElButton type="primary" @click="onSave">保存镜头修改</ElButton>
+    </template>
+  </ElDrawer>
+</template>
+
+<style scoped lang="scss">
+.source-quote {
+  margin-bottom: 0.9rem;
+  padding: 0.65rem 0.8rem;
+  border-left: 3px solid var(--color-brand);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--color-bg-soft);
+}
+
+.source-quote__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--color-brand);
+  margin-bottom: 0.25rem;
+}
+
+.source-quote p {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 0.75rem;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 0.65rem;
+}
+
+.slider-wrap {
+  width: 100%;
+  padding: 0 0.5rem 0.65rem;
+}
+
+.speech-meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+
+.speech-meter__warn {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-danger);
+}
+
+.sec {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-bottom: 0.95rem;
+  margin-bottom: 0.95rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sec:last-child {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.sec__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sec h4 {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.sec__ops,
+.add-char-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sec__empty {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.binding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.binding-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+}
+
+.binding-thumb {
+  width: 2.3rem;
+  height: 2.8rem;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.binding-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.binding-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.binding-info strong {
+  font-size: 0.84rem;
+}
+
+.btn-ic {
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: 0.25rem;
+}
+
+.take-upload-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.takes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.take-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+  overflow: hidden;
+}
+
+.take-card--selected {
+  border-color: var(--color-brand);
+}
+
+.take-card__media {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  cursor: pointer;
+  background: var(--color-bg-soft);
+}
+
+.take-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.take-card__badge {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+}
+
+.take-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.take-card__body strong {
+  font-size: 0.8rem;
+}
+
+.take-card__body small,
+.take-card__body p {
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}
+
+.take-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+}
+</style>

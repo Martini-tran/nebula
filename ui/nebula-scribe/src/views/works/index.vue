@@ -3,8 +3,11 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { fetchWorks } from '../../api/work'
+import { fetchCharacterImageGroups } from '../../api/casting'
+import { fetchStoryboardEpisodes } from '../../api/storyboard'
+import { fetchEpisodeMetaList } from '../../api/episode'
 import StateBlock from '../../components/StateBlock.vue'
-import WorkCard from './components/WorkCard.vue'
+import WorkCard, { type WorkDramaStats } from './components/WorkCard.vue'
 import CreateWorkDialog from './components/CreateWorkDialog.vue'
 import {
   WORK_SORT_OPTIONS,
@@ -16,6 +19,7 @@ import {
 const router = useRouter()
 
 const works = ref<WorkListItem[]>([])
+const dramaStatsMap = ref<Record<string, WorkDramaStats>>({})
 const total = ref(0)
 const loading = ref(true)
 const failed = ref(false)
@@ -46,11 +50,44 @@ const load = async () => {
     })
     works.value = page.records
     total.value = page.total
+    void loadDramaStats(page.records)
   } catch {
     failed.value = true
   } finally {
     loading.value = false
   }
+}
+
+const loadDramaStats = async (list: WorkListItem[]) => {
+  const entries = await Promise.all(
+    list.map(async (w) => {
+      try {
+        const [groups, episodes, metas] = await Promise.all([
+          fetchCharacterImageGroups(w.id).catch(() => []),
+          fetchStoryboardEpisodes(w.id).catch(() => []),
+          fetchEpisodeMetaList(w.id).catch(() => []),
+        ])
+        const shotCount = episodes.reduce((sum, ep) => sum + ep.shots.length, 0)
+        const publishedCount = metas.filter((m) => m.stage === 'published').length
+        return [
+          String(w.id),
+          {
+            castingGroupCount: groups.length,
+            episodeCount: episodes.length,
+            shotCount,
+            publishedCount,
+          } satisfies WorkDramaStats,
+        ] as const
+      } catch {
+        return null
+      }
+    }),
+  )
+  const next: Record<string, WorkDramaStats> = {}
+  entries.forEach((entry) => {
+    if (entry) next[entry[0]] = entry[1]
+  })
+  dramaStatsMap.value = next
 }
 
 onMounted(load)
@@ -135,7 +172,12 @@ const onCreated = (work: WorkListItem) => {
       @action="dialogOpen = true"
     />
     <div v-else class="grid">
-      <WorkCard v-for="item in works" :key="item.id" :work="item" />
+      <WorkCard
+        v-for="item in works"
+        :key="item.id"
+        :work="item"
+        :drama-stats="dramaStatsMap[String(item.id)]"
+      />
     </div>
 
     <CreateWorkDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />

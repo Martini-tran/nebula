@@ -5,7 +5,17 @@ import { Icon } from '@iconify/vue'
 import { formatCount, formatRelative } from '../../../utils/format'
 import { WORK_STATUS_LABEL, type WorkListItem } from '../../../types/work'
 
-const props = defineProps<{ work: WorkListItem }>()
+export interface WorkDramaStats {
+  castingGroupCount: number
+  episodeCount: number
+  shotCount: number
+  publishedCount: number
+}
+
+const props = defineProps<{
+  work: WorkListItem
+  dramaStats?: WorkDramaStats | null
+}>()
 
 const router = useRouter()
 
@@ -46,6 +56,33 @@ const statusTone = computed(() => {
         <span :style="{ width: `${progress * 100}%` }" />
       </div>
       <span class="work__progress-text">{{ Math.round(progress * 100) }}%</span>
+    </div>
+
+    <div v-if="dramaStats" class="work__drama" aria-label="短剧制片进度">
+      <button
+        type="button"
+        class="drama-pill"
+        @click.stop="router.push({ name: 'casting', query: { workId: String(work.id) } })"
+      >
+        <Icon icon="lucide:clapperboard" />
+        定妆 {{ dramaStats.castingGroupCount }} 组
+      </button>
+      <button
+        type="button"
+        class="drama-pill"
+        @click.stop="router.push({ name: 'storyboard', query: { workId: String(work.id) } })"
+      >
+        <Icon icon="lucide:film" />
+        分镜 {{ dramaStats.episodeCount }} 集·{{ dramaStats.shotCount }} 镜
+      </button>
+      <button
+        type="button"
+        class="drama-pill drama-pill--pub"
+        @click.stop="router.push({ name: 'episodes', query: { workId: String(work.id) } })"
+      >
+        <Icon icon="lucide:tv" />
+        上线 {{ dramaStats.publishedCount }}/{{ dramaStats.episodeCount }}
+      </button>
     </div>
 
     <footer class="work__meta">
@@ -162,6 +199,49 @@ const statusTone = computed(() => {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--color-text-secondary);
+}
+
+.work__drama {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.2rem;
+}
+
+.drama-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.48rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    border-color 0.14s var(--ease-soft),
+    color 0.14s var(--ease-soft),
+    background-color 0.14s var(--ease-soft);
+}
+
+.drama-pill svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.drama-pill:hover {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.drama-pill--pub:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
 }
 
 .work__meta {

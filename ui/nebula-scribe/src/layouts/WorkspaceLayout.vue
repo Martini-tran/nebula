@@ -46,6 +46,9 @@ watch(collapsed, (val) => {
 const workspaceNav = [
   { label: '我的作品', href: '/works', icon: 'lucide:library' },
   { label: '人物', href: '/characters', icon: 'lucide:users' },
+  { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard' },
+  { label: '分镜台', href: '/storyboard', icon: 'lucide:film' },
+  { label: '剧集发行', href: '/episodes', icon: 'lucide:tv' },
   { label: '设定库', href: '/lore', icon: 'lucide:book-marked' },
   { label: '时间线', href: '/timeline', icon: 'lucide:clock-3' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },

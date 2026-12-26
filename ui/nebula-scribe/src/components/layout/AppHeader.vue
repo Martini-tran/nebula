@@ -145,6 +145,18 @@ const onNav = (item: NavItem) => {
                 <Icon icon="lucide:library" />
                 我的作品
               </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/casting')">
+                <Icon icon="lucide:clapperboard" />
+                视觉定妆
+              </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/storyboard')">
+                <Icon icon="lucide:film" />
+                分镜台
+              </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/episodes')">
+                <Icon icon="lucide:tv" />
+                剧集发行
+              </button>
               <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/lore')">
                 <Icon icon="lucide:book-marked" />
                 设定库

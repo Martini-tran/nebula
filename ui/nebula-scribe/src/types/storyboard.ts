@@ -1,0 +1,219 @@
+import type { EntityId } from './work'
+import type { DramaAspectRatio } from './casting'
+
+/**
+ * 短剧分镜台（Storyboard）类型定义：
+ * 打通「小说章节原文段落 ↔ 时间线剧情节点 ↔ 视觉定妆多图资产 ↔ 生视频任务单」。
+ */
+
+/** 短剧剧情节拍类型 */
+export type PlotBeatType =
+  | 'hook'
+  | 'setup'
+  | 'conflict'
+  | 'twist'
+  | 'climax'
+  | 'cliffhanger'
+
+export const PLOT_BEAT_LABEL: Record<PlotBeatType, string> = {
+  hook: '黄金钩子',
+  setup: '铺垫',
+  conflict: '冲突升级',
+  twist: '反转',
+  climax: '高潮爆发',
+  cliffhanger: '集尾卡点',
+}
+
+/** 景别 */
+export type ShotSize =
+  | 'extreme_closeup'
+  | 'closeup'
+  | 'medium_close'
+  | 'medium'
+  | 'full'
+  | 'wide'
+
+export const SHOT_SIZE_LABEL: Record<ShotSize, string> = {
+  extreme_closeup: '大特写',
+  closeup: '特写',
+  medium_close: '近景',
+  medium: '中景',
+  full: '全景',
+  wide: '大远景',
+}
+
+/** 运镜方式 */
+export type CameraMove =
+  | 'static'
+  | 'push_in'
+  | 'pull_out'
+  | 'pan'
+  | 'follow'
+  | 'orbit'
+  | 'handheld'
+
+export const CAMERA_MOVE_LABEL: Record<CameraMove, string> = {
+  static: '固定',
+  push_in: '缓推 / 急推',
+  pull_out: '拉远',
+  pan: '横摇 / 纵摇',
+  follow: '跟拍',
+  orbit: '环绕',
+  handheld: '手持微晃',
+}
+
+/** 机位角度 */
+export type CameraAngle = 'eye' | 'low' | 'high' | 'ots' | 'dutch'
+
+export const CAMERA_ANGLE_LABEL: Record<CameraAngle, string> = {
+  eye: '平视',
+  low: '仰拍',
+  high: '俯拍',
+  ots: '过肩（OTS）',
+  dutch: '倾斜构图',
+}
+
+/** 镜间连续性 / 剪辑续接方式 */
+export type ShotContinuity =
+  | 'cut'
+  | 'carry_tail'
+  | 'shot_reverse'
+  | 'j_cut'
+  | 'l_cut'
+
+export const CONTINUITY_LABEL: Record<ShotContinuity, string> = {
+  cut: '硬切（Cut）',
+  carry_tail: '首尾帧接力',
+  shot_reverse: '正反打',
+  j_cut: '声先画后（J-Cut）',
+  l_cut: '画先声后（L-Cut）',
+}
+
+/** 声音与口型驱动模式（编导控成本核心字段） */
+export type VoiceMode = 'lipsync' | 'vo' | 'os' | 'silent'
+
+export const VOICE_MODE_LABEL: Record<VoiceMode, string> = {
+  lipsync: '实拍对口型',
+  vo: '画外音 VO',
+  os: '内心独白 OS',
+  silent: '纯画面无对白',
+}
+
+/** 单镜出片状态 */
+export type ShotStatus = 'draft' | 'keyframe_ready' | 'video_ready' | 'approved'
+
+export const SHOT_STATUS_LABEL: Record<ShotStatus, string> = {
+  draft: '脚本草稿',
+  keyframe_ready: '首帧就绪',
+  video_ready: '视频已出',
+  approved: '已定稿',
+}
+
+/** 镜头绑定的角色及其具体定妆造型组 */
+export interface ShotCharacterBinding {
+  characterId: EntityId
+  groupId?: string | null
+}
+
+/** 抽卡版本池条目（单镜可存多版首帧/视频，选定其一入片） */
+export interface ShotTake {
+  id: string
+  label: string
+  kind: 'keyframe' | 'video'
+  imageUrl: string
+  videoUrl?: string | null
+  model?: string | null
+  seed?: string | null
+  note?: string | null
+  selected: boolean
+  createTime?: string | null
+}
+
+/** 单个分镜镜头 */
+export interface StoryboardShot {
+  id: string
+  sortOrder: number
+  /** 时长（秒），建议 2~10s */
+  durationSec: number
+  shotSize: ShotSize
+  cameraMove: CameraMove
+  cameraAngle: CameraAngle
+  continuity: ShotContinuity
+  /** 转场或轴线提醒 */
+  transitionNote?: string | null
+
+  /** 小说原文锚点 */
+  sourceChapterId?: EntityId | null
+  /** 对应章节正文第几段（1-indexed） */
+  sourceParagraphs: number[]
+  /** 原文摘录快照 */
+  sourceQuote?: string | null
+
+  /** 剧情走势坐标 */
+  timelineEventId?: EntityId | null
+  beatType: PlotBeatType
+  /** 情绪/冲突张力值（1~5） */
+  tension: 1 | 2 | 3 | 4 | 5
+
+  /** 视觉资产绑定（人物+造型组 / 场景+时段组 / 道具） */
+  characterBindings: ShotCharacterBinding[]
+  locationId?: EntityId | null
+  locationGroupId?: string | null
+  itemIds: EntityId[]
+
+  /** 视听脚本 */
+  visualAction: string
+  dialogue?: string | null
+  speakerId?: EntityId | null
+  voiceMode: VoiceMode
+  sfx?: string | null
+
+  /** 生视频提示词（可自动拼装也可人工微调） */
+  videoPrompt?: string | null
+  status: ShotStatus
+  /** 多版本抽卡池 */
+  takes: ShotTake[]
+  updateTime?: string | null
+}
+
+/** 分镜集（对应短剧第 N 集） */
+export interface StoryboardEpisode {
+  id: string
+  workId: EntityId
+  episodeNo: number
+  title: string
+  /** 改编自哪几章小说 */
+  chapterIds: EntityId[]
+  /** 本集推进的时间线事件 ID */
+  timelineEventIds: EntityId[]
+  aspectRatio: DramaAspectRatio
+  /** 目标集长（秒），竖屏短剧常用 60~90s */
+  targetDurationSec: number
+  /** 短剧三段骨架：开篇钩子 / 本集爆点 / 集尾卡点 */
+  hook?: string | null
+  climax?: string | null
+  cliffhanger?: string | null
+  shots: StoryboardShot[]
+  updateTime?: string | null
+}
+
+/** 创建/更新分镜集请求 */
+export interface EpisodeSaveRequest {
+  episodeNo: number
+  title: string
+  chapterIds: EntityId[]
+  timelineEventIds: EntityId[]
+  aspectRatio: DramaAspectRatio
+  targetDurationSec: number
+  hook?: string
+  climax?: string
+  cliffhanger?: string
+}
+
+/** 编导节奏体检单条结果 */
+export interface PacingCheckItem {
+  id: string
+  level: 'ok' | 'warn' | 'error'
+  title: string
+  detail: string
+}

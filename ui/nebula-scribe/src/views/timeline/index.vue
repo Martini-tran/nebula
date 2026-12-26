@@ -28,10 +28,12 @@ import {
   reorderTimelineEvents,
   updateTimelineEvent,
 } from '../../api/timeline'
+import { fetchStoryboardEpisodes, formatShotCode } from '../../api/storyboard'
 import StateBlock from '../../components/StateBlock.vue'
 import TimelineCharts from './components/TimelineCharts.vue'
 import type { ChapterListItem, EntityId, WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
+import type { StoryboardEpisode } from '../../types/storyboard'
 import {
   TIMELINE_TRACK_LABEL,
   type TimelineEvent,
@@ -53,6 +55,7 @@ const worksFailed = ref(false)
 
 const chapters = ref<ChapterListItem[]>([])
 const loreEntries = ref<LoreEntry[]>([])
+const storyboardEpisodes = ref<StoryboardEpisode[]>([])
 
 const chapterMap = computed(() => new Map(chapters.value.map((c) => [String(c.id), c])))
 const loreMap = computed(() => new Map(loreEntries.value.map((l) => [String(l.id), l])))
@@ -149,15 +152,17 @@ const loadWorkBundle = async () => {
   loading.value = true
   loadError.value = ''
   try {
-    const [eventList, toc, lore] = await Promise.all([
+    const [eventList, toc, lore, episodes] = await Promise.all([
       fetchTimelineEvents(id),
       fetchToc(id).catch(() => ({ volumes: [], chapters: [] })),
       fetchLoreEntries(id).catch(() => []),
+      fetchStoryboardEpisodes(id).catch(() => []),
     ])
     if (workId.value !== id) return
     events.value = eventList
     chapters.value = toc.chapters
     loreEntries.value = lore
+    storyboardEpisodes.value = episodes
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : '时间线加载失败'
   } finally {
@@ -322,6 +327,42 @@ const openChapter = (chapterId: EntityId) => {
 
 const openLore = (entryId: EntityId) => {
   router.push({ name: 'lore', query: { workId: workId.value, entry: String(entryId) } })
+}
+
+/** 查找某个时间线事件已排入的分镜集与镜号 */
+const storyboardRefsOf = (eventId: EntityId) => {
+  const refs: Array<{ episodeId: string; title: string; shotId?: string; codes: string[] }> = []
+  storyboardEpisodes.value.forEach((ep) => {
+    const matchedCodes: string[] = []
+    let firstShotId: string | undefined
+    ep.shots.forEach((s, idx) => {
+      if (s.timelineEventId && String(s.timelineEventId) === String(eventId)) {
+        matchedCodes.push(formatShotCode(idx))
+        if (!firstShotId) firstShotId = s.id
+      }
+    })
+    const epLinked = ep.timelineEventIds.some((id) => String(id) === String(eventId))
+    if (matchedCodes.length > 0 || epLinked) {
+      refs.push({
+        episodeId: ep.id,
+        title: ep.title,
+        shotId: firstShotId,
+        codes: matchedCodes,
+      })
+    }
+  })
+  return refs
+}
+
+const openStoryboardRef = (episodeId: string, shotId?: string) => {
+  router.push({
+    name: 'storyboard',
+    query: {
+      workId: workId.value,
+      episodeId,
+      ...(shotId ? { shotId } : {}),
+    },
+  })
 }
 </script>
 
@@ -512,7 +553,10 @@ const openLore = (entryId: EntityId) => {
 
             <p v-if="item.summary" class="node__summary">{{ item.summary }}</p>
 
-            <footer v-if="item.chapterId || item.loreIds.length" class="node__links">
+            <footer
+              v-if="item.chapterId || item.loreIds.length || storyboardRefsOf(item.id).length"
+              class="node__links"
+            >
               <button
                 v-if="item.chapterId && chapterMap.get(String(item.chapterId))"
                 type="button"
@@ -521,6 +565,17 @@ const openLore = (entryId: EntityId) => {
               >
                 <Icon icon="lucide:file-text" />
                 {{ chapterMap.get(String(item.chapterId))?.title }}
+              </button>
+
+              <button
+                v-for="sb in storyboardRefsOf(item.id)"
+                :key="sb.episodeId"
+                type="button"
+                class="node__link node__link--storyboard"
+                @click="openStoryboardRef(sb.episodeId, sb.shotId)"
+              >
+                <Icon icon="lucide:film" />
+                {{ sb.title }}{{ sb.codes.length ? `（${sb.codes.slice(0, 3).join('、')}${sb.codes.length > 3 ? '…' : ''}）` : '' }}
               </button>
 
               <template v-for="lid in item.loreIds" :key="String(lid)">
@@ -855,6 +910,12 @@ const openLore = (entryId: EntityId) => {
   border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border));
   color: var(--color-brand);
   background: var(--color-brand-soft);
+}
+
+.node__link--storyboard {
+  border-color: color-mix(in srgb, var(--color-accent) 32%, var(--color-border));
+  color: var(--color-accent-text);
+  background: var(--color-accent-soft);
 }
 
 .dialog-grid {
