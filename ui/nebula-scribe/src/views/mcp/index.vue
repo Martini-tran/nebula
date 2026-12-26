@@ -6,25 +6,71 @@
  * 3. 动态对接后端 GET /scribe/mcp/catalog，展示全部可扩展工具目录、参数 Schema 与 SPI 扩展说明。
  */
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
   ElAlert,
   ElButton,
+  ElCheckbox,
+  ElCheckboxGroup,
   ElCollapse,
   ElCollapseItem,
+  ElDialog,
+  ElForm,
+  ElFormItem,
   ElInput,
   ElMessage,
+  ElOption,
+  ElPopconfirm,
   ElSegmented,
+  ElSelect,
+  ElSwitch,
   ElTabPane,
   ElTabs,
   ElTag,
 } from 'element-plus'
 import { fetchMcpCatalog } from '../../api/mcp'
+import {
+  createMyApiKey,
+  fetchMyApiKeys,
+  revokeMyApiKey,
+  SCRIBE_SCOPE_OPTIONS,
+  updateMyApiKeyStatus,
+  type ScribeApiKeyItem,
+} from '../../api/apiKey'
+import { isMockMode } from '../../api/mock'
+import { useAuthStore } from '../../stores/auth'
 import type { McpCatalog, McpToolGroup, McpToolMeta } from '../../types/mcp'
+
+const router = useRouter()
+const authStore = useAuthStore()
 
 const loading = ref(true)
 const isLiveCatalog = ref(false)
 const catalog = ref<McpCatalog | null>(null)
+
+// ── 作者自助 SK（API Key）管理状态
+const keysLoading = ref(false)
+const apiKeys = ref<ScribeApiKeyItem[]>([])
+const createKeyOpen = ref(false)
+const createKeySaving = ref(false)
+const newlyCreatedKey = ref<string | null>(null)
+const keyForm = ref({
+  name: '',
+  expireDays: 90 as number | null,
+  scopes: SCRIBE_SCOPE_OPTIONS.map((o) => o.value),
+  remark: '',
+})
+
+const expireOptions = [
+  { label: '永不过期', value: 0 },
+  { label: '30 天', value: 30 },
+  { label: '90 天（推荐）', value: 90 },
+  { label: '365 天', value: 365 },
+]
+
+const expireSelectVal = ref<number>(90)
+const canManageKeys = computed(() => authStore.isLoggedIn || isMockMode.value)
 
 const activeGuideTab = ref<'claude' | 'json' | 'upload' | 'spi'>('upload')
 const searchKeyword = ref('')
@@ -47,9 +93,11 @@ const origin = computed(() => {
 const gatewayEndpoint = computed(() => `${origin.value}/api${catalog.value?.endpointPath ?? '/scribe/mcp'}`)
 const localEndpoint = computed(() => `http://localhost:8085${catalog.value?.endpointPath ?? '/scribe/mcp'}`)
 
+const activeKeyPlaceholder = computed(() => newlyCreatedKey.value ?? 'AK-你的API密钥')
+
 const claudeCliSnippet = computed(
   () =>
-    `claude mcp add -s user --transport http nebula-scribe \\\n  ${gatewayEndpoint.value} \\\n  --header "apikey: AK-你的API密钥"`,
+    `claude mcp add -s user --transport http nebula-scribe \\\n  ${gatewayEndpoint.value} \\\n  --header "apikey: ${activeKeyPlaceholder.value}"`,
 )
 
 const clientJsonSnippet = computed(() =>
@@ -59,7 +107,7 @@ const clientJsonSnippet = computed(() =>
         'nebula-scribe': {
           url: gatewayEndpoint.value,
           headers: {
-            apikey: 'AK-你的API密钥',
+            apikey: activeKeyPlaceholder.value,
           },
         },
       },
@@ -154,8 +202,89 @@ const loadCatalog = async () => {
   }
 }
 
+const loadMyKeys = async () => {
+  if (!canManageKeys.value) {
+    apiKeys.value = []
+    return
+  }
+  keysLoading.value = true
+  try {
+    apiKeys.value = await fetchMyApiKeys()
+  } catch {
+    apiKeys.value = []
+  } finally {
+    keysLoading.value = false
+  }
+}
+
+const openCreateKeyDialog = () => {
+  keyForm.value = {
+    name: '',
+    expireDays: 90,
+    scopes: SCRIBE_SCOPE_OPTIONS.map((o) => o.value),
+    remark: '',
+  }
+  expireSelectVal.value = 90
+  createKeyOpen.value = true
+}
+
+const onCreateKey = async () => {
+  if (!keyForm.value.name.trim()) {
+    ElMessage.warning('请填写密钥名称（如：本地 Claude Code）')
+    return
+  }
+  createKeySaving.value = true
+  try {
+    const created = await createMyApiKey({
+      name: keyForm.value.name,
+      expireDays: expireSelectVal.value > 0 ? expireSelectVal.value : null,
+      scopes: keyForm.value.scopes,
+      remark: keyForm.value.remark,
+    })
+    newlyCreatedKey.value = created.apiKey
+    apiKeys.value.unshift({
+      id: created.id,
+      name: created.name,
+      keyMask: created.keyMask,
+      scopes: created.scopes,
+      expireTime: created.expireTime,
+      expired: created.expired,
+      status: created.status,
+      remark: created.remark,
+      createTime: created.createTime,
+    })
+    createKeyOpen.value = false
+    ElMessage.success('SK 已生成，已自动填入下方接入命令（明文仅展示这一次，请及时保存）')
+  } finally {
+    createKeySaving.value = false
+  }
+}
+
+const onToggleKeyStatus = async (item: ScribeApiKeyItem, enabled: boolean) => {
+  const nextStatus = enabled ? 1 : 0
+  try {
+    await updateMyApiKeyStatus(item.id, nextStatus)
+    item.status = nextStatus
+    ElMessage.success(enabled ? 'SK 已启用' : 'SK 已禁用')
+  } catch {
+    // 失败保持原值
+  }
+}
+
+const onRevokeKey = async (id: string) => {
+  await revokeMyApiKey(id)
+  apiKeys.value = apiKeys.value.filter((k) => k.id !== id)
+  ElMessage.success('SK 已吊销删除')
+}
+
+const formatShortDate = (iso?: string | null) => {
+  if (!iso) return '永不过期'
+  return iso.replace('T', ' ').slice(0, 16)
+}
+
 onMounted(() => {
   void loadCatalog()
+  void loadMyKeys()
 })
 
 const filteredGroups = computed<McpToolGroup[]>(() => {
@@ -292,6 +421,98 @@ const copyText = async (text: string, label: string) => {
           <li><strong>接口化扩展</strong>：新增 <code>ScribeMcpToolProvider</code> 实现即自动注册并同步本页。</li>
         </ul>
       </article>
+    </section>
+
+    <!-- 我的 SK（API Key）自助管理 -->
+    <section class="mcp-section" aria-label="我的 SK 密钥管理">
+      <div class="section-head section-head--wrap">
+        <div>
+          <h2>我的 SK（API 密钥）管理</h2>
+          <p>
+            写作台自助签发的 SK 仅绑定当前作者账号且限定在 <code>scribe:*</code> 范围，生成后可直接放入下方 <code>apikey</code> 请求头接入 MCP。
+          </p>
+        </div>
+        <div class="sk-head-actions">
+          <ElButton v-if="canManageKeys" plain :loading="keysLoading" @click="loadMyKeys">
+            刷新密钥
+          </ElButton>
+          <ElButton v-if="canManageKeys" type="primary" @click="openCreateKeyDialog">
+            <Icon icon="lucide:key-round" class="btn-icon" />
+            生成新 SK
+          </ElButton>
+          <ElButton v-else type="primary" @click="router.push('/login?redirect=/mcp')">
+            去登录后管理 SK
+          </ElButton>
+        </div>
+      </div>
+
+      <!-- 一次性明文 SK 展示框 -->
+      <div v-if="newlyCreatedKey" class="new-key-banner">
+        <div class="new-key-banner__head">
+          <strong>新 SK 已生成（明文仅展示这一次，请立即复制保存）</strong>
+          <ElButton size="small" text @click="newlyCreatedKey = null">收起</ElButton>
+        </div>
+        <div class="new-key-banner__box">
+          <code>{{ newlyCreatedKey }}</code>
+          <ElButton size="small" type="primary" @click="copyText(newlyCreatedKey, '明文 SK')">
+            复制 SK
+          </ElButton>
+        </div>
+        <small>下方「Claude Code CLI」与「Cursor JSON」接入代码已自动替换为此 SK，可直接复制使用。</small>
+      </div>
+
+      <div v-if="!canManageKeys" class="empty-tip">
+        登录后即可自助生成、启停和吊销专属于你的写作台 SK（API Key）。
+      </div>
+
+      <div v-else-if="apiKeys.length === 0 && !keysLoading" class="empty-tip">
+        还没有创建写作台 SK，点击右上角「生成新 SK」即可签发第一把密钥。
+      </div>
+
+      <div v-else class="schema-table-wrap">
+        <table class="schema-table">
+          <thead>
+            <tr>
+              <th>名称与备注</th>
+              <th>SK 掩码</th>
+              <th>状态</th>
+              <th>过期时间</th>
+              <th>启用</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in apiKeys" :key="item.id">
+              <td>
+                <strong>{{ item.name }}</strong>
+                <div v-if="item.remark" class="enum-list">{{ item.remark }}</div>
+              </td>
+              <td><code>{{ item.keyMask }}</code></td>
+              <td>
+                <ElTag v-if="item.expired" type="danger" size="small" effect="light">已过期</ElTag>
+                <ElTag v-else-if="item.status === 1" type="success" size="small" effect="light">启用中</ElTag>
+                <ElTag v-else type="info" size="small" effect="plain">已禁用</ElTag>
+              </td>
+              <td>{{ formatShortDate(item.expireTime) }}</td>
+              <td>
+                <ElSwitch
+                  :model-value="item.status === 1"
+                  :disabled="item.expired"
+                  size="small"
+                  @update:model-value="(val) => onToggleKeyStatus(item, Boolean(val))"
+                />
+              </td>
+              <td>
+                <ElPopconfirm title="吊销后使用该 SK 的客户端将立即失效，确认删除？" @confirm="onRevokeKey(item.id)">
+                  <template #reference>
+                    <ElButton size="small" type="danger" text>吊销</ElButton>
+                  </template>
+                </ElPopconfirm>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <!-- 接入配置与本地 AI 剧情上传指南 -->
@@ -509,6 +730,42 @@ const copyText = async (text: string, label: string) => {
         </ElCollapse>
       </div>
     </section>
+    <!-- 生成新 SK 弹窗 -->
+    <ElDialog v-model="createKeyOpen" title="生成新的写作台 SK（API Key）" width="520px">
+      <ElForm label-position="top">
+        <ElFormItem label="密钥名称" required>
+          <ElInput v-model="keyForm.name" placeholder="例：家里的 Claude Code / Cursor 短剧工作机" />
+        </ElFormItem>
+        <ElFormItem label="有效期">
+          <ElSelect v-model="expireSelectVal" style="width: 100%">
+            <ElOption
+              v-for="opt in expireOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="预留写作台 Scope（当前暂不区分细粒度权限，默认全选便于后续平滑演进）">
+          <ElCheckboxGroup v-model="keyForm.scopes" class="scope-checks">
+            <ElCheckbox
+              v-for="opt in SCRIBE_SCOPE_OPTIONS"
+              :key="opt.value"
+              :value="opt.value"
+            >
+              {{ opt.label }}
+            </ElCheckbox>
+          </ElCheckboxGroup>
+        </ElFormItem>
+        <ElFormItem label="备注（可选）">
+          <ElInput v-model="keyForm.remark" placeholder="记录这把密钥的用途或所在设备" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="createKeyOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="createKeySaving" @click="onCreateKey">确认生成</ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
@@ -888,6 +1145,60 @@ const copyText = async (text: string, label: string) => {
   font-size: 0.84rem;
   color: var(--color-text-secondary);
   text-align: center;
+}
+
+.sk-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.new-key-banner {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-brand);
+  border-radius: var(--radius-md);
+  background: var(--color-brand-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.new-key-banner__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  color: var(--color-text-primary);
+}
+
+.new-key-banner__box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+}
+
+.new-key-banner__box code {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-brand);
+  word-break: break-all;
+}
+
+.new-key-banner small {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.scope-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 
 @media (max-width: 960px) {

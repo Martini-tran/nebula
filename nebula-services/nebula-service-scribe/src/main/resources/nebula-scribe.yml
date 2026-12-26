@@ -22,6 +22,10 @@ spring:
 nebula:
   redis:
     namespace: nebula
+  security:
+    api-key:
+      # 与 nebula-service-manager 保持一致，确保双向可解密并共享 Redis 缓存重灌
+      secret: ${API_KEY_SECRET:${AI_PROFILE_SECRET:nebula-ai-profile-default-secret}}
 
 mybatis-plus:
   configuration:

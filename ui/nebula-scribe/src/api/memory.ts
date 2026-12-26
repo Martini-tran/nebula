@@ -398,6 +398,47 @@ export const searchWorkMemory = async (
   return get<MemoryRecallHit[]>(`${BASE}/works/${workId}/memory/search?${params.toString()}`)
 }
 
+/** 章节正文一键提炼 L1 单章记忆卡与 L2 伏笔/角色状态（未配模型时自动降级本地启发式提炼） */
+export const extractChapterMemory = async (
+  workId: EntityId,
+  chapterId: EntityId,
+  chapterTitle?: string,
+  applyToLedger = true,
+): Promise<{
+  mode: 'ai' | 'heuristic'
+  chapterMemory: ChapterMemory
+  extractedForeshadowings: ForeshadowingItem[]
+  updatedEntityStates: EntityStateSnapshot[]
+  tokensUsed: number
+}> => {
+  if (isMemoryMock()) {
+    const saved = await saveChapterMemory(
+      workId,
+      chapterId,
+      {
+        summary: `已从《${chapterTitle ?? `章节 #${chapterId}`}》正文自动提炼核心事件脉络与角色冲突进展。`,
+        keyEvents: ['推进主线悬念', '人物关系出现微妙张力'],
+        featuredLoreIds: [1],
+        endingHook: '章尾留下关键线索，衔接下一章冲突升级。',
+      },
+      chapterTitle,
+    )
+    return delay(
+      {
+        mode: 'heuristic',
+        chapterMemory: saved,
+        extractedForeshadowings: [],
+        updatedEntityStates: [],
+        tokensUsed: 0,
+      },
+      260,
+    )
+  }
+  return post(
+    `${BASE}/ai/works/${workId}/chapters/${chapterId}/extract-memory?applyToLedger=${applyToLedger}`,
+  )
+}
+
 /** 装配并预览 L0+L1+L2+L3 写作上下文包 */
 export const fetchWritingContextPack = async (
   workId: EntityId,

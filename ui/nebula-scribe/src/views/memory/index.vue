@@ -29,6 +29,7 @@ import {
   createForeshadowing,
   deleteEntityState,
   deleteForeshadowing,
+  extractChapterMemory,
   fetchChapterMemories,
   fetchEntityStates,
   fetchForeshadowings,
@@ -78,6 +79,7 @@ const styleForm = ref({
 // ── L1 单章记忆卡弹窗
 const chapterDialogOpen = ref(false)
 const chapterSaving = ref(false)
+const extractingChapterId = ref<string | null>(null)
 const editingChapterId = ref<EntityId | null>(null)
 const editingChapterTitle = ref('')
 const chapterForm = ref({
@@ -282,6 +284,37 @@ const onSaveChapterMemory = async () => {
     ElMessage.success('单章记忆卡已更新')
   } finally {
     chapterSaving.value = false
+  }
+}
+
+const onExtractChapterMemory = async (ch: ChapterListItem) => {
+  if (activeWorkId.value === '') return
+  extractingChapterId.value = String(ch.id)
+  try {
+    const res = await extractChapterMemory(activeWorkId.value, ch.id, ch.title, true)
+    const idx = chapterMemories.value.findIndex(
+      (m) => String(m.chapterId) === String(res.chapterMemory.chapterId),
+    )
+    if (idx === -1) chapterMemories.value.push(res.chapterMemory)
+    else chapterMemories.value.splice(idx, 1, res.chapterMemory)
+    if (res.extractedForeshadowings.length > 0) {
+      foreshadowings.value.unshift(...res.extractedForeshadowings)
+    }
+    if (res.updatedEntityStates.length > 0) {
+      res.updatedEntityStates.forEach((st) => {
+        const sIdx = entityStates.value.findIndex(
+          (item) => String(item.loreEntryId) === String(st.loreEntryId),
+        )
+        if (sIdx === -1) entityStates.value.unshift(st)
+        else entityStates.value.splice(sIdx, 1, st)
+      })
+    }
+    const modeLabel = res.mode === 'ai' ? 'AI 模型提炼' : '本地启发式提炼'
+    ElMessage.success(
+      `${modeLabel}完成：已更新单章记忆卡（伏笔 +${res.extractedForeshadowings.length}，状态更新 ${res.updatedEntityStates.length}）`,
+    )
+  } finally {
+    extractingChapterId.value = null
   }
 }
 
@@ -616,9 +649,20 @@ const statusTagType = (s: ForeshadowingStatus): 'warning' | 'success' | 'info' =
                     </ElTag>
                     <ElTag v-else type="success" size="small" effect="light">已同步</ElTag>
                   </div>
-                  <ElButton size="small" plain @click="openChapterMemoryDialog(ch)">
-                    {{ chapterMemoryMap.get(String(ch.id)) ? '编辑记忆卡' : '填写记忆卡' }}
-                  </ElButton>
+                  <div class="card-actions">
+                    <ElButton
+                      size="small"
+                      type="primary"
+                      plain
+                      :loading="extractingChapterId === String(ch.id)"
+                      @click="onExtractChapterMemory(ch)"
+                    >
+                      一键提炼
+                    </ElButton>
+                    <ElButton size="small" plain @click="openChapterMemoryDialog(ch)">
+                      {{ chapterMemoryMap.get(String(ch.id)) ? '编辑记忆卡' : '填写记忆卡' }}
+                    </ElButton>
+                  </div>
                 </div>
                 <template v-if="chapterMemoryMap.get(String(ch.id))">
                   <p class="mem-card__body">{{ chapterMemoryMap.get(String(ch.id))?.summary }}</p>

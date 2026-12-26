@@ -35,6 +35,11 @@
             <groupId>com.nebula</groupId>
             <artifactId>nebula-starter-redis</artifactId>
         </dependency>
+        <!-- 站内 AI 写作辅助与章节记忆自动提炼（复用公共 OpenAI 兼容模型层） -->
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-ai</artifactId>
+        </dependency>
         <!-- MCP 服务端：POST /scribe/mcp，面向本地 AI 写作/编导/剧情上传客户端 -->
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>
