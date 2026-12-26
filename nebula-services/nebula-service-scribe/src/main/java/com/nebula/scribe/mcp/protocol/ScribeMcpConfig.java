@@ -1,9 +1,12 @@
 package com.nebula.scribe.mcp.protocol;
 
+import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,6 +55,19 @@ public class ScribeMcpConfig {
                - 生图/生视频完成后，单镜回写首帧或视频请优先用 append_shot_take，避免重写整集。
             4. 安全边界：所有 ID 统一按数字字符串收发；本服务不提供任何删除类工具，删除操作请在网页端完成。
             """;
+
+    /**
+     * 注册默认写作台 MCP 访问守卫（可通过自定义 {@link ScribeMcpAccessGuard} Bean 覆盖）
+     *
+     * @param enforceScope 是否启用细粒度 Scope 校验（默认 false，暂不区分权限）
+     * @return 默认访问守卫实现
+     */
+    @Bean
+    @ConditionalOnMissingBean(ScribeMcpAccessGuard.class)
+    public ScribeMcpAccessGuard scribeMcpAccessGuard(
+            @Value("${nebula.scribe.mcp.enforce-scope:false}") boolean enforceScope) {
+        return new DefaultScribeMcpAccessGuard(enforceScope);
+    }
 
     /**
      * 注册写作台专用 MCP 无状态传输适配器（协议层使用 Jackson 默认配置，不干扰 REST JsonMapper）

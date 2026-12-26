@@ -5,9 +5,6 @@ import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.stp.StpUtil;
 import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
@@ -19,8 +16,6 @@ import org.springframework.util.StringUtils;
  * @author xiangqian
  */
 @Slf4j
-@Component
-@ConditionalOnMissingBean(ScribeMcpAccessGuard.class)
 public class DefaultScribeMcpAccessGuard implements ScribeMcpAccessGuard {
 
     /**
@@ -33,8 +28,7 @@ public class DefaultScribeMcpAccessGuard implements ScribeMcpAccessGuard {
      *
      * @param enforceScope 是否强制按工具校验 API Key Scope
      */
-    public DefaultScribeMcpAccessGuard(
-            @Value("${nebula.scribe.mcp.enforce-scope:false}") boolean enforceScope) {
+    public DefaultScribeMcpAccessGuard(boolean enforceScope) {
         this.enforceScope = enforceScope;
     }
 
