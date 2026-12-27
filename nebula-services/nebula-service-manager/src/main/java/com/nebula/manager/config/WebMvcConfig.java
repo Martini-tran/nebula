@@ -22,7 +22,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AsyncAwareSaInterceptor())
                 .addPathPatterns("/**")
-                .excludePathPatterns("/auth/login", "/auth/register", "/captcha/get", "/captcha/check");
+                .excludePathPatterns("/auth/login", "/auth/trusted-login", "/auth/logout", "/auth/register", "/captcha/get", "/captcha/check");
     }
 
     /**

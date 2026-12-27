@@ -24,9 +24,12 @@ import SliderCaptcha from '../../components/SliderCaptcha.vue'
 import { useAuthStore } from '../../stores/auth'
 import { useThemeStore } from '../../stores/theme'
 import type { CaptchaType } from '../../types/auth'
+import { ApiError } from '../../utils/request'
 import { THEME_PRESETS, type ThemeMode } from '../../utils/theme'
 
 const LAST_USERNAME_KEY = 'nebula-scribe:last-username'
+const TRUST_PREF_KEY = 'nebula-scribe:trust-device-pref'
+const CAPTCHA_REQUIRED_CODE = 40104
 
 const route = useRoute()
 const router = useRouter()
@@ -42,8 +45,19 @@ const form = reactive({
   password: '',
 })
 
+const readTrustPref = (): boolean => {
+  try {
+    const raw = localStorage.getItem(TRUST_PREF_KEY)
+    return raw === null ? true : raw === '1'
+  } catch {
+    return true
+  }
+}
+
 const rememberUsername = ref(true)
-/** 表单校验通过后打开拼图验证码，关闭即销毁，再次打开自动拉取新拼图 */
+/** 勾选后签发 30 天长会话 + 受信任设备凭证，后续自动保持登录无需反复输入密码 */
+const trustDevice = ref(readTrustPref())
+/** 仅在后端风控（连续输错触发 40104）时按需弹出滑块拼图，常规登录免验证码 */
 const captchaOpen = ref(false)
 const submitting = ref(false)
 const errorMessage = ref('')
@@ -69,15 +83,46 @@ const redirectTarget = computed(() => {
   return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/works'
 })
 
-const persistUsernamePreference = (name: string) => {
+const persistLoginPreferences = (name: string) => {
   try {
     if (rememberUsername.value && name) {
       localStorage.setItem(LAST_USERNAME_KEY, name)
     } else {
       localStorage.removeItem(LAST_USERNAME_KEY)
     }
+    localStorage.setItem(TRUST_PREF_KEY, trustDevice.value ? '1' : '0')
   } catch {
     // 隐私模式下忽略本地存储异常
+  }
+}
+
+const executeLogin = async (captcha?: { captchaType: CaptchaType; verifyToken: string }) => {
+  submitting.value = true
+  try {
+    const trimmedUsername = form.username.trim()
+    const result = await login({
+      username: trimmedUsername,
+      password: form.password,
+      captchaType: captcha?.captchaType,
+      captchaVerifyToken: captcha?.verifyToken,
+      trustDevice: trustDevice.value,
+      deviceId: authStore.deviceId,
+      trustedDeviceToken: authStore.trustedDeviceToken || undefined,
+    })
+    persistLoginPreferences(trimmedUsername)
+    authStore.login(result, trustDevice.value)
+    captchaOpen.value = false
+    await router.replace(redirectTarget.value)
+  } catch (error) {
+    captchaOpen.value = false
+    if (error instanceof ApiError && error.code === CAPTCHA_REQUIRED_CODE) {
+      errorMessage.value = '连续输错次数较多，请完成一次滑块安全验证后继续登录'
+      captchaOpen.value = true
+      return
+    }
+    errorMessage.value = error instanceof Error ? error.message : '用户名或密码不正确，请检查后重试'
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -90,52 +135,14 @@ const submit = async () => {
   if (!valid) {
     return
   }
-  const trimmedUsername = form.username.trim()
-  persistUsernamePreference(trimmedUsername)
-
-  if (isMockMode.value) {
-    submitting.value = true
-    try {
-      const result = await login({
-        username: trimmedUsername,
-        password: form.password,
-        captchaType: 'blockPuzzle',
-        captchaVerifyToken: 'mock-verify-token',
-      })
-      authStore.login(result)
-      await router.replace(redirectTarget.value)
-    } catch (error) {
-      errorMessage.value = error instanceof Error ? error.message : '登录失败，请稍后重试'
-    } finally {
-      submitting.value = false
-    }
-    return
-  }
-
-  captchaOpen.value = true
+  persistLoginPreferences(form.username.trim())
+  await executeLogin()
 }
 
-/** 拼图验证通过后携一次性 verifyToken 完成登录 */
+/** 风控触发的拼图验证通过后携一次性 verifyToken 完成登录 */
 const onCaptchaPassed = async (payload: { captchaType: CaptchaType; verifyToken: string }) => {
-  submitting.value = true
-  try {
-    const trimmedUsername = form.username.trim()
-    const result = await login({
-      username: trimmedUsername,
-      password: form.password,
-      captchaType: payload.captchaType,
-      captchaVerifyToken: payload.verifyToken,
-    })
-    persistUsernamePreference(trimmedUsername)
-    authStore.login(result)
-    captchaOpen.value = false
-    await router.replace(redirectTarget.value)
-  } catch (error) {
-    captchaOpen.value = false
-    errorMessage.value = error instanceof Error ? error.message : '用户名或密码不正确，请检查后重试'
-  } finally {
-    submitting.value = false
-  }
+  errorMessage.value = ''
+  await executeLogin(payload)
 }
 
 const toggleDataMode = () => {
@@ -306,9 +313,17 @@ onMounted(() => {
               </ElFormItem>
 
               <div class="auth-form__meta">
-                <ElCheckbox v-model="rememberUsername">记住用户名</ElCheckbox>
+                <div class="auth-form__checks">
+                  <ElTooltip
+                    content="勾选后将在本设备保持 30 天免重复登录，会话到期时自动无感续签；公共电脑建议取消勾选"
+                    placement="top"
+                  >
+                    <ElCheckbox v-model="trustDevice">信任此设备（30 天免重复登录）</ElCheckbox>
+                  </ElTooltip>
+                  <ElCheckbox v-model="rememberUsername">记住用户名</ElCheckbox>
+                </div>
                 <span class="auth-form__security-hint">
-                  {{ isMockMode ? '离线模式免验证码' : '登录后自动校验滑块拼图' }}
+                  {{ isMockMode ? '离线体验模式免验证码' : '常规登录免验证码，异常输错时自动启用滑块校验' }}
                 </span>
               </div>
 
@@ -652,10 +667,17 @@ onMounted(() => {
 
 .auth-form__meta {
   display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: -0.25rem 0 1rem;
+}
+
+.auth-form__checks {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin: -0.25rem 0 1rem;
+  gap: 0.3rem 0.75rem;
 }
 
 .auth-form__security-hint {

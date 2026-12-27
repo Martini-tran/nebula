@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
   ElButton,
+  ElImageViewer,
   ElMessage,
   ElOption,
   ElPopconfirm,
@@ -45,6 +46,10 @@ import {
   updateStoryboardEpisode,
 } from '../../api/storyboard'
 import StateBlock from '../../components/StateBlock.vue'
+import ImageRefineDialog, {
+  type ImageRefineApplyPayload,
+  type RefineExtraReference,
+} from '../../components/ImageRefineDialog.vue'
 import PlotArcChart from './components/PlotArcChart.vue'
 import NovelSourcePanel from './components/NovelSourcePanel.vue'
 import AnimaticPlayer from './components/AnimaticPlayer.vue'
@@ -593,6 +598,144 @@ const STATUS_TAG_TYPE: Record<ShotStatus, 'info' | 'warning' | 'primary' | 'succ
 }
 
 const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, voices.value)
+
+// ----------------------------------------------------------------- 大图放大预览（ElImageViewer）
+
+const viewerOpen = ref(false)
+const viewerIndex = ref(0)
+
+/** 本集所有含首帧图的镜头预览清单（支持全屏缩放、旋转与左右切换） */
+const episodeImageList = computed(() =>
+  activeShots.value
+    .map((shot) => ({
+      shotId: shot.id,
+      url: getSelectedTake(shot)?.imageUrl || '',
+    }))
+    .filter((item) => Boolean(item.url)),
+)
+
+const viewerUrls = computed(() => episodeImageList.value.map((item) => item.url))
+
+const openShotImagePreview = (shotId: string) => {
+  const idx = episodeImageList.value.findIndex((item) => item.shotId === shotId)
+  if (idx === -1) return
+  viewerIndex.value = idx
+  viewerOpen.value = true
+}
+
+const onCardMediaClick = (shot: StoryboardShot) => {
+  selectedShotId.value = shot.id
+  if (getSelectedTake(shot)?.imageUrl) {
+    openShotImagePreview(shot.id)
+    return
+  }
+  openInspector(shot.id)
+}
+
+// ----------------------------------------------------------------- 基于当前首帧「以图改图 / 精修重绘」
+
+const refineOpen = ref(false)
+const refiningShotId = ref('')
+const refiningSourceUrl = ref('')
+const refiningSourceLabel = ref('')
+
+const refiningShotIndex = computed(() =>
+  activeShots.value.findIndex((s) => s.id === refiningShotId.value),
+)
+const refiningShot = computed(() =>
+  refiningShotIndex.value >= 0 ? activeShots.value[refiningShotIndex.value] ?? null : null,
+)
+const refiningShotCode = computed(() =>
+  refiningShotIndex.value >= 0 ? formatShotCode(refiningShotIndex.value) : '',
+)
+
+const refiningBasePrompt = computed(() => {
+  const shot = refiningShot.value
+  if (!shot) return ''
+  return (
+    shot.videoPrompt?.trim() ||
+    assembleShotVideoPrompt({
+      shot,
+      styleBible: styleBible.value,
+      loreMap: loreMap.value,
+      groupMap: groupMap.value,
+    })
+  )
+})
+
+const refiningExtraRefs = computed<RefineExtraReference[]>(() => {
+  const shot = refiningShot.value
+  if (!shot) return []
+  const out: RefineExtraReference[] = []
+  const seen = new Set<string>([refiningSourceUrl.value])
+  const pushRef = (url: string | null | undefined, label: string) => {
+    if (!url || seen.has(url)) return
+    seen.add(url)
+    out.push({ url, label })
+  }
+  for (const b of shot.characterBindings) {
+    const name = loreMap.value.get(String(b.characterId))?.name ?? '角色'
+    if (b.groupId) {
+      const grp = groupMap.value.get(b.groupId)
+      const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+      pushRef(img?.url, `${name} · ${grp?.name ?? '定妆'}`)
+    } else {
+      pushRef(getCharacterPrimaryImageUrl(castingGroups.value, b.characterId), `${name} · 主定妆`)
+    }
+  }
+  if (shot.locationGroupId) {
+    const grp = groupMap.value.get(shot.locationGroupId)
+    const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+    const locName = shot.locationId ? loreMap.value.get(String(shot.locationId))?.name ?? '场景' : '场景'
+    pushRef(img?.url, `${locName} · ${grp?.name ?? '场景'}`)
+  } else if (shot.locationId) {
+    const locName = loreMap.value.get(String(shot.locationId))?.name ?? '场景'
+    pushRef(getCharacterPrimaryImageUrl(castingGroups.value, shot.locationId), `${locName} · 场景`)
+  }
+  return out
+})
+
+const openShotRefine = (shot: StoryboardShot) => {
+  const take = getSelectedTake(shot)
+  if (!take?.imageUrl) {
+    openInspector(shot.id)
+    return
+  }
+  selectedShotId.value = shot.id
+  refiningShotId.value = shot.id
+  refiningSourceUrl.value = take.imageUrl
+  refiningSourceLabel.value = take.label || '当前选定首帧'
+  refineOpen.value = true
+}
+
+const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
+  const shot = refiningShot.value
+  if (!shot) return
+  const nextTakes = shot.takes.map((t) => ({ ...t, selected: false }))
+  const nextIdx = nextTakes.length + 1
+  const costSec = payload.result.costMs ? ` · ${(payload.result.costMs / 1000).toFixed(1)}s` : ''
+  nextTakes.push({
+    id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    label: `Take ${nextIdx} · 精修改图`,
+    kind: 'keyframe',
+    imageUrl: payload.result.url,
+    model: payload.result.model
+      ? `${payload.result.provider}/${payload.result.model}`
+      : `AI 改图 (${payload.result.mode === 'i2i' ? '精修' : '重抽'})`,
+    note: `${payload.instruction.slice(0, 80)}${costSec}`,
+    selected: true,
+    createTime: new Date().toISOString(),
+  })
+  const updatedShot: StoryboardShot = {
+    ...shot,
+    status: shot.status === 'draft' ? 'keyframe_ready' : shot.status,
+    takes: nextTakes,
+    updateTime: new Date().toISOString(),
+  }
+  const nextShots = activeShots.value.map((s) => (s.id === updatedShot.id ? updatedShot : s))
+  await persistShots(nextShots, updatedShot.id)
+  ElMessage.success(`已为 ${refiningShotCode.value} 新增并选定 Take ${nextIdx}（原版本保留在抽卡池中）`)
+}
 </script>
 
 <template>
@@ -823,7 +966,11 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
                   :class="['shot-card surface', { 'shot-card--active': shot.id === selectedShotId }]"
                   @click="selectedShotId = shot.id"
                 >
-                  <div class="shot-card__media" @click.stop="openInspector(shot.id)">
+                  <div
+                    :class="['shot-card__media', { 'shot-card__media--zoomable': Boolean(getSelectedTake(shot)?.imageUrl) }]"
+                    :title="getSelectedTake(shot)?.imageUrl ? '点击放大查看首帧大图' : '点击进入镜头精修'"
+                    @click.stop="onCardMediaClick(shot)"
+                  >
                     <img
                       v-if="getSelectedTake(shot)?.imageUrl"
                       :src="getSelectedTake(shot)!.imageUrl"
@@ -851,6 +998,27 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
                       <ElTag v-if="getSelectedTake(shot)?.videoUrl" size="small" type="success" effect="dark">
                         视频
                       </ElTag>
+                    </div>
+
+                    <div v-if="getSelectedTake(shot)?.imageUrl" class="shot-card__media-ops">
+                      <button
+                        type="button"
+                        class="shot-card__media-btn"
+                        title="基于此图精修 / 重新生成"
+                        aria-label="基于此图精修改图"
+                        @click.stop="openShotRefine(shot)"
+                      >
+                        <Icon icon="lucide:wand-sparkles" />
+                      </button>
+                      <button
+                        type="button"
+                        class="shot-card__media-btn"
+                        title="放大查看首帧"
+                        aria-label="放大查看首帧"
+                        @click.stop="openShotImagePreview(shot.id)"
+                      >
+                        <Icon icon="lucide:zoom-in" />
+                      </button>
                     </div>
 
                     <span class="shot-card__dur">
@@ -983,15 +1151,25 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
                     <strong>{{ formatShotCode($index) }}</strong>
                   </template>
                 </ElTableColumn>
-                <ElTableColumn label="首帧" width="66">
+                <ElTableColumn label="首帧" width="70">
                   <template #default="{ row }">
-                    <img
+                    <button
                       v-if="getSelectedTake(row as StoryboardShot)?.imageUrl"
-                      :src="getSelectedTake(row as StoryboardShot)!.imageUrl"
-                      class="tbl-thumb"
-                      alt=""
-                      @click="openInspector((row as StoryboardShot).id)"
-                    />
+                      type="button"
+                      class="tbl-thumb-btn"
+                      title="点击放大查看首帧"
+                      aria-label="放大查看首帧"
+                      @click.stop="openShotImagePreview((row as StoryboardShot).id)"
+                    >
+                      <img
+                        :src="getSelectedTake(row as StoryboardShot)!.imageUrl"
+                        class="tbl-thumb"
+                        alt=""
+                      />
+                      <span class="tbl-thumb-btn__mask" aria-hidden="true">
+                        <Icon icon="lucide:zoom-in" />
+                      </span>
+                    </button>
                     <span v-else class="tbl-thumb tbl-thumb--empty">-</span>
                   </template>
                 </ElTableColumn>
@@ -1106,6 +1284,29 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
       v-model:open="costOpen"
       :episode="activeEpisode"
       :planned-episodes="plannedEpisodes"
+    />
+
+    <!-- 首帧大图预览（支持缩放、旋转与左右切换同集分镜） -->
+    <ElImageViewer
+      v-if="viewerOpen"
+      :url-list="viewerUrls"
+      :initial-index="viewerIndex"
+      teleported
+      @close="viewerOpen = false"
+    />
+
+    <!-- 基于当前首帧的以图改图 / 局部精修弹窗 -->
+    <ImageRefineDialog
+      v-model:open="refineOpen"
+      :title="`精修改图 · ${refiningShotCode}`"
+      :source-image-url="refiningSourceUrl"
+      :source-label="refiningSourceLabel"
+      :base-prompt="refiningBasePrompt"
+      :negative-prompt="styleBible?.negativePrompt ?? ''"
+      :aspect-ratio="activeEpisode?.aspectRatio || styleBible?.aspectRatio || '9:16'"
+      :extra-references="refiningExtraRefs"
+      apply-as-new-label="保存为新 Take 并选定入片"
+      @apply="onApplyShotRefine"
     />
   </div>
 </template>
@@ -1325,6 +1526,10 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   cursor: pointer;
 }
 
+.shot-card__media--zoomable {
+  cursor: zoom-in;
+}
+
 .shot-card__media img,
 .shot-card__video {
   width: 100%;
@@ -1332,6 +1537,57 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   object-fit: cover;
   object-position: center top;
   display: block;
+  transition: transform 0.22s var(--ease-soft);
+}
+
+.shot-card__media--zoomable:hover img {
+  transform: scale(1.03);
+}
+
+.shot-card__media-ops {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.shot-card__media-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-bg-surface) 86%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  opacity: 0.88;
+  transition:
+    opacity 0.16s var(--ease-soft),
+    transform 0.16s var(--ease-soft),
+    background-color 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft);
+}
+
+.shot-card__media-btn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.shot-card__media:hover .shot-card__media-btn,
+.shot-card__media-btn:focus-visible {
+  opacity: 1;
+}
+
+.shot-card__media-btn:hover {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+  transform: scale(1.06);
 }
 
 .shot-card__blank {
@@ -1497,12 +1753,39 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   overflow: hidden;
 }
 
+.tbl-thumb-btn {
+  position: relative;
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.tbl-thumb-btn__mask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--color-bg-elevated) 46%, transparent);
+  color: var(--color-on-brand);
+  opacity: 0;
+  transition: opacity 0.15s var(--ease-soft);
+}
+
+.tbl-thumb-btn:hover .tbl-thumb-btn__mask,
+.tbl-thumb-btn:focus-visible .tbl-thumb-btn__mask {
+  opacity: 1;
+}
+
 .tbl-thumb {
   width: 2.8rem;
   height: 3.7rem;
   border-radius: var(--radius-sm);
   object-fit: cover;
-  cursor: pointer;
+  cursor: zoom-in;
   display: block;
 }
 

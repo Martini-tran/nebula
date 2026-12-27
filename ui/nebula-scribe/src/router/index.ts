@@ -108,6 +108,12 @@ const router = createRouter({
           name: 'mcp',
           component: () => import('../views/mcp/index.vue'),
         },
+        {
+          path: 'settings',
+          name: 'settings',
+          component: () => import('../views/settings/index.vue'),
+          meta: { requiresAuth: true },
+        },
       ],
     },
     {
@@ -140,13 +146,18 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const authStore = useAuthStore(pinia)
+  if (!authStore.isLoggedIn && authStore.canRestoreTrustedSession) {
+    await authStore.tryRestoreTrustedSession()
+  }
   if (to.meta.requiresAuth && !authStore.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.name === 'login' && authStore.isLoggedIn) {
-    return { name: 'works' }
+    const raw = to.query.redirect
+    const target = typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/works'
+    return target
   }
   return true
 })

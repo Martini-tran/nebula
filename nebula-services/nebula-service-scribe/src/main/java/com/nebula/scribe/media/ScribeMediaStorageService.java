@@ -1,17 +1,27 @@
 package com.nebula.scribe.media;
 
 import com.nebula.common.core.constant.HttpStatus;
+import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.common.oss.api.ObjectStorageService;
+import com.nebula.scribe.service.ScribeUserAiConfigService;
+import com.nebula.scribe.service.ScribeUserAiConfigService.ResolvedStorageConfig;
+import com.nebula.scribe.service.impl.ScribeUserAiConfigServiceImpl;
 import com.nebula.scribe.vo.ScribeMediaUploadVO;
+import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,12 +31,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
@@ -119,22 +133,30 @@ public class ScribeMediaStorageService {
     private final CloseableHttpClient httpClient;
 
     /**
+     * 可选作者级动态存储配置服务（支持作者自定义七牛云或通用 S3 覆盖默认 MinIO）
+     */
+    private final ScribeUserAiConfigService userAiConfigService;
+
+    /**
      * 构造写作台媒体存储服务
      *
-     * @param storageProvider 对象存储服务提供器
-     * @param publicBucket    公开桶名称
-     * @param maxImageBytes   图片体积上限（字节）
-     * @param maxVideoBytes   视频体积上限（字节）
-     * @param maxBase64Bytes  Base64 载荷体积上限（字节）
+     * @param storageProvider         对象存储服务提供器
+     * @param userConfigProvider      作者级动态配置服务提供器
+     * @param publicBucket            公开桶名称
+     * @param maxImageBytes           图片体积上限（字节）
+     * @param maxVideoBytes           视频体积上限（字节）
+     * @param maxBase64Bytes          Base64 载荷体积上限（字节）
      */
     @Autowired
     public ScribeMediaStorageService(
             ObjectProvider<ObjectStorageService> storageProvider,
+            ObjectProvider<ScribeUserAiConfigService> userConfigProvider,
             @Value("${nebula.scribe.media.public-bucket:public}") String publicBucket,
             @Value("${nebula.scribe.media.max-image-bytes:20971520}") long maxImageBytes,
             @Value("${nebula.scribe.media.max-video-bytes:104857600}") long maxVideoBytes,
             @Value("${nebula.scribe.media.max-base64-bytes:15728640}") long maxBase64Bytes) {
-        this(storageProvider.getIfAvailable(), publicBucket, maxImageBytes, maxVideoBytes, maxBase64Bytes,
+        this(storageProvider.getIfAvailable(), userConfigProvider.getIfAvailable(),
+                publicBucket, maxImageBytes, maxVideoBytes, maxBase64Bytes,
                 HttpClients.custom()
                         .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
                                 .setDefaultConnectionConfig(ConnectionConfig.custom()
@@ -164,7 +186,29 @@ public class ScribeMediaStorageService {
                               long maxVideoBytes,
                               long maxBase64Bytes,
                               CloseableHttpClient httpClient) {
+        this(objectStorageService, null, publicBucket, maxImageBytes, maxVideoBytes, maxBase64Bytes, httpClient);
+    }
+
+    /**
+     * 构造全量依赖媒体存储服务
+     *
+     * @param objectStorageService 对象存储服务（可为 null）
+     * @param userAiConfigService  作者级动态配置服务（可为 null）
+     * @param publicBucket         公开桶名称
+     * @param maxImageBytes        图片体积上限（字节）
+     * @param maxVideoBytes        视频体积上限（字节）
+     * @param maxBase64Bytes       Base64 载荷体积上限（字节）
+     * @param httpClient           HTTP 客户端
+     */
+    ScribeMediaStorageService(ObjectStorageService objectStorageService,
+                              ScribeUserAiConfigService userAiConfigService,
+                              String publicBucket,
+                              long maxImageBytes,
+                              long maxVideoBytes,
+                              long maxBase64Bytes,
+                              CloseableHttpClient httpClient) {
         this.objectStorageService = objectStorageService;
+        this.userAiConfigService = userAiConfigService;
         this.publicBucket = StringUtils.hasText(publicBucket) ? publicBucket.trim() : "public";
         this.maxImageBytes = Math.max(1024 * 1024L, maxImageBytes);
         this.maxVideoBytes = Math.max(5L * 1024 * 1024, maxVideoBytes);
@@ -173,11 +217,14 @@ public class ScribeMediaStorageService {
     }
 
     /**
-     * 判断当前是否已装配对象存储（MinIO）
+     * 判断当前作者是否拥有可用的对象存储（优先作者自定义七牛/S3，否则看系统默认 MinIO）
      *
-     * @return true 表示可直传 MinIO
+     * @return true 表示可直传对象存储
      */
     public boolean isObjectStorageEnabled() {
+        if (resolveCustomStorage(UserContext.getUserId()) != null) {
+            return true;
+        }
         return objectStorageService != null;
     }
 
@@ -233,13 +280,37 @@ public class ScribeMediaStorageService {
             }
         }
 
-        // 视频流式直传 MinIO，避免整段大视频读入堆内存
+        // 视频流式直传：优先作者自定义对象存储（S3/七牛），否则走系统默认 MinIO
+        ResolvedStorageConfig customStorage = resolveCustomStorage(userId);
+        if (customStorage != null) {
+            String fileName = normalizeFileName(file.getOriginalFilename(), mimeType);
+            String objectKey = buildObjectKey(customStorage.pathPrefix(), userId, workId, safeCategory, mimeType);
+            if ("s3".equals(customStorage.mode())) {
+                try (InputStream in = file.getInputStream()) {
+                    return uploadStreamToCustomS3(customStorage, in, size, objectKey, mimeType, mediaKind, safeCategory, fileName, null, null);
+                } catch (BizException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "自定义 S3 流式上传视频失败: " + e.getMessage());
+                }
+            }
+            if ("qiniu".equals(customStorage.mode())) {
+                try {
+                    return uploadBytesToQiniu(customStorage, file.getBytes(), objectKey, mimeType, mediaKind, safeCategory, fileName, null, null);
+                } catch (BizException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "自定义七牛云上传视频失败: " + e.getMessage());
+                }
+            }
+        }
+
         if (objectStorageService == null) {
             throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "当前节点未启用 MinIO 对象存储，暂无法保存视频文件，请开启 nebula.minio.enabled=true");
+                    "当前节点未启用 MinIO 对象存储，请在「模型与存储」页面配置个人七牛云/S3 存储，或开启服务端 MinIO");
         }
         String fileName = normalizeFileName(file.getOriginalFilename(), mimeType);
-        String objectKey = buildObjectKey(userId, workId, safeCategory, mimeType);
+        String objectKey = buildObjectKey("scribe", userId, workId, safeCategory, mimeType);
         long start = System.currentTimeMillis();
         try (InputStream in = file.getInputStream()) {
             String url = objectStorageService.upload(publicBucket, in, objectKey, mimeType, size);
@@ -459,8 +530,25 @@ public class ScribeMediaStorageService {
                                            Integer width,
                                            Integer height) {
         String fileName = normalizeFileName(origName, mimeType);
+        ResolvedStorageConfig customStorage = resolveCustomStorage(userId);
+        if (customStorage != null) {
+            String objectKey = buildObjectKey(customStorage.pathPrefix(), userId, workId, category, mimeType);
+            if ("qiniu".equals(customStorage.mode())) {
+                return uploadBytesToQiniu(customStorage, bytes, objectKey, mimeType, mediaKind, category, fileName, width, height);
+            }
+            if ("s3".equals(customStorage.mode())) {
+                try (ByteArrayInputStream in = new ByteArrayInputStream(bytes)) {
+                    return uploadStreamToCustomS3(customStorage, in, bytes.length, objectKey, mimeType, mediaKind, category, fileName, width, height);
+                } catch (BizException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "写入自定义 S3 失败: " + e.getMessage());
+                }
+            }
+        }
+
         if (objectStorageService != null) {
-            String objectKey = buildObjectKey(userId, workId, category, mimeType);
+            String objectKey = buildObjectKey("scribe", userId, workId, category, mimeType);
             long start = System.currentTimeMillis();
             try (ByteArrayInputStream in = new ByteArrayInputStream(bytes)) {
                 String url = objectStorageService.upload(publicBucket, in, objectKey, mimeType, bytes.length);
@@ -524,21 +612,233 @@ public class ScribeMediaStorageService {
     }
 
     /**
-     * 按用户/作品/分类/日期生成 MinIO 对象路径
+     * 按前缀/用户/作品/分类/日期生成对象存储路径
      *
+     * @param prefix   路径前缀（默认 scribe）
      * @param userId   用户ID
      * @param workId   作品ID
      * @param category 分类
      * @param mimeType MIME 类型
      * @return 对象路径
      */
-    private static String buildObjectKey(Long userId, Long workId, String category, String mimeType) {
+    private static String buildObjectKey(String prefix, Long userId, Long workId, String category, String mimeType) {
         String ext = MIME_TO_EXT.getOrDefault(mimeType, "bin");
+        String safePrefix = StringUtils.hasText(prefix)
+                ? prefix.trim().replaceAll("^/+|/+$", "")
+                : "scribe";
+        if (!StringUtils.hasText(safePrefix)) {
+            safePrefix = "scribe";
+        }
         String workSeg = workId != null ? String.valueOf(workId) : "shared";
         String userSeg = userId != null ? String.valueOf(userId) : "anon";
         String day = LocalDate.now().format(DATE_FMT);
         String uid = UUID.randomUUID().toString().replace("-", "");
-        return "scribe/" + userSeg + "/" + workSeg + "/" + category + "/" + day + "/" + uid + "." + ext;
+        return safePrefix + "/" + userSeg + "/" + workSeg + "/" + category + "/" + day + "/" + uid + "." + ext;
+    }
+
+    /**
+     * 解析指定作者的自定义对象存储配置
+     *
+     * @param userId 作者用户ID
+     * @return 自定义存储配置或 null
+     */
+    private ResolvedStorageConfig resolveCustomStorage(Long userId) {
+        if (userAiConfigService == null || userId == null) {
+            return null;
+        }
+        return userAiConfigService.resolveCustomStorage(userId);
+    }
+
+    /**
+     * 使用作者自定义 S3 兼容存储（腾讯云 COS / 阿里云 OSS / Cloudflare R2 / 自建 MinIO）流式上传
+     *
+     * @param cfg       作者自定义存储配置
+     * @param in        输入流
+     * @param size      字节大小
+     * @param objectKey 目标对象键
+     * @param mimeType  MIME 类型
+     * @param mediaKind 媒体大类
+     * @param category  业务分类
+     * @param fileName  文件名
+     * @param width     图片宽
+     * @param height    图片高
+     * @return 上传结果视图
+     */
+    private ScribeMediaUploadVO uploadStreamToCustomS3(ResolvedStorageConfig cfg,
+                                                       InputStream in,
+                                                       long size,
+                                                       String objectKey,
+                                                       String mimeType,
+                                                       String mediaKind,
+                                                       String category,
+                                                       String fileName,
+                                                       Integer width,
+                                                       Integer height) {
+        long start = System.currentTimeMillis();
+        String ep = trimTrailingSlash(cfg.endpoint());
+        try {
+            MinioClient.Builder builder = MinioClient.builder()
+                    .endpoint(ep)
+                    .credentials(cfg.accessKey(), cfg.secretKey());
+            if (StringUtils.hasText(cfg.region())) {
+                builder.region(cfg.region());
+            }
+            MinioClient client = builder.build();
+            client.setTimeout(15000, 300000, 300000);
+            client.putObject(PutObjectArgs.builder()
+                    .bucket(cfg.bucket())
+                    .object(objectKey)
+                    .contentType(mimeType)
+                    .stream(in, size, -1)
+                    .build());
+            String baseDomain = StringUtils.hasText(cfg.publicDomain())
+                    ? trimTrailingSlash(cfg.publicDomain())
+                    : ep + "/" + cfg.bucket();
+            String url = baseDomain + "/" + objectKey;
+            log.info("写作台上传媒体至作者自定义 S3 成功, bucket={}, kind={}, sizeBytes={}, costMs={}, key={}",
+                    cfg.bucket(), mediaKind, size, System.currentTimeMillis() - start, objectKey);
+            return buildVo(url, objectKey, mediaKind, category, mimeType, fileName, size, width, height, "s3");
+        } catch (Exception e) {
+            log.error("写作台上传媒体至作者自定义 S3 失败, bucket={}, kind={}, sizeBytes={}",
+                    cfg.bucket(), mediaKind, size, e);
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "写入自定义 S3 存储失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 使用纯 JDK HMAC-SHA1 PutPolicy 签名上传至作者自定义七牛云 Kodo 空间
+     *
+     * @param cfg       作者自定义七牛云配置
+     * @param bytes     文件内容字节
+     * @param objectKey 目标对象键
+     * @param mimeType  MIME 类型
+     * @param mediaKind 媒体大类
+     * @param category  业务分类
+     * @param fileName  文件名
+     * @param width     图片宽
+     * @param height    图片高
+     * @return 上传结果视图
+     */
+    private ScribeMediaUploadVO uploadBytesToQiniu(ResolvedStorageConfig cfg,
+                                                   byte[] bytes,
+                                                   String objectKey,
+                                                   String mimeType,
+                                                   String mediaKind,
+                                                   String category,
+                                                   String fileName,
+                                                   Integer width,
+                                                   Integer height) {
+        long start = System.currentTimeMillis();
+        String uploadHost = StringUtils.hasText(cfg.endpoint())
+                ? trimTrailingSlash(cfg.endpoint())
+                : ScribeUserAiConfigServiceImpl.QINIU_REGION_UPLOAD_HOSTS
+                        .getOrDefault(cfg.region(), "https://up-z0.qiniup.com");
+        String uploadToken = buildQiniuUploadToken(cfg.accessKey(), cfg.secretKey(), cfg.bucket(), objectKey);
+        String boundary = "----NebulaScribeQiniu" + UUID.randomUUID().toString().replace("-", "");
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(bytes.length + 1024);
+        try {
+            writeMultipartField(out, boundary, "token", uploadToken);
+            writeMultipartField(out, boundary, "key", objectKey);
+            out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            out.write(("Content-Type: " + mimeType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(bytes);
+            out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "组装七牛云上传表单失败");
+        }
+
+        HttpPost post = new HttpPost(uploadHost);
+        post.setConfig(RequestConfig.custom()
+                .setResponseTimeout(Timeout.ofSeconds(180))
+                .setConnectionRequestTimeout(Timeout.ofSeconds(15))
+                .build());
+        post.setEntity(new ByteArrayEntity(
+                out.toByteArray(),
+                ContentType.create("multipart/form-data",
+                        new org.apache.hc.core5.http.message.BasicNameValuePair("boundary", boundary))));
+        try {
+            httpClient.execute(post, response -> {
+                int code = response.getCode();
+                String body = response.getEntity() != null
+                        ? EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8) : "";
+                if (code < 200 || code >= 300) {
+                    log.warn("七牛云上传返回异常状态, status={}, body={}", code, body);
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR,
+                            "七牛云上传失败（HTTP " + code + "）：" + (body.length() > 160 ? body.substring(0, 160) : body));
+                }
+                return null;
+            });
+        } catch (BizException e) {
+            throw e;
+        } catch (IOException e) {
+            log.error("七牛云上传网络异常, host={}, bucket={}", uploadHost, cfg.bucket(), e);
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "七牛云上传网络超时或连接中断");
+        }
+
+        String publicUrl = trimTrailingSlash(cfg.publicDomain()) + "/" + objectKey;
+        log.info("写作台上传媒体至作者自定义七牛云成功, bucket={}, kind={}, sizeBytes={}, costMs={}, key={}",
+                cfg.bucket(), mediaKind, bytes.length, System.currentTimeMillis() - start, objectKey);
+        return buildVo(publicUrl, objectKey, mediaKind, category, mimeType, fileName, bytes.length, width, height, "qiniu");
+    }
+
+    /**
+     * 生成七牛云 Kodo 标准上传凭证（HMAC-SHA1 + URL-Safe Base64）
+     *
+     * @param accessKey AccessKey
+     * @param secretKey SecretKey
+     * @param bucket    空间名
+     * @param key       目标对象键
+     * @return 七牛上传 Token
+     */
+    static String buildQiniuUploadToken(String accessKey, String secretKey, String bucket, String key) {
+        long deadline = Instant.now().getEpochSecond() + 3600L;
+        String scope = bucket + ":" + key;
+        String escapedScope = scope.replace("\\", "\\\\").replace("\"", "\\\"");
+        String putPolicy = "{\"scope\":\"" + escapedScope + "\",\"deadline\":" + deadline + "}";
+        String encodedPolicy = Base64.getUrlEncoder().encodeToString(putPolicy.getBytes(StandardCharsets.UTF_8));
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            byte[] sign = mac.doFinal(encodedPolicy.getBytes(StandardCharsets.UTF_8));
+            String encodedSign = Base64.getUrlEncoder().encodeToString(sign);
+            return accessKey + ":" + encodedSign + ":" + encodedPolicy;
+        } catch (Exception e) {
+            throw new IllegalStateException("生成七牛云上传凭证失败", e);
+        }
+    }
+
+    /**
+     * 写入单个 multipart 表单文本字段
+     *
+     * @param out      输出流
+     * @param boundary 分隔边界
+     * @param name     字段名
+     * @param value    字段值
+     * @throws IOException 写入异常
+     */
+    private static void writeMultipartField(ByteArrayOutputStream out, String boundary, String name, String value)
+            throws IOException {
+        out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(value.getBytes(StandardCharsets.UTF_8));
+        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 去除 URL 末尾多余斜杠
+     *
+     * @param raw 原始 URL
+     * @return 规范化 URL
+     */
+    private static String trimTrailingSlash(String raw) {
+        String s = raw.trim();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
     }
 
     /**

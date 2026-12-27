@@ -41,6 +41,10 @@ import {
   updateGroupImage,
 } from '../../api/casting'
 import StateBlock from '../../components/StateBlock.vue'
+import ImageRefineDialog, {
+  type ImageRefineApplyPayload,
+  type RefineExtraReference,
+} from '../../components/ImageRefineDialog.vue'
 import GroupFormDialog from './components/GroupFormDialog.vue'
 import AddImagesDialog from './components/AddImagesDialog.vue'
 import ImageEditDialog from './components/ImageEditDialog.vue'
@@ -607,6 +611,71 @@ const editImageOpen = ref(false)
 const editImageSaving = ref(false)
 const editingImage = ref<CharacterImageItem | null>(null)
 
+// ----------------------------------------------------------------- 基于单张定妆图「以图改图 / 重绘」
+
+const refineImageOpen = ref(false)
+const refiningImage = ref<CharacterImageItem | null>(null)
+
+const castingRefineBasePrompt = computed(() => {
+  const parts: string[] = []
+  if (styleBible.value?.stylePrompt?.trim()) parts.push(styleBible.value.stylePrompt.trim())
+  if (activeGroup.value?.visualPrompt?.trim()) parts.push(activeGroup.value.visualPrompt.trim())
+  else if (activeGroup.value?.description?.trim()) parts.push(activeGroup.value.description.trim())
+  return parts.join('\n')
+})
+
+const castingRefineNegativePrompt = computed(() =>
+  [styleBible.value?.negativePrompt?.trim(), activeGroup.value?.negativePrompt?.trim()]
+    .filter(Boolean)
+    .join('，'),
+)
+
+const castingRefineExtraRefs = computed<RefineExtraReference[]>(() => {
+  const group = activeGroup.value
+  const srcId = refiningImage.value?.id
+  if (!group) return []
+  return group.images
+    .filter((img) => img.id !== srcId && Boolean(img.url))
+    .slice(0, 3)
+    .map((img) => ({
+      url: img.url,
+      label: img.label || SHOT_ROLE_LABEL[img.role],
+    }))
+})
+
+const openRefineImage = (image: CharacterImageItem) => {
+  refiningImage.value = image
+  refineImageOpen.value = true
+}
+
+const onApplyCastingRefine = async (payload: ImageRefineApplyPayload) => {
+  const group = activeGroup.value
+  const target = refiningImage.value
+  if (!group || !target) return
+  try {
+    const baseLabel = target.label || SHOT_ROLE_LABEL[target.role]
+    const item: CharacterImageAddItem = {
+      url: payload.result.url,
+      role: target.role,
+      label: payload.mode === 'replace' ? baseLabel : `${baseLabel} · 精修`,
+      note: payload.instruction.slice(0, 140),
+      isPrimary: payload.mode === 'replace' ? Boolean(target.isPrimary) : false,
+      width: payload.result.width ?? undefined,
+      height: payload.result.height ?? undefined,
+    }
+    let updated = await addImagesToGroup(workId.value, group.id, [item])
+    if (payload.mode === 'replace') {
+      updated = await deleteGroupImage(workId.value, group.id, target.id)
+      ElMessage.success(`已使用精修图替换「${baseLabel}」`)
+    } else {
+      ElMessage.success(`已将精修图新增到「${group.name}」`)
+    }
+    replaceGroupInState(updated)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '保存精修图失败')
+  }
+}
+
 const openEditImage = (image: CharacterImageItem) => {
   editingImage.value = image
   editImageOpen.value = true
@@ -1170,6 +1239,18 @@ const openExport = (scope: 'work' | 'asset') => {
                           </ElButton>
                         </ElTooltip>
 
+                        <ElTooltip content="基于此图精修 / 重新生成" placement="top">
+                          <ElButton
+                            class="img-action-btn"
+                            size="small"
+                            text
+                            type="primary"
+                            @click="openRefineImage(img)"
+                          >
+                            <Icon icon="lucide:wand-sparkles" />
+                          </ElButton>
+                        </ElTooltip>
+
                         <ElTooltip content="编辑说明与视角" placement="top">
                           <ElButton class="img-action-btn" size="small" text @click="openEditImage(img)">
                             <Icon icon="lucide:pencil" />
@@ -1243,6 +1324,21 @@ const openExport = (scope: 'work' | 'asset') => {
       :initial-index="viewerIndex"
       teleported
       @close="viewerOpen = false"
+    />
+
+    <ImageRefineDialog
+      v-model:open="refineImageOpen"
+      :title="`精修定妆图 · ${refiningImage?.label || (refiningImage ? SHOT_ROLE_LABEL[refiningImage.role] : '')}`"
+      :source-image-url="refiningImage?.url ?? ''"
+      :source-label="refiningImage?.label || (refiningImage ? SHOT_ROLE_LABEL[refiningImage.role] : '当前参考图')"
+      :base-prompt="castingRefineBasePrompt"
+      :negative-prompt="castingRefineNegativePrompt"
+      :aspect-ratio="activeGroup?.aspectRatio || styleBible?.aspectRatio || '9:16'"
+      :extra-references="castingRefineExtraRefs"
+      allow-replace
+      apply-as-new-label="新增为同组参考图"
+      apply-replace-label="直接替换当前原图"
+      @apply="onApplyCastingRefine"
     />
 
     <GroupFormDialog

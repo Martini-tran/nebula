@@ -24,7 +24,22 @@ public class LoginRequest {
     private String captchaType;
 
     /**
-     * 验证码校验令牌
+     * 验证码校验令牌（常规登录免传；触发风控或旧客户端时传入）
      */
     private String captchaVerifyToken;
+
+    /**
+     * 是否信任当前设备（勾选后签发 30 天免重复登录会话与设备信任凭证）
+     */
+    private Boolean trustDevice;
+
+    /**
+     * 客户端持久化设备标识（用于绑定信任设备，防止凭证跨设备复用）
+     */
+    private String deviceId;
+
+    /**
+     * 已保存的设备信任凭证（可选，存在且有效时可免除风控验证码）
+     */
+    private String trustedDeviceToken;
 }

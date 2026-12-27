@@ -35,6 +35,7 @@ nebula:
       # 鉴权白名单（Ant 风格），命中直接放行，不做登录校验
       whitelist:
         - /manager/auth/login
+        - /manager/auth/trusted-login
         - /manager/auth/register
         - /manager/auth/logout
         - /manager/captcha/**

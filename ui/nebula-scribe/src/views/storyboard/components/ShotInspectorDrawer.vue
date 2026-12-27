@@ -12,6 +12,7 @@ import {
   ElDrawer,
   ElForm,
   ElFormItem,
+  ElImageViewer,
   ElInput,
   ElInputNumber,
   ElMessage,
@@ -30,6 +31,10 @@ import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/cast
 import { uploadScribeMedia } from '../../../api/media'
 import { isMockMode } from '../../../api/mock'
 import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
+import ImageRefineDialog, {
+  type ImageRefineApplyPayload,
+  type RefineExtraReference,
+} from '../../../components/ImageRefineDialog.vue'
 import type { LoreEntry } from '../../../types/lore'
 import type { TimelineEvent } from '../../../types/timeline'
 import type {
@@ -478,6 +483,92 @@ const onSave = () => {
   emit('save', buildCurrentShotObject())
   emit('update:open', false)
 }
+
+// ----------------------------------------------------------------- 抽屉内大图放大预览
+
+const previewOpen = ref(false)
+const previewUrls = ref<string[]>([])
+const previewIndex = ref(0)
+
+const openTakeImagePreview = (takeId: string) => {
+  const imageTakes = draft.takes.filter((t) => Boolean(t.imageUrl))
+  const idx = imageTakes.findIndex((t) => t.id === takeId)
+  if (idx === -1) return
+  previewUrls.value = imageTakes.map((t) => t.imageUrl)
+  previewIndex.value = idx
+  previewOpen.value = true
+}
+
+const openSingleImagePreview = (url?: string | null) => {
+  if (!url) return
+  previewUrls.value = [url]
+  previewIndex.value = 0
+  previewOpen.value = true
+}
+
+// ----------------------------------------------------------------- 基于抽卡版本「以图改图 / 精修」
+
+const refineOpen = ref(false)
+const refiningTake = ref<ShotTake | null>(null)
+
+const refineExtraRefs = computed<RefineExtraReference[]>(() => {
+  const out: RefineExtraReference[] = []
+  const seen = new Set<string>(refiningTake.value?.imageUrl ? [refiningTake.value.imageUrl] : [])
+  const pushRef = (url: string | null | undefined, label: string) => {
+    if (!url || seen.has(url)) return
+    seen.add(url)
+    out.push({ url, label })
+  }
+  for (const b of draft.characterBindings) {
+    const name = loreMap.value.get(String(b.characterId))?.name ?? '角色'
+    if (b.groupId) {
+      const grp = groupMap.value.get(b.groupId)
+      const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+      pushRef(img?.url, `${name} · ${grp?.name ?? '定妆'}`)
+    } else {
+      pushRef(getCharacterPrimaryImageUrl(props.castingGroups, b.characterId), `${name} · 主定妆`)
+    }
+  }
+  if (draft.locationGroupId) {
+    const grp = groupMap.value.get(draft.locationGroupId)
+    const img = grp?.images.find((i) => i.isPrimary) ?? grp?.images[0]
+    const locName = draft.locationId ? loreMap.value.get(draft.locationId)?.name ?? '场景' : '场景'
+    pushRef(img?.url, `${locName} · ${grp?.name ?? '场景'}`)
+  } else if (draft.locationId) {
+    const locName = loreMap.value.get(draft.locationId)?.name ?? '场景'
+    pushRef(getCharacterPrimaryImageUrl(props.castingGroups, draft.locationId), `${locName} · 场景`)
+  }
+  return out
+})
+
+const openTakeRefine = (take: ShotTake) => {
+  if (!take.imageUrl) return
+  refiningTake.value = take
+  refineOpen.value = true
+}
+
+const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
+  const srcLabel = refiningTake.value?.label || '原版'
+  const nextIdx = draft.takes.length + 1
+  draft.takes.forEach((t) => {
+    t.selected = false
+  })
+  const costSec = payload.result.costMs ? ` · ${(payload.result.costMs / 1000).toFixed(1)}s` : ''
+  draft.takes.push({
+    id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    label: `Take ${nextIdx} · 精修改图`,
+    kind: 'keyframe',
+    imageUrl: payload.result.url,
+    model: payload.result.model
+      ? `${payload.result.provider}/${payload.result.model}`
+      : `AI 改图 (${payload.result.mode === 'i2i' ? '精修' : '重抽'})`,
+    note: `基于 ${srcLabel}：${payload.instruction.slice(0, 64)}${costSec}`,
+    selected: true,
+    createTime: new Date().toISOString(),
+  })
+  if (draft.status === 'draft') draft.status = 'keyframe_ready'
+  ElMessage.success(`已新增 Take ${nextIdx} 并选定入片，点击底部「保存镜头修改」即可生效`)
+}
 </script>
 
 <template>
@@ -651,8 +742,10 @@ const onSave = () => {
                 <img
                   v-if="getCharacterPrimaryImageUrl(castingGroups, b.characterId)"
                   :src="getCharacterPrimaryImageUrl(castingGroups, b.characterId)!"
-                  class="binding-thumb"
+                  class="binding-thumb binding-thumb--zoomable"
+                  title="点击放大查看定妆参考图"
                   alt=""
+                  @click="openSingleImagePreview(getCharacterPrimaryImageUrl(castingGroups, b.characterId))"
                 />
                 <span v-else class="binding-avatar">
                   {{ (loreMap.get(String(b.characterId))?.name ?? '?').slice(0, 1) }}
@@ -819,7 +912,11 @@ const onSave = () => {
                 :key="take.id"
                 :class="['take-card', { 'take-card--selected': take.selected }]"
               >
-                <div class="take-card__media" @click="selectTake(take.id)">
+                <div
+                  :class="['take-card__media', { 'take-card__media--zoomable': Boolean(take.imageUrl && !take.videoUrl) }]"
+                  :title="take.imageUrl && !take.videoUrl ? '点击放大对比查看' : undefined"
+                  @click="take.imageUrl && !take.videoUrl ? openTakeImagePreview(take.id) : selectTake(take.id)"
+                >
                   <video
                     v-if="take.videoUrl"
                     :src="take.videoUrl"
@@ -831,24 +928,46 @@ const onSave = () => {
                     @click.stop
                   />
                   <img v-else-if="take.imageUrl" :src="take.imageUrl" :alt="take.label" />
-                  <ElTag
-                    v-if="take.videoUrl"
-                    size="small"
-                    type="success"
-                    effect="dark"
-                    class="take-card__kind-badge"
-                  >
-                    视频
-                  </ElTag>
-                  <ElTag
-                    v-if="take.selected"
-                    size="small"
-                    type="primary"
-                    effect="dark"
-                    class="take-card__badge"
-                  >
-                    已选入片
-                  </ElTag>
+
+                  <div class="take-card__badges">
+                    <ElTag
+                      v-if="take.videoUrl"
+                      size="small"
+                      type="success"
+                      effect="dark"
+                    >
+                      视频
+                    </ElTag>
+                    <ElTag
+                      v-if="take.selected"
+                      size="small"
+                      type="primary"
+                      effect="dark"
+                    >
+                      已选入片
+                    </ElTag>
+                  </div>
+
+                  <div v-if="take.imageUrl" class="take-card__media-ops">
+                    <button
+                      type="button"
+                      class="take-card__media-btn"
+                      title="基于此图精修 / 重新生成"
+                      aria-label="基于此图精修改图"
+                      @click.stop="openTakeRefine(take)"
+                    >
+                      <Icon icon="lucide:wand-sparkles" />
+                    </button>
+                    <button
+                      type="button"
+                      class="take-card__media-btn"
+                      title="放大查看首帧"
+                      aria-label="放大查看首帧"
+                      @click.stop="openTakeImagePreview(take.id)"
+                    >
+                      <Icon icon="lucide:zoom-in" />
+                    </button>
+                  </div>
                 </div>
                 <div class="take-card__body">
                   <strong>{{ take.label }}</strong>
@@ -889,6 +1008,27 @@ const onSave = () => {
       <ElButton type="primary" @click="onSave">保存镜头修改</ElButton>
     </template>
   </ElDrawer>
+
+  <ElImageViewer
+    v-if="previewOpen"
+    :url-list="previewUrls"
+    :initial-index="previewIndex"
+    teleported
+    @close="previewOpen = false"
+  />
+
+  <ImageRefineDialog
+    v-model:open="refineOpen"
+    :title="`精修改图 · ${shotCode}`"
+    :source-image-url="refiningTake?.imageUrl ?? ''"
+    :source-label="refiningTake?.label ?? '当前抽卡图'"
+    :base-prompt="draft.videoPrompt"
+    :negative-prompt="styleBible?.negativePrompt ?? ''"
+    :aspect-ratio="aspectRatio || styleBible?.aspectRatio || '9:16'"
+    :extra-references="refineExtraRefs"
+    apply-as-new-label="加入抽卡池并选定入片"
+    @apply="onApplyTakeRefine"
+  />
 </template>
 
 <style scoped lang="scss">
@@ -1013,6 +1153,10 @@ const onSave = () => {
   flex-shrink: 0;
 }
 
+.binding-thumb--zoomable {
+  cursor: zoom-in;
+}
+
 .binding-avatar {
   display: inline-grid;
   place-items: center;
@@ -1076,6 +1220,11 @@ const onSave = () => {
   aspect-ratio: 3 / 4;
   cursor: pointer;
   background: var(--color-bg-soft);
+  overflow: hidden;
+}
+
+.take-card__media--zoomable {
+  cursor: zoom-in;
 }
 
 .take-card__media img,
@@ -1086,17 +1235,53 @@ const onSave = () => {
   display: block;
 }
 
-.take-card__kind-badge {
+.take-card__badges {
   position: absolute;
   top: 0.4rem;
   left: 0.4rem;
   z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
 
-.take-card__badge {
+.take-card__media-ops {
   position: absolute;
   top: 0.4rem;
-  left: 0.4rem;
+  right: 0.4rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.take-card__media-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft),
+    transform 0.16s var(--ease-soft);
+}
+
+.take-card__media-btn svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.take-card__media-btn:hover {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+  transform: scale(1.06);
 }
 
 .take-card__body {

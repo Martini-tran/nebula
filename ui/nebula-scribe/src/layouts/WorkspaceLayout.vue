@@ -54,6 +54,7 @@ const workspaceNav = [
   { label: '作品记忆', href: '/memory', icon: 'lucide:brain' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
   { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
+  { label: '模型与存储', href: '/settings', icon: 'lucide:sliders-horizontal' },
 ] as const
 
 const themeOptions = THEME_PRESETS.map((item) => ({ label: item.label, value: item.id }))
@@ -105,7 +106,10 @@ const onLogout = async () => {
   userMenuOpen.value = false
   mobileDrawerOpen.value = false
   try {
-    await logoutApi()
+    await logoutApi({
+      deviceId: authStore.deviceId,
+      trustedDeviceToken: authStore.trustedDeviceToken || undefined,
+    })
   } catch {
     // 服务端会话可能已过期，本地照样清掉
   }
@@ -235,6 +239,10 @@ const onLogout = async () => {
                 <div class="user-pop__row">
                   <span>数据源</span>
                   <MockToggle />
+                </div>
+                <div v-if="authStore.isTrustedDevice" class="user-pop__row user-pop__row--trust">
+                  <span>当前设备</span>
+                  <span class="trust-pill">已信任 · 30天免登</span>
                 </div>
               </div>
 
@@ -717,6 +725,15 @@ const onLogout = async () => {
   padding: 0.35rem 0.35rem 0.1rem;
   font-size: 0.78rem;
   color: var(--color-text-secondary);
+}
+
+.trust-pill {
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 0.7rem;
+  font-weight: 600;
 }
 
 .user-pop__item {

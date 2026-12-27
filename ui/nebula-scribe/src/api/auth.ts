@@ -6,6 +6,7 @@ import type {
   CaptchaType,
   LoginRequest,
   LoginResult,
+  TrustedLoginRequest,
 } from '../types/auth'
 
 /**
@@ -16,12 +17,15 @@ import type {
  */
 const BASE = '/manager'
 
-export const buildMockLoginResult = (username = 'demo'): LoginResult => ({
+export const buildMockLoginResult = (username = 'demo', trustDevice = true): LoginResult => ({
   tokenName: 'Authorization',
   tokenValue: MOCK_TOKEN,
   userId: 1,
   username,
   nickname: username === 'demo' ? '本地作者' : username,
+  trustedDeviceToken: trustDevice ? 'td_mock_trusted_device' : null,
+  trustedDeviceExpiresAt: trustDevice ? Date.now() + 30 * 24 * 3600 * 1000 : null,
+  tokenTimeoutSeconds: trustDevice ? 30 * 24 * 3600 : 24 * 3600,
 })
 
 /** 获取滑块验证码图片。 */
@@ -32,18 +36,26 @@ export const fetchCaptcha = (captchaType: CaptchaType, clientUid: string) =>
 export const checkCaptcha = (captchaType: CaptchaType, token: string, pointJson: string) =>
   post<CaptchaCheckResult>(`${BASE}/captcha/check`, { captchaType, token, pointJson })
 
-/** 用户名密码登录。 */
+/** 用户名密码登录（常规登录免验证码，仅连续失败触发风控时需传 captchaVerifyToken）。 */
 export const login = (body: LoginRequest) => {
   if (useMockFor('auth')) {
-    return delay(buildMockLoginResult(body.username || 'demo'), 180)
+    return delay(buildMockLoginResult(body.username || 'demo', Boolean(body.trustDevice)), 180)
   }
   return post<LoginResult>(`${BASE}/auth/login`, body)
 }
 
-/** 退出登录。 */
-export const logout = () => {
+/** 受信任设备无感自动续登。 */
+export const trustedLogin = (body: TrustedLoginRequest) => {
+  if (useMockFor('auth')) {
+    return delay(buildMockLoginResult('demo', true), 120)
+  }
+  return post<LoginResult>(`${BASE}/auth/trusted-login`, body)
+}
+
+/** 退出登录（携带信任凭证时一并吊销当前设备的信任状态）。 */
+export const logout = (body?: Partial<TrustedLoginRequest>) => {
   if (useMockFor('auth')) {
     return delay(undefined, 80)
   }
-  return post<void>(`${BASE}/auth/logout`)
+  return post<void>(`${BASE}/auth/logout`, body)
 }

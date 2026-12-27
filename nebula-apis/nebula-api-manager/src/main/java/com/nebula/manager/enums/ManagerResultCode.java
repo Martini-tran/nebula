@@ -14,6 +14,10 @@ public enum ManagerResultCode implements IResultCode {
     USER_DISABLED(40102, "账号已被禁用"),
     /** 验证码校验失败 */
     CAPTCHA_VERIFY_FAILED(40103, "验证码校验失败"),
+    /** 连续失败触发安全验证 */
+    CAPTCHA_REQUIRED(40104, "连续登录失败次数过多，请完成滑块安全验证"),
+    /** 受信任设备凭证已失效 */
+    TRUSTED_DEVICE_INVALID(40105, "当前设备信任凭证已失效，请重新输入密码登录"),
 
     // User
     /** 用户不存在 */

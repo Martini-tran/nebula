@@ -42,6 +42,27 @@ const showError = (message: string) => {
   }
 }
 
+type RetriableConfig = InternalAxiosRequestConfig & { _trustedRetried?: boolean }
+
+const canRetryWithTrustedDevice = (config?: RetriableConfig): boolean => {
+  if (!config || config._trustedRetried) return false
+  const url = config.url ?? ''
+  if (url.includes('/manager/auth/')) return false
+  return useAuthStore(pinia).canRestoreTrustedSession
+}
+
+const retryWithTrustedSession = async (config: RetriableConfig) => {
+  const authStore = useAuthStore(pinia)
+  const restored = await authStore.tryRestoreTrustedSession()
+  if (!restored || !authStore.token) {
+    return null
+  }
+  config._trustedRetried = true
+  config.headers = config.headers ?? ({} as RetriableConfig['headers'])
+  config.headers.Authorization = authStore.token
+  return request.request(config)
+}
+
 /**
  * 登录失效：清本地登录态并带上当前地址跳登录页，登录后回到原处。
  * 已在登录页时不再跳，避免登录接口本身的 401 造成循环。
@@ -101,8 +122,13 @@ request.interceptors.response.use(
 
       const message = body.message || '请求失败'
       showError(message)
-      // 部分服务以 HTTP 200 + 业务码 401 表示未登录，与 HTTP 401 同样处理
+      // 部分服务以 HTTP 200 + 业务码 401 表示未登录，与 HTTP 401 同样先尝试信任设备无感续签
       if (body.code === ResponseCode.UNAUTHORIZED) {
+        const cfg = response.config as RetriableConfig | undefined
+        if (canRetryWithTrustedDevice(cfg)) {
+          const retried = await retryWithTrustedSession(cfg!)
+          if (retried !== null) return retried
+        }
         await handleUnauthorized()
       }
       return Promise.reject(new ApiError(message, body.code))
@@ -114,6 +140,11 @@ request.interceptors.response.use(
     const status = error.response?.status
 
     if (status === ResponseCode.UNAUTHORIZED) {
+      const cfg = error.config as RetriableConfig | undefined
+      if (canRetryWithTrustedDevice(cfg)) {
+        const retried = await retryWithTrustedSession(cfg!)
+        if (retried !== null) return retried
+      }
       showError('登录已失效，请重新登录')
       await handleUnauthorized()
       return Promise.reject(new ApiError('登录已失效，请重新登录', status))

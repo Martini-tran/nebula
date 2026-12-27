@@ -1,7 +1,10 @@
 package com.nebula.scribe.ai;
 
 import com.nebula.common.core.constant.HttpStatus;
+import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
+import com.nebula.scribe.service.ScribeUserAiConfigService;
+import com.nebula.scribe.service.ScribeUserAiConfigService.ResolvedImageConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
@@ -76,9 +79,14 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /**
-     * 生图服务配置属性
+     * 生图服务配置属性（系统默认）
      */
     private final ScribeImageProperties properties;
+
+    /**
+     * 可选作者级动态配置服务（为 null 时仅使用系统默认）
+     */
+    private final ScribeUserAiConfigService userAiConfigService;
 
     /**
      * 复用连接池的 HTTP 客户端
@@ -96,11 +104,22 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
     private static final float JPEG_QUALITY = 0.86f;
 
     /**
-     * 构造默认 OpenAI 兼容生图网关（配置短空闲回收、连接活性校验与底层 Socket 超时，防止上游长连接僵死）
+     * 构造默认 OpenAI 兼容生图网关（兼容无 BYOK 服务的单测重载）
      *
      * @param properties 生图配置属性
      */
     public RovaOpenAiImageGateway(ScribeImageProperties properties) {
+        this(properties, (ScribeUserAiConfigService) null);
+    }
+
+    /**
+     * 构造支持作者级 BYOK 动态覆盖的生图网关（配置短空闲回收、连接活性校验与底层 Socket 超时）
+     *
+     * @param properties          系统默认生图配置属性
+     * @param userAiConfigService 作者级动态配置服务（可为 null）
+     */
+    public RovaOpenAiImageGateway(ScribeImageProperties properties,
+                                  ScribeUserAiConfigService userAiConfigService) {
         this(properties, HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
@@ -111,7 +130,7 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
                         .build())
                 .evictExpiredConnections()
                 .evictIdleConnections(TimeValue.ofSeconds(20))
-                .build());
+                .build(), userAiConfigService);
     }
 
     /**
@@ -121,58 +140,80 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
      * @param httpClient HTTP 客户端实例
      */
     public RovaOpenAiImageGateway(ScribeImageProperties properties, CloseableHttpClient httpClient) {
-        this.properties = properties;
-        this.httpClient = httpClient;
+        this(properties, httpClient, null);
     }
 
     /**
-     * 判断生图开关、端点地址与密钥是否均已就绪
+     * 构造完整参数生图网关
+     *
+     * @param properties          系统默认生图配置属性
+     * @param httpClient          HTTP 客户端实例
+     * @param userAiConfigService 作者级动态配置服务（可为 null）
+     */
+    public RovaOpenAiImageGateway(ScribeImageProperties properties,
+                                  CloseableHttpClient httpClient,
+                                  ScribeUserAiConfigService userAiConfigService) {
+        this.properties = properties;
+        this.httpClient = httpClient;
+        this.userAiConfigService = userAiConfigService;
+    }
+
+    /**
+     * 判断当前作者自定义生图或系统默认生图是否就绪
      *
      * @return 是否可用
      */
     @Override
     public boolean isAvailable() {
-        return properties.isEnabled()
-                && StringUtils.hasText(properties.getBaseUrl())
-                && StringUtils.hasText(properties.getApiKey());
+        ScribeImageProperties effective = resolveEffectiveProperties();
+        return effective.isEnabled()
+                && StringUtils.hasText(effective.getBaseUrl())
+                && StringUtils.hasText(effective.getApiKey());
     }
 
     /**
-     * 获取当前生图服务商标识
+     * 获取当前生效的生图服务商标识
      *
      * @return 服务商标识
      */
     @Override
     public String provider() {
-        return StringUtils.hasText(properties.getProvider()) ? properties.getProvider().trim() : "rova";
+        ScribeImageProperties effective = resolveEffectiveProperties();
+        return StringUtils.hasText(effective.getProvider()) ? effective.getProvider().trim() : "rova";
     }
 
     /**
-     * 获取默认出图尺寸
+     * 获取当前生效的默认出图尺寸
      *
      * @return 默认尺寸字符串
      */
     @Override
     public String defaultSize() {
-        return StringUtils.hasText(properties.getDefaultSize()) ? properties.getDefaultSize().trim() : "1024x1792";
+        ScribeImageProperties effective = resolveEffectiveProperties();
+        return StringUtils.hasText(effective.getDefaultSize()) ? effective.getDefaultSize().trim() : "1024x1792";
     }
 
     /**
-     * 发起文生图或参考图引导图生图请求
+     * 发起文生图或参考图引导图生图请求（优先使用当前作者自定义配置，未配则回退系统默认）
      *
      * @param command 生图指令参数
      * @return 归一化后的生图结果
      */
     @Override
     public GeneratedImage generate(ImageGenerationCommand command) {
-        if (!isAvailable()) {
+        ScribeImageProperties effective = resolveEffectiveProperties();
+        if (!effective.isEnabled()
+                || !StringUtils.hasText(effective.getBaseUrl())
+                || !StringUtils.hasText(effective.getApiKey())) {
             throw new BizException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "站内 AI 生图尚未启用，请在 nebula-scribe-local.yml 或环境变量中配置 nebula.scribe.image.enabled=true 与 api-key");
+                    "站内 AI 生图尚未启用，请在「模型与存储」页面配置个人生图接口，或在服务端配置默认生图密钥");
         }
-        String size = StringUtils.hasText(command.size()) ? command.size().trim() : defaultSize();
+        String effProvider = StringUtils.hasText(effective.getProvider()) ? effective.getProvider().trim() : "rova";
+        String effDefaultSize = StringUtils.hasText(effective.getDefaultSize()) ? effective.getDefaultSize().trim() : "1024x1792";
+        String size = StringUtils.hasText(command.size()) ? command.size().trim() : effDefaultSize;
         String model = StringUtils.hasText(command.model())
                 ? command.model().trim()
-                : (StringUtils.hasText(properties.getModel()) ? properties.getModel().trim() : null);
+                : (StringUtils.hasText(effective.getModel()) ? effective.getModel().trim() : null);
 
         List<BinaryImage> refs = resolveReferenceImages(command.referenceImages());
         boolean useEdit = !refs.isEmpty();
@@ -180,25 +221,50 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
 
         long startMs = System.currentTimeMillis();
         JsonNode root = useEdit
-                ? executeEdits(command.prompt(), size, model, refs)
-                : executeGenerations(command.prompt(), size, model);
+                ? executeEdits(effective, command.prompt(), size, model, refs)
+                : executeGenerations(effective, command.prompt(), size, model);
 
         GeneratedImage image = parseImageResponse(root, size, mode, model, System.currentTimeMillis() - startMs);
         log.info("写作台 AI 生图完成, provider={}, mode={}, size={}, width={}, height={}, refCount={}, costMs={}",
-                provider(), mode, size, image.width(), image.height(), refs.size(), image.costMs());
+                effProvider, mode, size, image.width(), image.height(), refs.size(), image.costMs());
         return image;
+    }
+
+    /**
+     * 解析当前请求生效的生图配置（优先作者自定义，未启用时回退系统默认）
+     *
+     * @return 生效的生图配置属性
+     */
+    private ScribeImageProperties resolveEffectiveProperties() {
+        if (userAiConfigService != null) {
+            Long userId = UserContext.getUserId();
+            ResolvedImageConfig custom = userId != null ? userAiConfigService.resolveCustomImage(userId) : null;
+            if (custom != null) {
+                ScribeImageProperties override = new ScribeImageProperties();
+                override.setEnabled(true);
+                override.setProvider(custom.provider());
+                override.setBaseUrl(custom.baseUrl());
+                override.setApiKey(custom.apiKey());
+                override.setModel(custom.model());
+                override.setDefaultSize(custom.defaultSize());
+                override.setTimeoutMs(custom.timeoutMs() != null ? custom.timeoutMs() : 240000);
+                return override;
+            }
+        }
+        return properties;
     }
 
     /**
      * 调用 OpenAI 兼容 {@code POST /images/generations} 文生图接口
      *
+     * @param cfg    当前生效的生图配置
      * @param prompt 提示词
      * @param size   尺寸
      * @param model  可选模型名
      * @return JSON 响应根节点
      */
-    private JsonNode executeGenerations(String prompt, String size, String model) {
-        String endpoint = normalizedBaseUrl() + "/images/generations";
+    private JsonNode executeGenerations(ScribeImageProperties cfg, String prompt, String size, String model) {
+        String endpoint = normalizedBaseUrl(cfg.getBaseUrl()) + "/images/generations";
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("prompt", prompt);
         payload.put("size", size);
@@ -208,8 +274,8 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
         String body = JSON.writeValueAsString(payload);
 
         HttpPost post = new HttpPost(endpoint);
-        post.setConfig(buildRequestConfig(properties.getTimeoutMs()));
-        post.setHeader("Authorization", "Bearer " + properties.getApiKey().trim());
+        post.setConfig(buildRequestConfig(cfg.getTimeoutMs()));
+        post.setHeader("Authorization", "Bearer " + cfg.getApiKey().trim());
         post.setHeader("User-Agent", USER_AGENT);
         post.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
         return executeJsonPost(post, "文生图");
@@ -218,20 +284,21 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
     /**
      * 调用 OpenAI 兼容 {@code POST /images/edits} 参考图编辑接口（multipart/form-data）
      *
+     * @param cfg    当前生效的生图配置
      * @param prompt 提示词
      * @param size   尺寸
      * @param model  可选模型名
      * @param refs   已解码的参考图二进制列表
      * @return JSON 响应根节点
      */
-    private JsonNode executeEdits(String prompt, String size, String model, List<BinaryImage> refs) {
-        String endpoint = normalizedBaseUrl() + "/images/edits";
+    private JsonNode executeEdits(ScribeImageProperties cfg, String prompt, String size, String model, List<BinaryImage> refs) {
+        String endpoint = normalizedBaseUrl(cfg.getBaseUrl()) + "/images/edits";
         String boundary = "----NebulaScribeImg" + UUID.randomUUID().toString().replace("-", "");
         byte[] multipartBody = buildMultipartPayload(boundary, prompt, size, model, refs);
 
         HttpPost post = new HttpPost(endpoint);
-        post.setConfig(buildRequestConfig(properties.getTimeoutMs()));
-        post.setHeader("Authorization", "Bearer " + properties.getApiKey().trim());
+        post.setConfig(buildRequestConfig(cfg.getTimeoutMs()));
+        post.setHeader("Authorization", "Bearer " + cfg.getApiKey().trim());
         post.setHeader("User-Agent", USER_AGENT);
         post.setEntity(new ByteArrayEntity(
                 multipartBody,
@@ -634,10 +701,11 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
     /**
      * 规范化端点根地址（去除末尾多余斜杠）
      *
+     * @param rawBaseUrl 原始根地址
      * @return 规范化后的根地址
      */
-    private String normalizedBaseUrl() {
-        String url = properties.getBaseUrl().trim();
+    private static String normalizedBaseUrl(String rawBaseUrl) {
+        String url = rawBaseUrl.trim();
         while (url.endsWith("/")) {
             url = url.substring(0, url.length() - 1);
         }

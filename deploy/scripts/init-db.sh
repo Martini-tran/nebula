@@ -33,6 +33,7 @@ ORDERED=(
   "scribe_mcp.sql"
   "scribe_memory.sql"
   "scribe_ai_prompts.sql"
+  "scribe_user_settings.sql"
 )
 
 [[ -d "$SRC_DIR" ]] || die "找不到源目录 $SRC_DIR"

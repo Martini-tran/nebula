@@ -7,7 +7,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
-import { ElButton, ElProgress, ElSegmented, ElSwitch, ElTag } from 'element-plus'
+import { ElButton, ElImageViewer, ElProgress, ElSegmented, ElSwitch, ElTag } from 'element-plus'
 import { formatShotCode, getSelectedTake } from '../../../api/storyboard'
 import type { LoreEntry } from '../../../types/lore'
 import type { CharacterVoiceProfile } from '../../../types/casting'
@@ -232,6 +232,31 @@ onBeforeUnmount(() => {
   stopTimer()
   audioCtx?.close().catch(() => {})
 })
+
+// ----------------------------------------------------------------- 监视器首帧大图预览
+
+const viewerOpen = ref(false)
+const viewerIndex = ref(0)
+
+const animaticImages = computed(() =>
+  props.episode.shots
+    .map((shot) => ({
+      shotId: shot.id,
+      url: getSelectedTake(shot)?.imageUrl || '',
+    }))
+    .filter((item) => Boolean(item.url)),
+)
+
+const viewerUrls = computed(() => animaticImages.value.map((item) => item.url))
+
+const openMonitorPreview = () => {
+  if (!currentShot.value) return
+  const idx = animaticImages.value.findIndex((item) => item.shotId === currentShot.value!.id)
+  if (idx === -1) return
+  if (playing.value) stopTimer()
+  viewerIndex.value = idx
+  viewerOpen.value = true
+}
 </script>
 
 <template>
@@ -256,7 +281,9 @@ onBeforeUnmount(() => {
             v-else-if="currentTake?.imageUrl"
             :src="currentTake.imageUrl"
             :alt="currentShot.visualAction"
-            class="monitor__img"
+            class="monitor__img monitor__img--zoomable"
+            title="点击放大查看首帧大图"
+            @click="openMonitorPreview"
           />
           <div v-else class="monitor__placeholder">
             <strong>{{ formatShotCode(currentIndex) }}</strong>
@@ -269,6 +296,17 @@ onBeforeUnmount(() => {
             <ElTag size="small" effect="dark" type="info">{{ currentShot.durationSec }}s</ElTag>
             <ElTag v-if="isSpeaking" size="small" effect="dark" type="success">配音朗读中</ElTag>
           </div>
+
+          <button
+            v-if="currentTake?.imageUrl"
+            type="button"
+            class="monitor__zoom-btn"
+            title="放大查看首帧大图"
+            aria-label="放大查看首帧大图"
+            @click.stop="openMonitorPreview"
+          >
+            <Icon icon="lucide:zoom-in" />
+          </button>
 
           <div v-if="currentShot.dialogue && currentShot.voiceMode !== 'silent'" class="monitor__subtitle">
             <span class="monitor__sub-meta">
@@ -377,6 +415,14 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </template>
+
+    <ElImageViewer
+      v-if="viewerOpen"
+      :url-list="viewerUrls"
+      :initial-index="viewerIndex"
+      teleported
+      @close="viewerOpen = false"
+    />
   </section>
 </template>
 
@@ -418,6 +464,43 @@ onBeforeUnmount(() => {
 .monitor--wide {
   width: 28rem;
   aspect-ratio: 16 / 9;
+}
+
+.monitor__img--zoomable {
+  cursor: zoom-in;
+}
+
+.monitor__zoom-btn {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 4;
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-bg-surface) 86%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft),
+    transform 0.16s var(--ease-soft);
+}
+
+.monitor__zoom-btn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.monitor__zoom-btn:hover {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+  transform: scale(1.06);
 }
 
 .monitor__img {

@@ -10,7 +10,7 @@ export interface ScribeMediaUploadResult {
   sizeBytes: number
   width?: number
   height?: number
-  storage: 'minio' | 'inline_data_uri'
+  storage: 'minio' | 'qiniu' | 's3' | 'inline_data_uri'
 }
 
 /**

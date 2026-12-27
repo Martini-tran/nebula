@@ -58,7 +58,10 @@ const onLogout = async () => {
   mobileOpen.value = false
   userMenuOpen.value = false
   try {
-    await logoutApi()
+    await logoutApi({
+      deviceId: authStore.deviceId,
+      trustedDeviceToken: authStore.trustedDeviceToken || undefined,
+    })
   } catch {
     // 服务端会话可能已过期，本地照样清掉
   }
@@ -164,6 +167,10 @@ const onNav = (item: NavItem) => {
               <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/timeline')">
                 <Icon icon="lucide:clock-3" />
                 时间线
+              </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/settings')">
+                <Icon icon="lucide:sliders-horizontal" />
+                模型与存储
               </button>
             </div>
 
