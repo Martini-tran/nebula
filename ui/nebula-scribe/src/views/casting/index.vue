@@ -1335,6 +1335,8 @@ const openExport = (scope: 'work' | 'asset') => {
       :negative-prompt="castingRefineNegativePrompt"
       :aspect-ratio="activeGroup?.aspectRatio || styleBible?.aspectRatio || '9:16'"
       :extra-references="castingRefineExtraRefs"
+      :prompt-code="`scribe.image.casting.${assetKind}`"
+      :work-id="workId"
       allow-replace
       apply-as-new-label="新增为同组参考图"
       apply-replace-label="直接替换当前原图"

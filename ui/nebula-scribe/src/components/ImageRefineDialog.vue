@@ -25,6 +25,7 @@ import {
   ElTag,
 } from 'element-plus'
 import { generateImage } from '../api/ai'
+import { recordPromptFeedback } from '../api/promptWorkshop'
 import type { ImageGenerateResult } from '../types/ai'
 import { ASPECT_RATIO_LABEL, type DramaAspectRatio } from '../types/casting'
 
@@ -53,6 +54,8 @@ const props = withDefaults(
     allowReplace?: boolean
     applyAsNewLabel?: string
     applyReplaceLabel?: string
+    promptCode?: string
+    workId?: string
   }>(),
   {
     title: '以图改图 / 局部精修',
@@ -64,6 +67,8 @@ const props = withDefaults(
     allowReplace: false,
     applyAsNewLabel: '保存为新版本并启用',
     applyReplaceLabel: '直接替换当前原图',
+    promptCode: '',
+    workId: '',
   },
 )
 
@@ -100,6 +105,7 @@ const advancedOpen = ref<string[]>([])
 const generating = ref(false)
 const generatedResult = ref<ImageGenerateResult | null>(null)
 const lastFullPrompt = ref('')
+const reportFeedbackToWorkshop = ref(true)
 
 // 弹窗内大图预览
 const viewerOpen = ref(false)
@@ -269,10 +275,20 @@ const openCompareViewer = (which: 'before' | 'after') => {
 
 const onApply = (mode: 'new' | 'replace') => {
   if (!generatedResult.value) return
+  const instText = instruction.value.trim()
+  if (props.promptCode && reportFeedbackToWorkshop.value && instText) {
+    void recordPromptFeedback(props.promptCode, {
+      feedbackType: 'refine_issue',
+      feedbackText: instText,
+      workId: props.workId || undefined,
+    }).catch(() => {
+      // 反馈回流为非阻塞增强，失败不影响主流程采纳
+    })
+  }
   emit('apply', {
     mode,
     result: generatedResult.value,
-    instruction: instruction.value.trim() || (refineMode.value === 'edit' ? '局部精修改图' : '换构图重抽'),
+    instruction: instText || (refineMode.value === 'edit' ? '局部精修改图' : '换构图重抽'),
     fullPrompt: lastFullPrompt.value || buildFinalPrompt(),
   })
   emit('update:open', false)
@@ -459,6 +475,12 @@ const onApply = (mode: 'new' | 'replace') => {
         :closable="false"
         title="修改图已就绪：点击图片可全屏左右键 A/B 对比，满意后在右下角确认采纳。"
       />
+
+      <div v-if="promptCode" class="feedback-sync-row">
+        <ElCheckbox v-model="reportFeedbackToWorkshop">
+          采纳时将本次精修经验同步反馈至「提示词工坊」（帮助 AI 持续优化该模板）
+        </ElCheckbox>
+      </div>
     </div>
 
     <template #footer>
@@ -706,6 +728,10 @@ const onApply = (mode: 'new' | 'replace') => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+.feedback-sync-row {
+  padding-top: 0.2rem;
 }
 
 @media (max-width: 720px) {

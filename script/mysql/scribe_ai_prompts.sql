@@ -59,4 +59,20 @@ INSERT IGNORE INTO `ai_prompt` (`prompt_code`, `name`, `role`, `content`, `varia
   '你是长篇小说连载记忆总编。请阅读指定章节正文，提炼结构化 JSON，包含：summary（120-260字剧情摘要）、keyEvents（核心事件数组）、characterChanges（人物状态变化）、newForeshadowings（新埋设伏笔）、resolvedForeshadowings（回收旧伏笔）、nextChapterHook（章尾钩子）。仅输出合法 JSON，不附加解释。',
   '[]',
   '供章节一键提炼记忆或 Codex 批量整理全书记忆使用'
+),
+(
+  'scribe.storyboard.split',
+  '短剧分镜拆镜导演模板',
+  'user',
+  '你是资深竖屏微短剧执行导演。请基于以下信息将目标章节拆解为高留存短剧分镜清单：\n- 作品与目标集：workId={{work_id}}，episodeId={{episode_id}}（目标画幅 {{aspect_ratio}}，目标集长 {{target_duration_sec}} 秒）\n- 原文与背景要求：{{chapter_focus}}\n\n【执行步骤】\n1. 先调用 get_work_bible、get_episode_pack 与 list_casting_groups 获取画风圣经、已定妆角色/场景与章节原文。\n2. 严格遵守短剧节奏法则：S01 前 3 秒黄金钩子、避免连续 3 镜低张力、中段有明确冲突升级或反转、末镜集尾卡点、按角色音色语速控制单镜台词字数。\n3. 每个镜头显式绑定出场角色与场景定妆组，并填写可直接出图的 visualAction 与 videoPrompt。\n4. 若本集已有旧镜头，先评估合并再带 overwrite=true 调用 save_episode_shots 落库。',
+  '[{"name":"work_id","type":"string","required":true,"description":"作品ID"},{"name":"episode_id","type":"string","required":false,"description":"分镜集ID"},{"name":"aspect_ratio","type":"string","required":false,"description":"目标画幅（默认 9:16）"},{"name":"target_duration_sec","type":"string","required":false,"description":"目标单集时长秒数（默认 75）"},{"name":"chapter_focus","type":"string","required":false,"description":"指定改编章节标题、核心爽点或特殊要求"}]',
+  '供 Claude / Cursor / Codex 通过 MCP 原生 Prompt 快捷呼出短剧分镜拆镜工作流'
+),
+(
+  'scribe.review.consistency',
+  '一致性防吃书与多模态审图评审模板',
+  'user',
+  '你是 Nebula Scribe 总编审与视觉监制。请对作品 workId={{work_id}}（重点范围：{{review_scope}}）执行「防吃书 + 多模态亲眼审图」双维度评审：\n\n【一、文本与设定防吃书核查】\n1. 调用 get_work_bible 与 get_writing_context 读取 L0 文风圣经、L1 章节滚动摘要、L2 未回收伏笔与角色状态。\n2. 按需调用 search_work_memory 检索关键道具、伤势、时间线与人物立场，列出潜在吃书/OOC/时间线矛盾及修复建议。\n\n【二、多模态亲眼审图与主图选定（可选）】\n3. 评审定妆照：调用 list_casting_groups(workId, includePreview=true) 检查五官一致性与服饰质感，对最佳版本调用 set_casting_primary_image 设为主图。\n4. 评审分镜多版 Take：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 对比构图与手部细节，直接调用 select_shot_take 选定最佳版本入片。\n5. 评审补充要求：{{extra_criteria}}',
+  '[{"name":"work_id","type":"string","required":true,"description":"作品ID"},{"name":"review_scope","type":"string","required":true,"description":"评审范围（如 第1-5章 / 第1集 S01-S06 / 全部角色定妆）"},{"name":"extra_criteria","type":"string","required":false,"description":"额外重点关注项（如 手部细节、服化道连贯性、伏笔回收）"}]',
+  '供 Claude / Cursor / Codex 呼出一致性防吃书核查与多模态审图选主图闭环'
 );

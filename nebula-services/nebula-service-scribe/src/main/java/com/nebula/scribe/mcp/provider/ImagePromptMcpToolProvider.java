@@ -5,6 +5,9 @@ import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.dto.CastingImagesBatchAddRequest;
 import com.nebula.scribe.dto.EpisodeDistributionSaveRequest;
 import com.nebula.scribe.dto.ImageGenerateRequest;
+import com.nebula.scribe.dto.PromptFeedbackRequest;
+import com.nebula.scribe.dto.PromptOptimizeRequest;
+import com.nebula.scribe.dto.PromptWorkshopSaveRequest;
 import com.nebula.scribe.dto.ShotCharacterBindingDTO;
 import com.nebula.scribe.dto.ShotTakeDTO;
 import com.nebula.scribe.mcp.service.ScribeMcpPlotService;
@@ -19,6 +22,7 @@ import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeDistributionService;
 import com.nebula.scribe.service.ScribeImageService;
 import com.nebula.scribe.service.ScribePromptService;
+import com.nebula.scribe.service.ScribePromptWorkshopService;
 import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.vo.CastingGroupVO;
 import com.nebula.scribe.vo.CastingImageVO;
@@ -27,7 +31,7 @@ import com.nebula.scribe.vo.ImageGenerateResultVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
 import com.nebula.scribe.vo.WorkStyleBibleVO;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -39,14 +43,13 @@ import java.util.Objects;
 
 /**
  * 公共提示词库与站内 AI 生图 MCP 工具提供者
- * 1. 向 Codex 等外部大模型暴露平台共享 {@code ai_prompt} 提示词模板读写能力，让模型按项目规范生成高质量提示词
+ * 1. 向 Codex 等外部大模型暴露平台共享 {@code ai_prompt} 与提示词工坊多维分类、版本快照、反馈归因及 AI 优化能力
  * 2. 暴露站内 Rova 文生图与参考图图生图能力，并支持一键生成后直接落库至视觉定妆图集组、短剧分镜 Takes 池或单集竖版封面
  *
  * @date: 2026-12-26 19:16:00
  * @author xiangqian
  */
 @Component
-@RequiredArgsConstructor
 public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
 
     /**
@@ -78,6 +81,58 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
      * 发行服务（支持直接保存单集竖版封面）
      */
     private final ScribeDistributionService distributionService;
+
+    /**
+     * 提示词工坊服务（多维分类、版本快照、反馈与 AI 优化）
+     */
+    private final ScribePromptWorkshopService workshopService;
+
+    /**
+     * 构造提示词与生图 MCP 工具提供者（Spring 自动装配入口）
+     *
+     * @param promptService       公共提示词模板服务
+     * @param imageService        站内生图服务
+     * @param castingService      视觉定妆服务
+     * @param storyboardService   分镜台服务
+     * @param plotService         复合回写服务
+     * @param distributionService 发行服务
+     * @param workshopService     提示词工坊服务
+     */
+    @Autowired
+    public ImagePromptMcpToolProvider(ScribePromptService promptService,
+                                      ScribeImageService imageService,
+                                      ScribeCastingService castingService,
+                                      ScribeStoryboardService storyboardService,
+                                      ScribeMcpPlotService plotService,
+                                      ScribeDistributionService distributionService,
+                                      ScribePromptWorkshopService workshopService) {
+        this.promptService = promptService;
+        this.imageService = imageService;
+        this.castingService = castingService;
+        this.storyboardService = storyboardService;
+        this.plotService = plotService;
+        this.distributionService = distributionService;
+        this.workshopService = workshopService;
+    }
+
+    /**
+     * 兼容构造器（供不依赖工坊服务的既有单元测试直接实例化）
+     *
+     * @param promptService       公共提示词模板服务
+     * @param imageService        站内生图服务
+     * @param castingService      视觉定妆服务
+     * @param storyboardService   分镜台服务
+     * @param plotService         复合回写服务
+     * @param distributionService 发行服务
+     */
+    public ImagePromptMcpToolProvider(ScribePromptService promptService,
+                                      ScribeImageService imageService,
+                                      ScribeCastingService castingService,
+                                      ScribeStoryboardService storyboardService,
+                                      ScribeMcpPlotService plotService,
+                                      ScribeDistributionService distributionService) {
+        this(promptService, imageService, castingService, storyboardService, plotService, distributionService, null);
+    }
 
     /**
      * 返回分组唯一标识
@@ -147,19 +202,33 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                         args -> buildImageCapabilityInfo()
                 ),
 
-                // 2. 列出数据库公共提示词模板
+                // 2. 列出数据库公共提示词模板（支持按阶段/画风/模型多维过滤）
                 new ScribeMcpToolSpec(
                         "list_prompt_templates",
-                        "列出公共 AI 提示词模板（ai_prompt）",
+                        "列出公共 AI 提示词模板（支持多维分类筛选）",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
-                        "查询平台共享 ai_prompt 表与内置写作台提示词模板（默认返回 scribe.* 前缀的定妆、分镜首帧、封面与写作模板），便于 Codex 理解提示词结构与变量规范。",
+                        "查询平台共享 ai_prompt 与提示词工坊中的全部 scribe.* 提示词模板（含创作阶段、适配画风、适配模型、版本号与采纳率健康度），便于 Codex 按场景精准选用提示词。",
                         null,
                         ScribeMcpInputSchema.object()
                                 .string("prefix", "可选提示词编码前缀（默认 scribe.）")
-                                .string("keyword", "可选关键词筛选（匹配编码、名称、说明或正文）")
+                                .string("keyword", "可选关键词筛选（匹配编码、名称、标签、说明或正文）")
+                                .oneOf("stage", "可选创作阶段过滤", "all", "writing", "casting", "storyboard", "video", "review", "cover", "memory", "general")
+                                .oneOf("style", "可选适配画风过滤", "all", "general", "cinematic_ancient", "modern_urban", "cyber_noir", "anime", "realistic")
+                                .oneOf("modelFamily", "可选适配模型过滤", "all", "general", "llm", "gemini_image", "flux", "kling", "seedance")
                                 .build(),
-                        args -> promptService.listTemplates(args.string("prefix"), args.string("keyword"))
+                        args -> {
+                            boolean hasWorkshopFilter = args.has("stage") || args.has("style") || args.has("modelFamily");
+                            if (workshopService != null && (hasWorkshopFilter || !args.has("prefix"))) {
+                                return workshopService.listWorkshop(
+                                        args.string("stage"),
+                                        args.string("style"),
+                                        args.string("modelFamily"),
+                                        null,
+                                        args.string("keyword"));
+                            }
+                            return promptService.listTemplates(args.string("prefix"), args.string("keyword"));
+                        }
                 ),
 
                 // 3. 获取并可选渲染单个提示词模板
@@ -185,21 +254,28 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                         }
                 ),
 
-                // 4. 保存/更新写作台提示词模板到数据库 ai_prompt
+                // 4. 保存/更新写作台提示词模板（自动创建版本快照并支持分类与草稿模式）
                 new ScribeMcpToolSpec(
                         "save_prompt_template",
-                        "保存提示词模板到公共库（ai_prompt）",
+                        "保存提示词模板到工坊与公共库（自动版本快照）",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "新建或更新一条 scribe.* 提示词模板写入平台共享 ai_prompt 表（与后台管理端实时同步），供后续定妆、分镜或写作反复复用。",
-                        "仅允许读写 scribe.* 前缀的提示词编码，不会影响平台其他业务模块提示词。",
+                        "新建或更新一条 scribe.* 提示词模板写入平台共享 ai_prompt 与提示词工坊，自动创建递增版本快照并支持分类标签与 saveAsDraft=true 草稿模式。",
+                        "仅允许读写 scribe.* 前缀的提示词编码；建议高频迭代时先传 saveAsDraft=true 供人工对比确认后再发布。",
                         ScribeMcpInputSchema.object()
                                 .string("promptCode", "提示词编码（必须以 scribe. 开头，如 scribe.image.casting.guofeng）")
                                 .string("name", "提示词中文名称")
                                 .oneOf("role", "消息角色", "system", "user", "assistant")
                                 .string("content", "提示词模板正文，支持 {{变量名}} 占位符")
+                                .string("negativePrompt", "可选默认负向排除词（生图/视频场景）")
                                 .arrayOfObjects("variables", "可选变量声明数组（供后台提示词编辑器渲染）", variableDeclSchema)
                                 .string("remark", "备注与适用场景说明")
+                                .oneOf("stage", "可选创作阶段分类", "writing", "casting", "storyboard", "video", "review", "cover", "memory", "general")
+                                .oneOf("style", "可选适配画风", "general", "cinematic_ancient", "modern_urban", "cyber_noir", "anime", "realistic")
+                                .oneOf("modelFamily", "可选适配模型", "general", "llm", "gemini_image", "flux", "kling", "seedance")
+                                .strings("tags", "可选分类标签列表")
+                                .string("changeLog", "可选本次版本变更说明")
+                                .bool("saveAsDraft", "是否存为待审候选草稿（true 时不覆盖线上生效版），默认 false")
                                 .required("promptCode", "content")
                                 .build(),
                         args -> {
@@ -207,6 +283,24 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                             List<Map<String, Object>> vars = args.raw().get("variables") instanceof List<?> list
                                     ? (List<Map<String, Object>>) list
                                     : null;
+                            if (workshopService != null) {
+                                PromptWorkshopSaveRequest req = new PromptWorkshopSaveRequest();
+                                req.setPromptCode(args.requiredString("promptCode"));
+                                req.setName(args.string("name"));
+                                req.setRole(args.string("role"));
+                                req.setContent(args.requiredString("content"));
+                                req.setNegativePrompt(args.string("negativePrompt"));
+                                req.setVariables(vars);
+                                req.setRemark(args.string("remark"));
+                                req.setStage(args.string("stage"));
+                                req.setStyle(args.string("style"));
+                                req.setModelFamily(args.string("modelFamily"));
+                                req.setTags(args.stringList("tags"));
+                                req.setChangeLog(args.string("changeLog"));
+                                req.setOrigin("mcp");
+                                req.setSaveAsDraft(args.bool("saveAsDraft", false));
+                                return workshopService.save(req);
+                            }
                             return promptService.saveTemplate(
                                     args.requiredString("promptCode"),
                                     args.string("name"),
@@ -214,6 +308,65 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                                     args.requiredString("content"),
                                     vars,
                                     args.string("remark"));
+                        }
+                ),
+
+                // 4b. 回写提示词效果反馈（采纳/淘汰/精修缺陷归因）
+                new ScribeMcpToolSpec(
+                        "record_prompt_feedback",
+                        "回写提示词出图效果与缺陷反馈",
+                        ScribeMcpToolKind.ADD,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "在多模态审图（includePreview=true）或主图选定后，记录指定提示词模板的采纳（adopted）、淘汰（rejected）或画面缺陷反馈（refine_issue），驱动提示词采纳率看板与 AI 持续优化。",
+                        "沉淀的数据可在前台「提示词工坊」查看，并作为 optimize_prompt_template 自动生成优化版的核心依据。",
+                        ScribeMcpInputSchema.object()
+                                .string("promptCode", "目标提示词编码（如 scribe.image.storyboard.keyframe）")
+                                .oneOf("feedbackType", "反馈类型", "adopted", "rejected", "refine_issue", "manual_note")
+                                .oneOf("issueTag", "可选缺陷分类（未传时根据 feedbackText 自动推断）",
+                                        "hands_anatomy", "face_consistency", "lighting", "composition", "text_artifact", "style_drift", "other")
+                                .string("feedbackText", "具体画面问题或优化建议（如「人物左手出现6根手指，背景略微过曝」）")
+                                .id("workId", "可选关联作品ID")
+                                .integer("versionNo", "可选关联版本号", 1, 9999)
+                                .required("promptCode", "feedbackType")
+                                .build(),
+                        args -> {
+                            if (workshopService == null) {
+                                throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "提示词工坊服务未启用");
+                            }
+                            PromptFeedbackRequest req = new PromptFeedbackRequest();
+                            req.setFeedbackType(args.requiredString("feedbackType"));
+                            req.setIssueTag(args.string("issueTag"));
+                            req.setFeedbackText(args.string("feedbackText"));
+                            req.setWorkId(args.optionalId("workId"));
+                            req.setVersionNo(args.optionalInt("versionNo"));
+                            return workshopService.recordFeedback(args.requiredString("promptCode"), req);
+                        }
+                ),
+
+                // 4c. AI 诊断历史反馈并生成 vNext 优化草稿版
+                new ScribeMcpToolSpec(
+                        "optimize_prompt_template",
+                        "AI 基于反馈生成提示词优化候选版（vNext 草稿）",
+                        ScribeMcpToolKind.ADD,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "综合指定提示词当前正文与最近精修缺陷反馈样本，调用 AI 生成一条新的 draft 候选优化版本（完整保留 {{变量}} 占位符），不静默覆盖线上生效版，供人工在前台对比发布。",
+                        "始终生成为 draft 待审草稿，确保线上生产安全。",
+                        ScribeMcpInputSchema.object()
+                                .string("promptCode", "目标提示词编码")
+                                .string("goal", "本次优化核心目标（如「修复多手指问题并增强古风电影光影层次」）")
+                                .string("extraGuidance", "可选补充参考约束")
+                                .bool("autoClassify", "是否同步刷新分类标签，默认 true")
+                                .required("promptCode")
+                                .build(),
+                        args -> {
+                            if (workshopService == null) {
+                                throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "提示词工坊服务未启用");
+                            }
+                            PromptOptimizeRequest req = new PromptOptimizeRequest();
+                            req.setGoal(args.string("goal"));
+                            req.setExtraGuidance(args.string("extraGuidance"));
+                            req.setAutoClassify(args.bool("autoClassify", true));
+                            return workshopService.optimizeWithAi(args.requiredString("promptCode"), req);
                         }
                 ),
 

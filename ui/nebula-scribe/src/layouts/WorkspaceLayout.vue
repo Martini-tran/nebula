@@ -52,6 +52,7 @@ const workspaceNav = [
   { label: '设定库', href: '/lore', icon: 'lucide:book-marked' },
   { label: '时间线', href: '/timeline', icon: 'lucide:clock-3' },
   { label: '作品记忆', href: '/memory', icon: 'lucide:brain' },
+  { label: '提示词工坊', href: '/prompts', icon: 'lucide:sparkles' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
   { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
   { label: '模型与存储', href: '/settings', icon: 'lucide:sliders-horizontal' },

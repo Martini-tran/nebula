@@ -99,6 +99,12 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'prompts',
+          name: 'prompts',
+          component: () => import('../views/prompts/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'discover',
           name: 'discover',
           component: () => import('../views/discover/index.vue'),
