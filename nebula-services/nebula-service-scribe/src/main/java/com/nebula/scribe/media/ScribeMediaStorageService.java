@@ -15,6 +15,7 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -126,6 +127,7 @@ public class ScribeMediaStorageService {
      * @param maxVideoBytes   视频体积上限（字节）
      * @param maxBase64Bytes  Base64 载荷体积上限（字节）
      */
+    @Autowired
     public ScribeMediaStorageService(
             ObjectProvider<ObjectStorageService> storageProvider,
             @Value("${nebula.scribe.media.public-bucket:public}") String publicBucket,
