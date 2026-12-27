@@ -157,7 +157,7 @@ const viewModeOptions = [
   { label: '动态预演', value: 'animatic' },
 ]
 
-const showNovelPanel = ref(true)
+const showNovelPanel = ref(typeof window !== 'undefined' ? window.innerWidth > 1180 : true)
 
 const loreMap = computed(() => new Map(loreEntries.value.map((e) => [String(e.id), e])))
 const groupMap = computed(() => new Map(castingGroups.value.map((g) => [g.id, g])))
@@ -1268,27 +1268,36 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
 }
 
 .workspace--split {
-  grid-template-columns: 20rem minmax(0, 1fr);
+  grid-template-columns: 18.5rem minmax(0, 1fr);
 }
 
 .stage {
+  position: relative;
+  z-index: 2;
   min-width: 0;
 }
 
 /* ── 故事板卡片网格 ── */
 .shot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
-  gap: 0.95rem;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.9rem;
 }
 
 .shot-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  background: var(--color-bg-surface);
   overflow: hidden;
   transition:
     border-color 0.16s var(--ease-soft),
     box-shadow 0.16s var(--ease-soft);
+}
+
+.shot-card:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border));
+  box-shadow: var(--shadow-sm);
 }
 
 .shot-card--active {
@@ -1299,6 +1308,7 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
 .shot-card__media {
   position: relative;
   aspect-ratio: 3 / 4;
+  max-height: 21.5rem;
   background: var(--color-bg-soft);
   overflow: hidden;
   cursor: pointer;
@@ -1308,6 +1318,7 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center top;
   display: block;
 }
 
@@ -1340,10 +1351,12 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   position: absolute;
   left: 0.5rem;
   bottom: 0.5rem;
-  padding: 0.16rem 0.45rem;
+  padding: 0.16rem 0.48rem;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--color-bg-elevated) 78%, transparent);
-  color: var(--color-on-brand);
+  border: 1px solid var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--color-text-primary);
   font-size: 0.72rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1512,7 +1525,7 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   color: var(--color-brand);
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .workspace--split {
     grid-template-columns: minmax(0, 1fr);
   }

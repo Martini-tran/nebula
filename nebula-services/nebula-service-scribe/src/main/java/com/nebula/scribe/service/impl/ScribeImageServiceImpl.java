@@ -4,10 +4,13 @@ import com.nebula.common.core.constant.HttpStatus;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.ai.ScribeImageGateway;
 import com.nebula.scribe.dto.ImageGenerateRequest;
+import com.nebula.scribe.entity.ScribeCastingImage;
+import com.nebula.scribe.mapper.ScribeCastingImageMapper;
+import com.nebula.scribe.media.ScribeMediaSigner;
 import com.nebula.scribe.service.ScribeImageService;
 import com.nebula.scribe.vo.ImageGenerateResultVO;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -27,7 +30,6 @@ import java.util.Map;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ScribeImageServiceImpl implements ScribeImageService {
 
     /**
@@ -45,6 +47,41 @@ public class ScribeImageServiceImpl implements ScribeImageService {
      * 底层 AI 生图网关
      */
     private final ScribeImageGateway imageGateway;
+
+    /**
+     * 定妆参考图数据访问接口（用于把站内签名直链还原为真实 DataURI 供图生图使用）
+     */
+    private final ScribeCastingImageMapper castingImageMapper;
+
+    /**
+     * 站内媒体签名解析器
+     */
+    private final ScribeMediaSigner mediaSigner;
+
+    /**
+     * 构造 AI 生图服务（Spring 自动装配入口）
+     *
+     * @param imageGateway       底层生图网关
+     * @param castingImageMapper 定妆图 Mapper
+     * @param mediaSigner        站内媒体签名器
+     */
+    @Autowired
+    public ScribeImageServiceImpl(ScribeImageGateway imageGateway,
+                                  ScribeCastingImageMapper castingImageMapper,
+                                  ScribeMediaSigner mediaSigner) {
+        this.imageGateway = imageGateway;
+        this.castingImageMapper = castingImageMapper;
+        this.mediaSigner = mediaSigner;
+    }
+
+    /**
+     * 构造 AI 生图服务（兼容单测精简重载）
+     *
+     * @param imageGateway 底层生图网关
+     */
+    public ScribeImageServiceImpl(ScribeImageGateway imageGateway) {
+        this(imageGateway, null, new ScribeMediaSigner());
+    }
 
     /**
      * 查询站内 AI 生图服务就绪状态与能力元数据
@@ -79,6 +116,8 @@ public class ScribeImageServiceImpl implements ScribeImageService {
                 : req.getReferenceImages().stream()
                         .filter(StringUtils::hasText)
                         .map(String::trim)
+                        .map(this::resolveInternalReferenceUrl)
+                        .filter(StringUtils::hasText)
                         .limit(3)
                         .toList();
 
@@ -137,5 +176,23 @@ public class ScribeImageServiceImpl implements ScribeImageService {
             }
         }
         return imageGateway.defaultSize();
+    }
+
+    /**
+     * 若参考图是站内定妆图签名直链，则验签后从数据库还原为原始 DataURI 供上游图生图使用
+     *
+     * @param rawRef 前端或 MCP 传入的参考图地址
+     * @return 解析后的可用地址或 DataURI
+     */
+    private String resolveInternalReferenceUrl(String rawRef) {
+        if (castingImageMapper == null || mediaSigner == null) {
+            return rawRef;
+        }
+        Long imageId = mediaSigner.extractVerifiedCastingImageId(rawRef);
+        if (imageId == null) {
+            return rawRef;
+        }
+        ScribeCastingImage entity = castingImageMapper.selectById(imageId);
+        return (entity != null && StringUtils.hasText(entity.getUrl())) ? entity.getUrl() : rawRef;
     }
 }

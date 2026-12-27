@@ -507,10 +507,27 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
         if (saveCover) {
             Long workId = args.id("workId");
             Long episodeId = args.id("episodeId");
+            EpisodeDistributionVO existing = distributionService.listEpisodeDistributions(workId).stream()
+                    .filter(ep -> String.valueOf(episodeId).equals(ep.getEpisodeId()))
+                    .findFirst()
+                    .orElse(null);
             EpisodeDistributionSaveRequest distReq = new EpisodeDistributionSaveRequest();
+            distReq.setStage(existing != null && StringUtils.hasText(existing.getStage())
+                    ? existing.getStage()
+                    : "storyboarding");
+            distReq.setAccessType(existing != null && StringUtils.hasText(existing.getAccessType())
+                    ? existing.getAccessType()
+                    : "free");
+            distReq.setPlannedReleaseDate(existing != null ? existing.getPlannedReleaseDate() : null);
+            distReq.setProducerNote(existing != null ? existing.getProducerNote() : null);
+            distReq.setReleases(existing != null && existing.getReleases() != null
+                    ? existing.getReleases()
+                    : List.of());
             distReq.setCoverUrl(generated.getUrl());
             if (StringUtils.hasText(args.string("coverTitle"))) {
                 distReq.setCoverTitle(args.string("coverTitle").trim());
+            } else if (existing != null) {
+                distReq.setCoverTitle(existing.getCoverTitle());
             }
             savedDist = distributionService.saveEpisodeDistribution(workId, episodeId, distReq);
         }

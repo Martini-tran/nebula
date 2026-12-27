@@ -197,7 +197,7 @@ class ScribeCastingServiceImplTest {
         grp.setStatus("draft");
         when(groupMapper.selectOne(any(Wrapper.class))).thenReturn(grp);
         when(groupMapper.selectById(101L)).thenReturn(grp);
-        when(imageMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        when(imageMapper.selectSummaryByGroupIds(any(), any())).thenReturn(List.of());
 
         AtomicLong seq = new AtomicLong(500L);
         doAnswer(inv -> {

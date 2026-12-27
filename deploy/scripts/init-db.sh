@@ -26,6 +26,13 @@ ORDERED=(
   # 整库导出时漏了 ai_skill 表（代码里 AiSkill 实体在用），这里补上表、种子数据和菜单 92。
   # 它会 DELETE + INSERT sys_menu 行，必须排在 nebula.sql 之后。
   "ai_skill.sql"
+  # Scribe 写作台短剧编导、记忆系统、MCP 与共享提示词增量脚本
+  "scribe_relation_timeline.sql"
+  "scribe_casting.sql"
+  "scribe_storyboard_episode.sql"
+  "scribe_mcp.sql"
+  "scribe_memory.sql"
+  "scribe_ai_prompts.sql"
 )
 
 [[ -d "$SRC_DIR" ]] || die "找不到源目录 $SRC_DIR"

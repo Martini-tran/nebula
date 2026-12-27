@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.nebula.scribe.mapper.ScribeCastingImageMapper">
+
+    <select id="selectSummaryByGroupIds" resultType="com.nebula.scribe.entity.ScribeCastingImage">
+        SELECT
+            id,
+            work_id,
+            group_id,
+            CASE WHEN url LIKE 'data:%' THEN NULL ELSE url END AS url,
+            role,
+            label,
+            note,
+            is_primary,
+            sort_order,
+            file_name,
+            width,
+            height,
+            create_by,
+            create_time,
+            update_by,
+            update_time,
+            deleted,
+            delete_time
+        FROM scribe_casting_image
+        WHERE deleted = 0
+          AND work_id = #{workId}
+          AND group_id IN
+          <foreach collection="groupIds" item="gid" open="(" separator="," close=")">
+              #{gid}
+          </foreach>
+        ORDER BY sort_order ASC, id ASC
+    </select>
+
+</mapper>

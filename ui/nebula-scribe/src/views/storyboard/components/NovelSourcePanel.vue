@@ -237,7 +237,10 @@ const onAutoSplit = () => {
   padding: 0.9rem;
   position: sticky;
   top: 1rem;
-  max-height: calc(100dvh - 8.5rem);
+  z-index: 1;
+  max-height: calc(100dvh - 7.5rem);
+  overflow: hidden;
+  min-width: 0;
 }
 
 .novel-panel__head {
@@ -368,5 +371,13 @@ const onAutoSplit = () => {
   font-size: 0.8rem;
   line-height: 1.65;
   color: var(--color-text-primary);
+}
+
+@media (max-width: 1180px) {
+  .novel-panel {
+    position: static;
+    top: auto;
+    max-height: 22rem;
+  }
 }
 </style>

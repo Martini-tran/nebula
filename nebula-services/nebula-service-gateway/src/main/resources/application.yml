@@ -44,6 +44,8 @@ nebula:
         - /space/public/**
         # 写作台 MCP 能力目录与说明页：供前台说明页展示，不涉用户私有数据
         - /scribe/mcp/catalog
+        # 写作台定妆参考图二进制直链：由下游 ScribeMediaController 强校验 HMAC-SHA256 签名
+        - /scribe/media/casting/**
         - /actuator/**
         # 下游服务的健康检查（如 /manager/actuator/health），供部署巡检经网关探活。
         # 未配 show-details，只返回 {"status":"UP"}，不泄露内部信息。

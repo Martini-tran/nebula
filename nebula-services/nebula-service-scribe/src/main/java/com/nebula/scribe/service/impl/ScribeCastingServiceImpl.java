@@ -24,6 +24,7 @@ import com.nebula.scribe.mapper.ScribeCastingImageMapper;
 import com.nebula.scribe.mapper.ScribeCharacterVoiceMapper;
 import com.nebula.scribe.mapper.ScribeLoreEntryMapper;
 import com.nebula.scribe.mapper.ScribeStyleBibleMapper;
+import com.nebula.scribe.media.ScribeMediaSigner;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeWorkGuard;
 import com.nebula.scribe.util.JsonLists;
@@ -31,8 +32,8 @@ import com.nebula.scribe.vo.CastingGroupVO;
 import com.nebula.scribe.vo.CastingImageVO;
 import com.nebula.scribe.vo.CharacterVoiceVO;
 import com.nebula.scribe.vo.WorkStyleBibleVO;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -57,7 +58,6 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ScribeCastingServiceImpl implements ScribeCastingService {
 
     /**
@@ -101,6 +101,58 @@ public class ScribeCastingServiceImpl implements ScribeCastingService {
     private final ScribeWorkGuard workGuard;
 
     /**
+     * 二进制定妆图直链签名器
+     */
+    private final ScribeMediaSigner mediaSigner;
+
+    /**
+     * 构造视觉定妆服务（Spring 自动装配入口）
+     *
+     * @param groupMapper      定妆图集组 Mapper
+     * @param imageMapper      定妆参考图 Mapper
+     * @param styleBibleMapper 画风圣经 Mapper
+     * @param voiceMapper      角色音色 Mapper
+     * @param loreMapper       设定条目 Mapper
+     * @param workGuard        作品归属守卫
+     * @param mediaSigner      定妆图直链签名器
+     */
+    @Autowired
+    public ScribeCastingServiceImpl(ScribeCastingGroupMapper groupMapper,
+                                    ScribeCastingImageMapper imageMapper,
+                                    ScribeStyleBibleMapper styleBibleMapper,
+                                    ScribeCharacterVoiceMapper voiceMapper,
+                                    ScribeLoreEntryMapper loreMapper,
+                                    ScribeWorkGuard workGuard,
+                                    ScribeMediaSigner mediaSigner) {
+        this.groupMapper = groupMapper;
+        this.imageMapper = imageMapper;
+        this.styleBibleMapper = styleBibleMapper;
+        this.voiceMapper = voiceMapper;
+        this.loreMapper = loreMapper;
+        this.workGuard = workGuard;
+        this.mediaSigner = mediaSigner;
+    }
+
+    /**
+     * 构造视觉定妆服务（兼容单测的默认签名器重载）
+     *
+     * @param groupMapper      定妆图集组 Mapper
+     * @param imageMapper      定妆参考图 Mapper
+     * @param styleBibleMapper 画风圣经 Mapper
+     * @param voiceMapper      角色音色 Mapper
+     * @param loreMapper       设定条目 Mapper
+     * @param workGuard        作品归属守卫
+     */
+    public ScribeCastingServiceImpl(ScribeCastingGroupMapper groupMapper,
+                                    ScribeCastingImageMapper imageMapper,
+                                    ScribeStyleBibleMapper styleBibleMapper,
+                                    ScribeCharacterVoiceMapper voiceMapper,
+                                    ScribeLoreEntryMapper loreMapper,
+                                    ScribeWorkGuard workGuard) {
+        this(groupMapper, imageMapper, styleBibleMapper, voiceMapper, loreMapper, workGuard, new ScribeMediaSigner());
+    }
+
+    /**
      * 批量查询作品下的视觉定妆图集组及其有序参考图，避免 N+1 查询
      *
      * @param workId      作品ID
@@ -122,12 +174,10 @@ public class ScribeCastingServiceImpl implements ScribeCastingService {
         }
 
         List<Long> groupIds = groups.stream().map(ScribeCastingGroup::getId).toList();
-        List<ScribeCastingImage> allImages = imageMapper.selectList(
-                new LambdaQueryWrapper<ScribeCastingImage>()
-                        .eq(ScribeCastingImage::getWorkId, work.getId())
-                        .in(ScribeCastingImage::getGroupId, groupIds)
-                        .orderByAsc(ScribeCastingImage::getSortOrder)
-                        .orderByAsc(ScribeCastingImage::getId));
+        List<ScribeCastingImage> allImages = imageMapper.selectSummaryByGroupIds(work.getId(), groupIds);
+        if (allImages == null) {
+            allImages = Collections.emptyList();
+        }
         Map<Long, List<ScribeCastingImage>> imagesByGroup = allImages.stream()
                 .collect(Collectors.groupingBy(ScribeCastingImage::getGroupId));
 
@@ -742,11 +792,8 @@ public class ScribeCastingServiceImpl implements ScribeCastingService {
      * @return 有序参考图实体列表
      */
     private List<ScribeCastingImage> queryGroupImages(Long workId, Long groupId) {
-        return imageMapper.selectList(new LambdaQueryWrapper<ScribeCastingImage>()
-                .eq(ScribeCastingImage::getWorkId, workId)
-                .eq(ScribeCastingImage::getGroupId, groupId)
-                .orderByAsc(ScribeCastingImage::getSortOrder)
-                .orderByAsc(ScribeCastingImage::getId));
+        List<ScribeCastingImage> list = imageMapper.selectSummaryByGroupIds(workId, List.of(groupId));
+        return list != null ? list : Collections.emptyList();
     }
 
     /**
@@ -820,7 +867,13 @@ public class ScribeCastingServiceImpl implements ScribeCastingService {
     private CastingImageVO toImageVO(ScribeCastingImage img) {
         CastingImageVO vo = new CastingImageVO();
         vo.setId(img.getId() != null ? String.valueOf(img.getId()) : null);
-        vo.setUrl(img.getUrl());
+        // DataURI 存库行改为返回带 HMAC 签名的轻量可缓存二进制直链，避免列表 JSON 传输数 MB Base64
+        String rawUrl = img.getUrl();
+        if (img.getId() != null && (!StringUtils.hasText(rawUrl) || rawUrl.startsWith("data:"))) {
+            vo.setUrl(mediaSigner.castingImageUrl(img.getId()));
+        } else {
+            vo.setUrl(rawUrl);
+        }
         vo.setRole(img.getRole());
         vo.setLabel(img.getLabel());
         vo.setNote(img.getNote());

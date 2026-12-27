@@ -5,19 +5,31 @@ import com.nebula.common.core.exception.BizException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -25,6 +37,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -73,12 +86,32 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
     private final CloseableHttpClient httpClient;
 
     /**
-     * 构造默认 OpenAI 兼容生图网关
+     * 触发自动 JPEG 有损压缩的 PNG 大小阈值（300KB），避免数 MB 无损 PNG 拖慢数据库与页面加载
+     */
+    private static final int PNG_COMPRESS_THRESHOLD_BYTES = 300 * 1024;
+
+    /**
+     * JPEG 压缩画质（0.86 在保留高清细节的同时体积可缩小 12~15 倍）
+     */
+    private static final float JPEG_QUALITY = 0.86f;
+
+    /**
+     * 构造默认 OpenAI 兼容生图网关（配置短空闲回收、连接活性校验与底层 Socket 超时，防止上游长连接僵死）
      *
      * @param properties 生图配置属性
      */
     public RovaOpenAiImageGateway(ScribeImageProperties properties) {
-        this(properties, HttpClients.createDefault());
+        this(properties, HttpClients.custom()
+                .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                        .setDefaultConnectionConfig(ConnectionConfig.custom()
+                                .setConnectTimeout(Timeout.ofSeconds(15))
+                                .setSocketTimeout(Timeout.ofMilliseconds(Math.max(10000, properties.getTimeoutMs())))
+                                .setValidateAfterInactivity(TimeValue.ofSeconds(5))
+                                .build())
+                        .build())
+                .evictExpiredConnections()
+                .evictIdleConnections(TimeValue.ofSeconds(20))
+                .build());
     }
 
     /**
@@ -328,11 +361,12 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
             throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "AI 生图响应缺少 b64_json 与 url 字段");
         }
 
-        int[] dims = detectDimensions(binary.bytes());
-        String dataUri = "data:" + binary.mimeType() + ";base64," + Base64.getEncoder().encodeToString(binary.bytes());
+        BinaryImage optimized = compressIfLargePng(binary);
+        int[] dims = detectDimensions(optimized.bytes());
+        String dataUri = "data:" + optimized.mimeType() + ";base64," + Base64.getEncoder().encodeToString(optimized.bytes());
         return new GeneratedImage(
                 dataUri,
-                binary.mimeType(),
+                optimized.mimeType(),
                 dims != null ? dims[0] : null,
                 dims != null ? dims[1] : null,
                 size,
@@ -341,6 +375,58 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
                 revisedPrompt,
                 costMs
         );
+    }
+
+    /**
+     * 将超大无损 PNG（如 2~4MB 的 948x1659 生图产物）无损尺寸转为高清 JPEG，通常可压缩至 150~220KB
+     *
+     * @param source 原始二进制图片
+     * @return 压缩后的图片；体积较小或转码失败时安全回退原图
+     */
+    private static BinaryImage compressIfLargePng(BinaryImage source) {
+        if (source == null || source.bytes() == null
+                || !"image/png".equalsIgnoreCase(source.mimeType())
+                || source.bytes().length <= PNG_COMPRESS_THRESHOLD_BYTES) {
+            return source;
+        }
+        try {
+            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(source.bytes()));
+            if (decoded == null) {
+                return source;
+            }
+            BufferedImage rgb = new BufferedImage(decoded.getWidth(), decoded.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = rgb.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, decoded.getWidth(), decoded.getHeight());
+            g.drawImage(decoded, 0, 0, null);
+            g.dispose();
+
+            Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+            if (!writers.hasNext()) {
+                return source;
+            }
+            ImageWriter writer = writers.next();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(131072);
+            try (ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
+                writer.setOutput(ios);
+                ImageWriteParam param = writer.getDefaultWriteParam();
+                if (param.canWriteCompressed()) {
+                    param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                    param.setCompressionQuality(JPEG_QUALITY);
+                }
+                writer.write(null, new IIOImage(rgb, null, null), param);
+            } finally {
+                writer.dispose();
+            }
+            byte[] jpegBytes = baos.toByteArray();
+            if (jpegBytes.length > 0 && jpegBytes.length < source.bytes().length) {
+                return new BinaryImage(jpegBytes, "image/jpeg");
+            }
+            return source;
+        } catch (Exception e) {
+            log.debug("自动转码 PNG 为高清 JPEG 失败，回退原始 PNG: {}", e.getMessage());
+            return source;
+        }
     }
 
     /**
