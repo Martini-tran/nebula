@@ -114,10 +114,65 @@ export const fetchStoryboardEpisodes = async (workId: EntityId): Promise<Storybo
     const list = mockEpisodesOf(workId)
       .slice()
       .sort((a, b) => a.episodeNo - b.episodeNo)
-      .map(cloneEpisode)
+      .map((ep) => {
+        const cloned = cloneEpisode(ep)
+        cloned.shotCount = cloned.shots.length
+        cloned.totalDurationSec = cloned.shots.reduce((s, i) => s + i.durationSec, 0)
+        cloned.shotsLoaded = true
+        return cloned
+      })
     return delay(list, 130)
   }
   return get<StoryboardEpisode[]>(`${BASE}/works/${workId}/storyboard/episodes`)
+}
+
+/**
+ * 精简首屏获取某作品的分镜集列表：
+ * 所有分镜集均带回镜头数与累计时长统计，仅展开当前活跃单集的镜头明细，显著降低首屏传输体积。
+ */
+export const fetchStoryboardEpisodesLite = async (
+  workId: EntityId,
+  activeEpisodeId?: string,
+): Promise<StoryboardEpisode[]> => {
+  if (isStoryboardMock()) {
+    const list = mockEpisodesOf(workId)
+      .slice()
+      .sort((a, b) => a.episodeNo - b.episodeNo)
+    const targetId =
+      activeEpisodeId && list.some((ep) => ep.id === activeEpisodeId)
+        ? activeEpisodeId
+        : list[0]?.id
+    const mapped = list.map((ep) => {
+      const cloned = cloneEpisode(ep)
+      const shotCount = cloned.shots.length
+      const totalDurationSec = cloned.shots.reduce((s, i) => s + i.durationSec, 0)
+      if (cloned.id === targetId) {
+        return { ...cloned, shotCount, totalDurationSec, shotsLoaded: true }
+      }
+      return { ...cloned, shots: [], shotCount, totalDurationSec, shotsLoaded: false }
+    })
+    return delay(mapped, 90)
+  }
+  const params: Record<string, string | boolean> = { lite: true }
+  if (activeEpisodeId && /^\d+$/.test(activeEpisodeId)) {
+    params.activeEpisodeId = activeEpisodeId
+  }
+  return get<StoryboardEpisode[]>(`${BASE}/works/${workId}/storyboard/episodes`, { params })
+}
+
+/** 按需获取单个分镜集及其完整有序镜头明细（切换剧集标签时调用） */
+export const fetchStoryboardEpisodeDetail = async (
+  workId: EntityId,
+  episodeId: string,
+): Promise<StoryboardEpisode> => {
+  if (isStoryboardMock()) {
+    const cloned = cloneEpisode(findMockEpisode(workId, episodeId))
+    cloned.shotCount = cloned.shots.length
+    cloned.totalDurationSec = cloned.shots.reduce((s, i) => s + i.durationSec, 0)
+    cloned.shotsLoaded = true
+    return delay(cloned, 80)
+  }
+  return get<StoryboardEpisode>(`${BASE}/works/${workId}/storyboard/episodes/${episodeId}`)
 }
 
 /** 新建分镜集 */

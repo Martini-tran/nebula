@@ -4,15 +4,20 @@ import com.nebula.common.core.constant.HttpStatus;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.ai.ScribeImageGateway;
 import com.nebula.scribe.dto.ImageGenerateRequest;
+import com.nebula.scribe.dto.ShotTakeDTO;
 import com.nebula.scribe.entity.ScribeCastingImage;
+import com.nebula.scribe.entity.ScribeStoryboardShot;
 import com.nebula.scribe.mapper.ScribeCastingImageMapper;
+import com.nebula.scribe.mapper.ScribeStoryboardShotMapper;
 import com.nebula.scribe.media.ScribeMediaSigner;
 import com.nebula.scribe.service.ScribeImageService;
+import com.nebula.scribe.util.JsonLists;
 import com.nebula.scribe.vo.ImageGenerateResultVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -31,6 +36,12 @@ import java.util.Map;
 @Slf4j
 @Service
 public class ScribeImageServiceImpl implements ScribeImageService {
+
+    /**
+     * 抽卡版本池数组反序列化类型引用
+     */
+    private static final TypeReference<List<ShotTakeDTO>> TAKE_LIST = new TypeReference<>() {
+    };
 
     /**
      * 常用短剧画幅到 OpenAI 兼容像素尺寸的映射表
@@ -54,6 +65,11 @@ public class ScribeImageServiceImpl implements ScribeImageService {
     private final ScribeCastingImageMapper castingImageMapper;
 
     /**
+     * 分镜镜头数据访问接口（用于把分镜抽卡首帧签名直链还原为真实 DataURI 供精修改图使用）
+     */
+    private final ScribeStoryboardShotMapper shotMapper;
+
+    /**
      * 站内媒体签名解析器
      */
     private final ScribeMediaSigner mediaSigner;
@@ -63,15 +79,31 @@ public class ScribeImageServiceImpl implements ScribeImageService {
      *
      * @param imageGateway       底层生图网关
      * @param castingImageMapper 定妆图 Mapper
+     * @param shotMapper         分镜镜头 Mapper
      * @param mediaSigner        站内媒体签名器
      */
     @Autowired
     public ScribeImageServiceImpl(ScribeImageGateway imageGateway,
                                   ScribeCastingImageMapper castingImageMapper,
+                                  ScribeStoryboardShotMapper shotMapper,
                                   ScribeMediaSigner mediaSigner) {
         this.imageGateway = imageGateway;
         this.castingImageMapper = castingImageMapper;
+        this.shotMapper = shotMapper;
         this.mediaSigner = mediaSigner;
+    }
+
+    /**
+     * 构造 AI 生图服务（兼容定妆单测重载）
+     *
+     * @param imageGateway       底层生图网关
+     * @param castingImageMapper 定妆图 Mapper
+     * @param mediaSigner        站内媒体签名器
+     */
+    public ScribeImageServiceImpl(ScribeImageGateway imageGateway,
+                                  ScribeCastingImageMapper castingImageMapper,
+                                  ScribeMediaSigner mediaSigner) {
+        this(imageGateway, castingImageMapper, null, mediaSigner);
     }
 
     /**
@@ -80,7 +112,7 @@ public class ScribeImageServiceImpl implements ScribeImageService {
      * @param imageGateway 底层生图网关
      */
     public ScribeImageServiceImpl(ScribeImageGateway imageGateway) {
-        this(imageGateway, null, new ScribeMediaSigner());
+        this(imageGateway, null, null, new ScribeMediaSigner());
     }
 
     /**
@@ -179,20 +211,36 @@ public class ScribeImageServiceImpl implements ScribeImageService {
     }
 
     /**
-     * 若参考图是站内定妆图签名直链，则验签后从数据库还原为原始 DataURI 供上游图生图使用
+     * 若参考图是站内定妆图或分镜抽卡首帧签名直链，则验签后从数据库还原为原始 DataURI 供上游图生图使用
      *
      * @param rawRef 前端或 MCP 传入的参考图地址
      * @return 解析后的可用地址或 DataURI
      */
     private String resolveInternalReferenceUrl(String rawRef) {
-        if (castingImageMapper == null || mediaSigner == null) {
+        if (mediaSigner == null) {
             return rawRef;
         }
-        Long imageId = mediaSigner.extractVerifiedCastingImageId(rawRef);
-        if (imageId == null) {
-            return rawRef;
+        if (castingImageMapper != null) {
+            Long imageId = mediaSigner.extractVerifiedCastingImageId(rawRef);
+            if (imageId != null) {
+                ScribeCastingImage entity = castingImageMapper.selectById(imageId);
+                return (entity != null && StringUtils.hasText(entity.getUrl())) ? entity.getUrl() : rawRef;
+            }
         }
-        ScribeCastingImage entity = castingImageMapper.selectById(imageId);
-        return (entity != null && StringUtils.hasText(entity.getUrl())) ? entity.getUrl() : rawRef;
+        if (shotMapper != null) {
+            ScribeMediaSigner.ShotTakeRef takeRef = mediaSigner.extractVerifiedShotTake(rawRef);
+            if (takeRef != null) {
+                ScribeStoryboardShot shot = shotMapper.selectById(takeRef.shotId());
+                if (shot != null && StringUtils.hasText(shot.getTakes())) {
+                    List<ShotTakeDTO> takes = JsonLists.readObjects(shot.getTakes(), TAKE_LIST);
+                    for (ShotTakeDTO take : takes) {
+                        if (takeRef.takeId().equals(take.getId()) && StringUtils.hasText(take.getImageUrl())) {
+                            return take.getImageUrl();
+                        }
+                    }
+                }
+            }
+        }
+        return rawRef;
     }
 }

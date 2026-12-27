@@ -194,6 +194,12 @@ export interface StoryboardEpisode {
   climax?: string | null
   cliffhanger?: string | null
   shots: StoryboardShot[]
+  /** 本集镜头总数（精简首屏模式下未展开 shots 时也可展示统计） */
+  shotCount?: number
+  /** 本集累计总时长（秒，精简首屏模式下由后端直接聚合返回） */
+  totalDurationSec?: number
+  /** 本集镜头明细是否已加载完成（false 表示待按需加载） */
+  shotsLoaded?: boolean
   updateTime?: string | null
 }
 

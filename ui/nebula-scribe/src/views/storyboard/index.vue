@@ -8,7 +8,7 @@
  * - 右侧：故事板卡片 / 导演分镜表 / 动态预演（Animatic）三视图
  * - 抽屉精修：镜间连续性、台词语速测算、角色/场景定妆组绑定、一键拼装 Prompt 与多版本抽卡池（Takes）
  */
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
@@ -19,8 +19,6 @@ import {
   ElPopconfirm,
   ElSegmented,
   ElSelect,
-  ElTable,
-  ElTableColumn,
   ElTag,
   ElTooltip,
 } from 'element-plus'
@@ -38,7 +36,8 @@ import {
   createStoryboardEpisode,
   deleteStoryboardEpisode,
   estimateDialogueSeconds,
-  fetchStoryboardEpisodes,
+  fetchStoryboardEpisodeDetail,
+  fetchStoryboardEpisodesLite,
   formatShotCode,
   getSelectedTake,
   runPacingDiagnostics,
@@ -46,20 +45,11 @@ import {
   updateStoryboardEpisode,
 } from '../../api/storyboard'
 import StateBlock from '../../components/StateBlock.vue'
-import ImageRefineDialog, {
-  type ImageRefineApplyPayload,
-  type RefineExtraReference,
+import type {
+  ImageRefineApplyPayload,
+  RefineExtraReference,
 } from '../../components/ImageRefineDialog.vue'
-import PlotArcChart from './components/PlotArcChart.vue'
-import NovelSourcePanel from './components/NovelSourcePanel.vue'
-import AnimaticPlayer from './components/AnimaticPlayer.vue'
-import ShotInspectorDrawer from './components/ShotInspectorDrawer.vue'
-import EpisodeFormDialog from './components/EpisodeFormDialog.vue'
-import StoryboardExportDialog from './components/StoryboardExportDialog.vue'
-import ProductionCostDialog from './components/ProductionCostDialog.vue'
-import BatchGenerateKeyframesDialog, {
-  type BatchKeyframeGeneratedEvent,
-} from './components/BatchGenerateKeyframesDialog.vue'
+import type { BatchKeyframeGeneratedEvent } from './components/BatchGenerateKeyframesDialog.vue'
 import { fetchWorkDistributionConfig } from '../../api/episode'
 import type { ChapterDetail, ChapterListItem, EntityId, WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
@@ -84,13 +74,38 @@ import {
   type StoryboardShot,
 } from '../../types/storyboard'
 
+// 异步按需拆分重型图表、抽屉、弹窗与次视图，缩小分镜台首屏 JS 体积
+const PlotArcChart = defineAsyncComponent(() => import('./components/PlotArcChart.vue'))
+const NovelSourcePanel = defineAsyncComponent(() => import('./components/NovelSourcePanel.vue'))
+const StoryboardTableView = defineAsyncComponent(() => import('./components/StoryboardTableView.vue'))
+const AnimaticPlayer = defineAsyncComponent(() => import('./components/AnimaticPlayer.vue'))
+const ShotInspectorDrawer = defineAsyncComponent(() => import('./components/ShotInspectorDrawer.vue'))
+const EpisodeFormDialog = defineAsyncComponent(() => import('./components/EpisodeFormDialog.vue'))
+const StoryboardExportDialog = defineAsyncComponent(() => import('./components/StoryboardExportDialog.vue'))
+const ProductionCostDialog = defineAsyncComponent(() => import('./components/ProductionCostDialog.vue'))
+const BatchGenerateKeyframesDialog = defineAsyncComponent(
+  () => import('./components/BatchGenerateKeyframesDialog.vue'),
+)
+const ImageRefineDialog = defineAsyncComponent(() => import('../../components/ImageRefineDialog.vue'))
+
 const route = useRoute()
 const router = useRouter()
 
 const LAST_WORK_KEY = 'nebula-scribe:storyboard-work'
 const queryOf = (key: string) => (typeof route.query[key] === 'string' ? route.query[key] : '')
 
-const workId = computed(() => queryOf('workId'))
+const readRememberedWorkId = () => {
+  if (typeof window === 'undefined') return ''
+  try {
+    return localStorage.getItem(LAST_WORK_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const rememberedWorkId = ref(readRememberedWorkId())
+/** 优先取路由 workId，其次立即复用本地记忆作品ID，实现与作品列表并行加载，消除串行瀑布 */
+const workId = computed(() => queryOf('workId') || rememberedWorkId.value)
 const queryEpisodeId = computed(() => queryOf('episodeId'))
 const queryShotId = computed(() => queryOf('shotId'))
 
@@ -104,22 +119,28 @@ const currentWork = computed(() => works.value.find((w) => String(w.id) === work
 
 const ensureWork = () => {
   if (!works.value.length) return
-  if (workId.value && works.value.some((w) => String(w.id) === workId.value)) {
+  const routeWorkId = queryOf('workId')
+  if (routeWorkId && works.value.some((w) => String(w.id) === routeWorkId)) {
+    rememberedWorkId.value = routeWorkId
     try {
-      localStorage.setItem(LAST_WORK_KEY, workId.value)
+      localStorage.setItem(LAST_WORK_KEY, routeWorkId)
     } catch {
       // ignore
     }
     return
   }
-  let remembered = ''
+  const remembered = readRememberedWorkId()
+  const fallback = works.value.find((w) => String(w.id) === remembered) ?? works.value[0]!
+  const nextId = String(fallback.id)
+  rememberedWorkId.value = nextId
   try {
-    remembered = localStorage.getItem(LAST_WORK_KEY) ?? ''
+    localStorage.setItem(LAST_WORK_KEY, nextId)
   } catch {
     // ignore
   }
-  const fallback = works.value.find((w) => String(w.id) === remembered) ?? works.value[0]!
-  router.replace({ query: { ...route.query, workId: String(fallback.id) } })
+  if (routeWorkId !== nextId) {
+    router.replace({ query: { ...route.query, workId: nextId } })
+  }
 }
 
 const loadWorks = async () => {
@@ -138,10 +159,16 @@ const loadWorks = async () => {
 
 const onPickWork = (nextId: string) => {
   if (!nextId || nextId === workId.value) return
+  rememberedWorkId.value = nextId
+  try {
+    localStorage.setItem(LAST_WORK_KEY, nextId)
+  } catch {
+    // ignore
+  }
   router.replace({ query: { workId: nextId } })
 }
 
-// ----------------------------------------------------------------- 全量关联数据
+// ----------------------------------------------------------------- 全量关联数据（分阶段渐进加载）
 
 const episodes = ref<StoryboardEpisode[]>([])
 const chapters = ref<ChapterListItem[]>([])
@@ -151,12 +178,15 @@ const castingGroups = ref<CharacterImageGroup[]>([])
 const voices = ref<CharacterVoiceProfile[]>([])
 const styleBible = ref<WorkStyleBible | null>(null)
 const plannedEpisodes = ref(24)
+const distConfigLoadedForWork = ref('')
 
 const loading = ref(false)
 const loadFailed = ref(false)
+const episodeLoading = ref(false)
 
 const selectedEpisodeId = ref('')
 const selectedShotId = ref('')
+let lastLoadedWorkId = ''
 
 const viewMode = ref<'board' | 'table' | 'animatic'>('board')
 const viewModeOptions = [
@@ -172,25 +202,81 @@ const groupMap = computed(() => new Map(castingGroups.value.map((g) => [g.id, g]
 const timelineMap = computed(() => new Map(timelineEvents.value.map((t) => [String(t.id), t])))
 const chapterMap = computed(() => new Map(chapters.value.map((c) => [String(c.id), c])))
 
+/** 预构建资产主参考图索引，避免卡片渲染期 O(N*M) 重复遍历定妆组 */
+const characterPrimaryImageMap = computed(() => {
+  const map = new Map<string, string>()
+  const byChar = new Map<string, CharacterImageGroup[]>()
+  for (const g of castingGroups.value) {
+    const key = String(g.characterId)
+    const list = byChar.get(key)
+    if (list) list.push(g)
+    else byChar.set(key, [g])
+  }
+  byChar.forEach((groups, charKey) => {
+    const sorted = groups.length > 1
+      ? groups.slice().sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)))
+      : groups
+    for (const grp of sorted) {
+      const img = grp.images.find((i) => i.isPrimary) ?? grp.images[0]
+      if (img?.url) {
+        map.set(charKey, img.url)
+        break
+      }
+    }
+  })
+  return map
+})
+
+const episodeTabItems = computed(() =>
+  episodes.value.map((ep) => {
+    const loaded = ep.shotsLoaded !== false
+    return {
+      ep,
+      shotCount: loaded ? ep.shots.length : (ep.shotCount ?? ep.shots.length),
+      durationSec: loaded
+        ? ep.shots.reduce((sum, s) => sum + s.durationSec, 0)
+        : (ep.totalDurationSec ?? 0),
+    }
+  }),
+)
+
 const activeEpisode = computed(
   () => episodes.value.find((ep) => ep.id === selectedEpisodeId.value) ?? null,
 )
 
 const activeShots = computed(() => activeEpisode.value?.shots ?? [])
 
+/** 预计算故事板卡片渲染所需的派生态，消除模板中重复调用 getSelectedTake / speechCheckOf */
+const shotCardItems = computed(() =>
+  activeShots.value.map((shot, idx) => ({
+    shot,
+    idx,
+    code: formatShotCode(idx),
+    selectedTake: getSelectedTake(shot),
+    speechCheck: estimateDialogueSeconds(shot, voices.value),
+  })),
+)
+
 const diagnostics = computed(() =>
-  activeEpisode.value ? runPacingDiagnostics(activeEpisode.value, voices.value) : [],
+  activeEpisode.value && activeEpisode.value.shotsLoaded !== false
+    ? runPacingDiagnostics(activeEpisode.value, voices.value)
+    : [],
 )
 
 const totalDurationSec = computed(() =>
   activeShots.value.reduce((sum, s) => sum + s.durationSec, 0),
 )
 
-// ----------------------------------------------------------------- 左侧原文章节加载
+// ----------------------------------------------------------------- 左侧原文章节加载（仅展开时按需拉取并缓存）
 
 const activeChapterId = ref<EntityId | null>(null)
 const chapterDetail = ref<ChapterDetail | null>(null)
 const chapterLoading = ref(false)
+const chapterCache = new Map<string, ChapterDetail>()
+
+const shouldLoadChapter = computed(
+  () => showNovelPanel.value && viewMode.value !== 'animatic',
+)
 
 const syncDefaultChapter = () => {
   const ep = activeEpisode.value
@@ -201,49 +287,114 @@ const syncDefaultChapter = () => {
 }
 
 watch(
-  [workId, activeChapterId],
-  async ([wId, cId]) => {
+  [workId, activeChapterId, shouldLoadChapter],
+  async ([wId, cId, needLoad]) => {
     if (!wId || !cId) {
       chapterDetail.value = null
       return
     }
+    const cacheKey = `${wId}:${cId}`
+    const cached = chapterCache.get(cacheKey)
+    if (cached) {
+      chapterDetail.value = cached
+      return
+    }
+    if (!needLoad) {
+      return
+    }
     chapterLoading.value = true
     try {
-      chapterDetail.value = await fetchChapter(wId, cId)
+      const detail = await fetchChapter(wId, cId)
+      chapterCache.set(cacheKey, detail)
+      if (workId.value === wId && String(activeChapterId.value ?? '') === String(cId)) {
+        chapterDetail.value = detail
+      }
     } catch {
-      chapterDetail.value = null
+      if (workId.value === wId && String(activeChapterId.value ?? '') === String(cId)) {
+        chapterDetail.value = null
+      }
     } finally {
-      chapterLoading.value = false
+      if (workId.value === wId && String(activeChapterId.value ?? '') === String(cId)) {
+        chapterLoading.value = false
+      }
     }
   },
   { immediate: true },
 )
 
-const loadBundle = async () => {
+/**
+ * 渐进式加载当前作品数据：
+ * - 第一阶段（关键路径）：仅等待精简分镜集（活跃集带镜头明细，其余集仅统计），立刻解除首屏加载态
+ * - 第二阶段（并行无阻塞）：目录、设定、时间线、定妆、音色与画风圣经同步回填，不拖慢首帧可见时间
+ * - 第三阶段（按需懒加载）：发行配置仅在打开成本估算弹窗时请求；章节正文仅在展开原文栏时请求
+ */
+const loadBundle = async (force = false) => {
   const id = workId.value
   if (!id) return
+  if (!force && id === lastLoadedWorkId && (loading.value || episodes.value.length > 0)) {
+    return
+  }
+  lastLoadedWorkId = id
   loading.value = true
   loadFailed.value = false
+  episodeLoading.value = false
+  distConfigLoadedForWork.value = ''
+
+  // 立即并行触发第二阶段辅助元数据，不阻塞首屏分镜墙渲染
+  void fetchToc(id)
+    .then((toc) => {
+      if (workId.value !== id) return
+      chapters.value = toc.chapters
+      syncDefaultChapter()
+    })
+    .catch(() => {
+      if (workId.value === id) chapters.value = []
+    })
+
+  void fetchLoreEntries(id)
+    .then((lore) => {
+      if (workId.value === id) loreEntries.value = lore
+    })
+    .catch(() => {
+      if (workId.value === id) loreEntries.value = []
+    })
+
+  void fetchTimelineEvents(id)
+    .then((tls) => {
+      if (workId.value === id) timelineEvents.value = tls
+    })
+    .catch(() => {
+      if (workId.value === id) timelineEvents.value = []
+    })
+
+  void fetchCharacterImageGroups(id)
+    .then((groups) => {
+      if (workId.value === id) castingGroups.value = groups
+    })
+    .catch(() => {
+      if (workId.value === id) castingGroups.value = []
+    })
+
+  void fetchCharacterVoices(id)
+    .then((voiceList) => {
+      if (workId.value === id) voices.value = voiceList
+    })
+    .catch(() => {
+      if (workId.value === id) voices.value = []
+    })
+
+  void fetchWorkStyleBible(id)
+    .then((bible) => {
+      if (workId.value === id) styleBible.value = bible
+    })
+    .catch(() => {
+      if (workId.value === id) styleBible.value = null
+    })
+
   try {
-    const [eps, toc, lore, tls, groups, voiceList, bible, distCfg] = await Promise.all([
-      fetchStoryboardEpisodes(id),
-      fetchToc(id).catch(() => ({ volumes: [], chapters: [] })),
-      fetchLoreEntries(id).catch(() => []),
-      fetchTimelineEvents(id).catch(() => []),
-      fetchCharacterImageGroups(id).catch(() => []),
-      fetchCharacterVoices(id).catch(() => []),
-      fetchWorkStyleBible(id).catch(() => null),
-      fetchWorkDistributionConfig(id).catch(() => null),
-    ])
+    const eps = await fetchStoryboardEpisodesLite(id, queryEpisodeId.value || undefined)
     if (workId.value !== id) return
     episodes.value = eps
-    chapters.value = toc.chapters
-    loreEntries.value = lore
-    timelineEvents.value = tls
-    castingGroups.value = groups
-    voices.value = voiceList
-    styleBible.value = bible
-    plannedEpisodes.value = distCfg?.plannedTotalEpisodes ?? 24
 
     const epTarget =
       queryEpisodeId.value && eps.some((e) => e.id === queryEpisodeId.value)
@@ -259,9 +410,37 @@ const loadBundle = async () => {
 
     syncDefaultChapter()
   } catch {
-    if (workId.value === id) loadFailed.value = true
+    if (workId.value === id) {
+      lastLoadedWorkId = ''
+      loadFailed.value = true
+    }
   } finally {
     if (workId.value === id) loading.value = false
+  }
+}
+
+/** 切换至尚未展开镜头明细的分镜集时按需拉取单集完整镜头 */
+const ensureEpisodeShotsLoaded = async (ep: StoryboardEpisode) => {
+  if (ep.shotsLoaded !== false) return
+  const targetWorkId = workId.value
+  const targetEpId = ep.id
+  if (!targetWorkId || !targetEpId) return
+  episodeLoading.value = true
+  try {
+    const full = await fetchStoryboardEpisodeDetail(targetWorkId, targetEpId)
+    if (workId.value !== targetWorkId) return
+    replaceEpisodeInState(full)
+    if (selectedEpisodeId.value === targetEpId) {
+      selectedShotId.value = full.shots[0]?.id ?? ''
+    }
+  } catch {
+    if (workId.value === targetWorkId && selectedEpisodeId.value === targetEpId) {
+      ElMessage.error(`加载「${ep.title}」镜头失败`)
+    }
+  } finally {
+    if (selectedEpisodeId.value === targetEpId || workId.value !== targetWorkId) {
+      episodeLoading.value = false
+    }
   }
 }
 
@@ -269,17 +448,25 @@ watch(selectedEpisodeId, () => {
   const ep = activeEpisode.value
   if (!ep) {
     selectedShotId.value = ''
+    episodeLoading.value = false
     return
   }
-  if (!ep.shots.some((s) => s.id === selectedShotId.value)) {
-    selectedShotId.value = ep.shots[0]?.id ?? ''
+  if (ep.shotsLoaded === false) {
+    selectedShotId.value = ''
+    void ensureEpisodeShotsLoaded(ep)
+  } else {
+    episodeLoading.value = false
+    if (!ep.shots.some((s) => s.id === selectedShotId.value)) {
+      selectedShotId.value = ep.shots[0]?.id ?? ''
+    }
   }
   syncDefaultChapter()
 })
 
 watch(
   workId,
-  () => {
+  (nextId) => {
+    if (!nextId) return
     ensureWork()
     void loadBundle()
   },
@@ -291,6 +478,7 @@ void loadWorks()
 // ----------------------------------------------------------------- 分镜集 CRUD
 
 const epDialogOpen = ref(false)
+const epDialogMounted = ref(false)
 const epSaving = ref(false)
 const editingEpisode = ref<StoryboardEpisode | null>(null)
 
@@ -300,18 +488,29 @@ const nextEpisodeNo = computed(() =>
 
 const openCreateEpisode = () => {
   editingEpisode.value = null
+  epDialogMounted.value = true
   epDialogOpen.value = true
 }
 
 const openEditEpisode = (ep: StoryboardEpisode) => {
   editingEpisode.value = ep
+  epDialogMounted.value = true
   epDialogOpen.value = true
 }
 
 const replaceEpisodeInState = (updated: StoryboardEpisode) => {
-  const idx = episodes.value.findIndex((e) => e.id === updated.id)
-  if (idx === -1) episodes.value.push(updated)
-  else episodes.value.splice(idx, 1, updated)
+  const normalized: StoryboardEpisode = {
+    ...updated,
+    shotCount: updated.shotsLoaded === false ? updated.shotCount : updated.shots.length,
+    totalDurationSec:
+      updated.shotsLoaded === false
+        ? updated.totalDurationSec
+        : updated.shots.reduce((sum, s) => sum + s.durationSec, 0),
+    shotsLoaded: updated.shotsLoaded ?? true,
+  }
+  const idx = episodes.value.findIndex((e) => e.id === normalized.id)
+  if (idx === -1) episodes.value.push(normalized)
+  else episodes.value.splice(idx, 1, normalized)
   episodes.value.sort((a, b) => a.episodeNo - b.episodeNo)
 }
 
@@ -550,6 +749,7 @@ const removeShot = async (shotId: string) => {
 // ----------------------------------------------------------------- 精修抽屉 & 导出
 
 const inspectorOpen = ref(false)
+const inspectorMounted = ref(false)
 
 const inspectedIndex = computed(() =>
   activeShots.value.findIndex((s) => s.id === selectedShotId.value),
@@ -563,6 +763,7 @@ const inspectedCode = computed(() =>
 
 const openInspector = (shotId: string) => {
   selectedShotId.value = shotId
+  inspectorMounted.value = true
   inspectorOpen.value = true
 }
 
@@ -573,8 +774,39 @@ const onSaveShot = async (updated: StoryboardShot) => {
 }
 
 const exportOpen = ref(false)
+const exportMounted = ref(false)
 const costOpen = ref(false)
+const costMounted = ref(false)
 const batchGenOpen = ref(false)
+const batchGenMounted = ref(false)
+
+const openExportDialog = () => {
+  exportMounted.value = true
+  exportOpen.value = true
+}
+
+const openCostDialog = () => {
+  costMounted.value = true
+  costOpen.value = true
+  const id = workId.value
+  if (id && distConfigLoadedForWork.value !== id) {
+    distConfigLoadedForWork.value = id
+    void fetchWorkDistributionConfig(id)
+      .then((cfg) => {
+        if (workId.value === id && cfg?.plannedTotalEpisodes) {
+          plannedEpisodes.value = cfg.plannedTotalEpisodes
+        }
+      })
+      .catch(() => {
+        // 保持默认值
+      })
+  }
+}
+
+const openBatchGenDialog = () => {
+  batchGenMounted.value = true
+  batchGenOpen.value = true
+}
 
 /** 串行落库锁：多线程并发生成完成时按顺序合并写盘，避免并发保存互相覆盖 */
 let persistChain: Promise<void> = Promise.resolve()
@@ -640,8 +872,6 @@ const STATUS_TAG_TYPE: Record<ShotStatus, 'info' | 'warning' | 'primary' | 'succ
   approved: 'success',
 }
 
-const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, voices.value)
-
 // ----------------------------------------------------------------- 大图放大预览（ElImageViewer）
 
 const viewerOpen = ref(false)
@@ -678,6 +908,7 @@ const onCardMediaClick = (shot: StoryboardShot) => {
 // ----------------------------------------------------------------- 基于当前首帧「以图改图 / 精修重绘」
 
 const refineOpen = ref(false)
+const refineMounted = ref(false)
 const refiningShotId = ref('')
 const refiningSourceUrl = ref('')
 const refiningSourceLabel = ref('')
@@ -748,6 +979,7 @@ const openShotRefine = (shot: StoryboardShot) => {
   refiningShotId.value = shot.id
   refiningSourceUrl.value = take.imageUrl
   refiningSourceLabel.value = take.label || '当前选定首帧'
+  refineMounted.value = true
   refineOpen.value = true
 }
 
@@ -790,11 +1022,12 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           串联小说原文段落、时间线剧情走势与视觉定妆资产，完成短剧拆镜、节奏校验与生视频任务导出。
         </p>
       </div>
-      <div v-if="works.length" class="head__actions">
+      <div v-if="works.length || workId" class="head__actions">
         <ElSelect
           :model-value="workId"
           class="work-picker"
           filterable
+          :loading="worksLoading"
           placeholder="选择作品"
           aria-label="当前作品"
           @update:model-value="(val) => onPickWork(String(val))"
@@ -805,27 +1038,27 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           <ElOption v-for="item in works" :key="item.id" :label="item.title" :value="String(item.id)" />
         </ElSelect>
 
-        <ElButton :disabled="!activeEpisode" @click="exportOpen = true">
+        <ElButton :disabled="!activeEpisode || episodeLoading" @click="openExportDialog">
           <Icon icon="lucide:download" class="btn-icon" />
           导出工程 / SRT
         </ElButton>
-        <ElButton type="primary" :disabled="!currentWork" @click="openCreateEpisode">
+        <ElButton type="primary" :disabled="!workId" @click="openCreateEpisode">
           <Icon icon="lucide:clapperboard" class="btn-icon" />
           新建分镜集
         </ElButton>
       </div>
     </header>
 
-    <StateBlock v-if="worksLoading" state="loading" />
+    <StateBlock v-if="worksLoading && !workId" state="loading" />
     <StateBlock
-      v-else-if="worksFailed"
+      v-else-if="worksFailed && !workId"
       state="error"
       description="加载作品列表失败。"
       action-label="重试"
       @action="loadWorks"
     />
     <StateBlock
-      v-else-if="works.length === 0"
+      v-else-if="!worksLoading && !worksFailed && works.length === 0"
       state="empty"
       title="还没有作品"
       description="先创建一部作品并写好章节，再回来拆分短剧分镜。"
@@ -840,7 +1073,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
         state="error"
         description="加载分镜数据失败。"
         action-label="重试"
-        @action="loadBundle"
+        @action="() => loadBundle(true)"
       />
       <StateBlock
         v-else-if="episodes.length === 0"
@@ -856,16 +1089,16 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
         <div class="ep-bar">
           <div class="ep-tabs" role="tablist" aria-label="分镜剧集列表">
             <button
-              v-for="ep in episodes"
-              :key="ep.id"
+              v-for="tab in episodeTabItems"
+              :key="tab.ep.id"
               type="button"
               role="tab"
-              :aria-selected="ep.id === selectedEpisodeId"
-              :class="['ep-tab', { 'ep-tab--active': ep.id === selectedEpisodeId }]"
-              @click="selectedEpisodeId = ep.id"
+              :aria-selected="tab.ep.id === selectedEpisodeId"
+              :class="['ep-tab', { 'ep-tab--active': tab.ep.id === selectedEpisodeId }]"
+              @click="selectedEpisodeId = tab.ep.id"
             >
-              <strong>{{ ep.title }}</strong>
-              <span>{{ ep.shots.length }} 镜 · {{ ep.shots.reduce((s, i) => s + i.durationSec, 0) }}s · {{ ep.aspectRatio }}</span>
+              <strong>{{ tab.ep.title }}</strong>
+              <span>{{ tab.shotCount }} 镜 · {{ tab.durationSec }}s · {{ tab.ep.aspectRatio }}</span>
             </button>
           </div>
 
@@ -962,7 +1195,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
             <span class="toolbar__stat">
               共 {{ activeShots.length }} 镜 · 总计 {{ totalDurationSec }}s / 目标 {{ activeEpisode.targetDurationSec }}s
             </span>
-            <ElButton size="small" plain @click="costOpen = true">
+            <ElButton size="small" plain :disabled="episodeLoading" @click="openCostDialog">
               <Icon icon="lucide:calculator" class="btn-icon" />
               成本预估 ¥{{ quickEstimatedCost }}
             </ElButton>
@@ -970,13 +1203,13 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
               size="small"
               type="primary"
               plain
-              :disabled="activeShots.length === 0"
-              @click="batchGenOpen = true"
+              :disabled="activeShots.length === 0 || episodeLoading"
+              @click="openBatchGenDialog"
             >
               <Icon icon="lucide:zap" class="btn-icon" />
               批量并发生首帧
             </ElButton>
-            <ElButton size="small" type="primary" @click="addBlankShot">
+            <ElButton size="small" type="primary" :disabled="episodeLoading" @click="addBlankShot">
               <Icon icon="lucide:plus" class="btn-icon" />
               新增镜头
             </ElButton>
@@ -1001,8 +1234,10 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           />
 
           <div class="stage">
+            <StateBlock v-if="episodeLoading" state="loading" />
+
             <!-- 视图 1：故事板卡片墙 -->
-            <template v-if="viewMode === 'board'">
+            <template v-else-if="viewMode === 'board'">
               <StateBlock
                 v-if="activeShots.length === 0"
                 state="empty"
@@ -1014,25 +1249,26 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
               <div v-else class="shot-grid">
                 <article
-                  v-for="(shot, idx) in activeShots"
+                  v-for="{ shot, idx, code, selectedTake, speechCheck } in shotCardItems"
                   :key="shot.id"
                   :class="['shot-card surface', { 'shot-card--active': shot.id === selectedShotId }]"
                   @click="selectedShotId = shot.id"
                 >
                   <div
-                    :class="['shot-card__media', { 'shot-card__media--zoomable': Boolean(getSelectedTake(shot)?.imageUrl) }]"
-                    :title="getSelectedTake(shot)?.imageUrl ? '点击放大查看首帧大图' : '点击进入镜头精修'"
+                    :class="['shot-card__media', { 'shot-card__media--zoomable': Boolean(selectedTake?.imageUrl) }]"
+                    :title="selectedTake?.imageUrl ? '点击放大查看首帧大图' : '点击进入镜头精修'"
                     @click.stop="onCardMediaClick(shot)"
                   >
                     <img
-                      v-if="getSelectedTake(shot)?.imageUrl"
-                      :src="getSelectedTake(shot)!.imageUrl"
+                      v-if="selectedTake?.imageUrl"
+                      :src="selectedTake.imageUrl"
                       :alt="shot.visualAction"
                       loading="lazy"
+                      decoding="async"
                     />
                     <video
-                      v-else-if="getSelectedTake(shot)?.videoUrl"
-                      :src="getSelectedTake(shot)?.videoUrl || undefined"
+                      v-else-if="selectedTake?.videoUrl"
+                      :src="selectedTake.videoUrl || undefined"
                       muted
                       playsinline
                       preload="metadata"
@@ -1044,16 +1280,16 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                     </div>
 
                     <div class="shot-card__badges">
-                      <ElTag size="small" type="primary" effect="dark">{{ formatShotCode(idx) }}</ElTag>
+                      <ElTag size="small" type="primary" effect="dark">{{ code }}</ElTag>
                       <ElTag size="small" :type="BEAT_TAG_TYPE[shot.beatType]" effect="dark">
                         {{ PLOT_BEAT_LABEL[shot.beatType] }}
                       </ElTag>
-                      <ElTag v-if="getSelectedTake(shot)?.videoUrl" size="small" type="success" effect="dark">
+                      <ElTag v-if="selectedTake?.videoUrl" size="small" type="success" effect="dark">
                         视频
                       </ElTag>
                     </div>
 
-                    <div v-if="getSelectedTake(shot)?.imageUrl" class="shot-card__media-ops">
+                    <div v-if="selectedTake?.imageUrl" class="shot-card__media-ops">
                       <button
                         type="button"
                         class="shot-card__media-btn"
@@ -1112,12 +1348,12 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                           · {{ VOICE_MODE_LABEL[shot.voiceMode] }}
                         </span>
                         <ElTag
-                          v-if="speechCheckOf(shot).isOverrun"
+                          v-if="speechCheck.isOverrun"
                           size="small"
                           type="danger"
                           effect="dark"
                         >
-                          超速 {{ speechCheckOf(shot).estimatedSec }}s
+                          超速 {{ speechCheck.estimatedSec }}s
                         </ElTag>
                       </div>
                       <p>“{{ shot.dialogue }}”</p>
@@ -1133,9 +1369,11 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                           placement="top"
                         >
                           <img
-                            v-if="getCharacterPrimaryImageUrl(castingGroups, b.characterId)"
-                            :src="getCharacterPrimaryImageUrl(castingGroups, b.characterId)!"
+                            v-if="characterPrimaryImageMap.get(String(b.characterId))"
+                            :src="characterPrimaryImageMap.get(String(b.characterId))!"
                             class="mini-avatar"
+                            loading="lazy"
+                            decoding="async"
                             alt=""
                           />
                           <span v-else class="mini-avatar mini-avatar--text">
@@ -1196,94 +1434,16 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
               </div>
             </template>
 
-            <!-- 视图 2：导演分镜表 -->
-            <div v-else-if="viewMode === 'table'" class="table-wrap surface">
-              <ElTable :data="activeShots" row-key="id" style="width: 100%">
-                <ElTableColumn label="镜号" width="60">
-                  <template #default="{ $index }">
-                    <strong>{{ formatShotCode($index) }}</strong>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="首帧" width="70">
-                  <template #default="{ row }">
-                    <button
-                      v-if="getSelectedTake(row as StoryboardShot)?.imageUrl"
-                      type="button"
-                      class="tbl-thumb-btn"
-                      title="点击放大查看首帧"
-                      aria-label="放大查看首帧"
-                      @click.stop="openShotImagePreview((row as StoryboardShot).id)"
-                    >
-                      <img
-                        :src="getSelectedTake(row as StoryboardShot)!.imageUrl"
-                        class="tbl-thumb"
-                        alt=""
-                      />
-                      <span class="tbl-thumb-btn__mask" aria-hidden="true">
-                        <Icon icon="lucide:zoom-in" />
-                      </span>
-                    </button>
-                    <span v-else class="tbl-thumb tbl-thumb--empty">-</span>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="节拍 / 张力" width="106">
-                  <template #default="{ row }">
-                    <div class="tbl-stack">
-                      <ElTag size="small" :type="BEAT_TAG_TYPE[row.beatType as PlotBeatType]" effect="plain">
-                        {{ PLOT_BEAT_LABEL[row.beatType as PlotBeatType] }}
-                      </ElTag>
-                      <small>张力 {{ row.tension }}/5</small>
-                    </div>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="镜头语言 & 续接" width="132">
-                  <template #default="{ row }">
-                    <div class="tbl-stack">
-                      <span>{{ SHOT_SIZE_LABEL[row.shotSize as keyof typeof SHOT_SIZE_LABEL] }} · {{ CAMERA_MOVE_LABEL[row.cameraMove as keyof typeof CAMERA_MOVE_LABEL] }}</span>
-                      <small>{{ CONTINUITY_LABEL[row.continuity as keyof typeof CONTINUITY_LABEL] }}</small>
-                    </div>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="时长 / 语速" width="96">
-                  <template #default="{ row }">
-                    <div class="tbl-stack">
-                      <strong>{{ row.durationSec }}s</strong>
-                      <ElTag
-                        v-if="speechCheckOf(row as StoryboardShot).isOverrun"
-                        size="small"
-                        type="danger"
-                        effect="plain"
-                      >
-                        超速 {{ speechCheckOf(row as StoryboardShot).estimatedSec }}s
-                      </ElTag>
-                      <small v-else>{{ VOICE_MODE_LABEL[row.voiceMode as keyof typeof VOICE_MODE_LABEL] }}</small>
-                    </div>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="画面动作 & 台词" min-width="210">
-                  <template #default="{ row }">
-                    <p class="tbl-action">{{ row.visualAction || '—' }}</p>
-                    <p v-if="row.dialogue && row.voiceMode !== 'silent'" class="tbl-dial">
-                      “{{ row.dialogue }}”
-                    </p>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="状态" width="88">
-                  <template #default="{ row }">
-                    <ElTag size="small" :type="STATUS_TAG_TYPE[row.status as ShotStatus]" effect="plain">
-                      {{ SHOT_STATUS_LABEL[row.status as ShotStatus] }}
-                    </ElTag>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn label="操作" width="68" fixed="right">
-                  <template #default="{ row }">
-                    <ElButton size="small" type="primary" link @click="openInspector(row.id)">精修</ElButton>
-                  </template>
-                </ElTableColumn>
-              </ElTable>
-            </div>
+            <!-- 视图 2：导演分镜表（异步懒加载） -->
+            <StoryboardTableView
+              v-else-if="viewMode === 'table'"
+              :shots="activeShots"
+              :voices="voices"
+              @preview-image="openShotImagePreview"
+              @open-inspector="openInspector"
+            />
 
-            <!-- 视图 3：有声动态预演（Animatic） -->
+            <!-- 视图 3：有声动态预演（Animatic，异步懒加载） -->
             <AnimaticPlayer
               v-else
               :episode="activeEpisode"
@@ -1296,8 +1456,9 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
       </template>
     </template>
 
-    <!-- 单镜深度精修抽屉 -->
+    <!-- 单镜深度精修抽屉（首次打开时异步挂载） -->
     <ShotInspectorDrawer
+      v-if="inspectorMounted"
       v-model:open="inspectorOpen"
       :shot="inspectedShot"
       :shot-code="inspectedCode"
@@ -1313,6 +1474,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
     <!-- 新建 / 编辑分镜集 -->
     <EpisodeFormDialog
+      v-if="epDialogMounted"
       v-model:open="epDialogOpen"
       :saving="epSaving"
       :editing-episode="editingEpisode"
@@ -1324,6 +1486,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
     <!-- 导出工程包 / SRT / Markdown -->
     <StoryboardExportDialog
+      v-if="exportMounted"
       v-model:open="exportOpen"
       :work-title="currentWork?.title ?? ''"
       :episode="activeEpisode"
@@ -1334,6 +1497,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
     <!-- AI 制作成本估算器 -->
     <ProductionCostDialog
+      v-if="costMounted"
       v-model:open="costOpen"
       :episode="activeEpisode"
       :planned-episodes="plannedEpisodes"
@@ -1341,6 +1505,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
     <!-- 整集批量多线程并发生成首帧 -->
     <BatchGenerateKeyframesDialog
+      v-if="batchGenMounted"
       v-model:open="batchGenOpen"
       :episode="activeEpisode"
       :lore-map="loreMap"
@@ -1364,6 +1529,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
     <!-- 基于当前首帧的以图改图 / 局部精修弹窗 -->
     <ImageRefineDialog
+      v-if="refineMounted"
       v-model:open="refineOpen"
       :title="`精修改图 · ${refiningShotCode}`"
       :source-image-url="refiningSourceUrl"
@@ -1372,6 +1538,8 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
       :negative-prompt="styleBible?.negativePrompt ?? ''"
       :aspect-ratio="activeEpisode?.aspectRatio || styleBible?.aspectRatio || '9:16'"
       :extra-references="refiningExtraRefs"
+      prompt-code="scribe.image.storyboard.keyframe"
+      :work-id="workId"
       apply-as-new-label="保存为新 Take 并选定入片"
       @apply="onApplyShotRefine"
     />
@@ -1569,6 +1737,8 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
   flex-direction: column;
   background: var(--color-bg-surface);
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: 240px 440px;
   transition:
     border-color 0.16s var(--ease-soft),
     box-shadow 0.16s var(--ease-soft);
@@ -1812,79 +1982,6 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 .compact-btn {
   padding: 0.2rem 0.3rem;
   margin-left: 0;
-}
-
-/* ── 导演分镜表 ── */
-.table-wrap {
-  padding: 0.5rem;
-  overflow: hidden;
-}
-
-.tbl-thumb-btn {
-  position: relative;
-  display: inline-block;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  overflow: hidden;
-  cursor: zoom-in;
-}
-
-.tbl-thumb-btn__mask {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--color-bg-elevated) 46%, transparent);
-  color: var(--color-on-brand);
-  opacity: 0;
-  transition: opacity 0.15s var(--ease-soft);
-}
-
-.tbl-thumb-btn:hover .tbl-thumb-btn__mask,
-.tbl-thumb-btn:focus-visible .tbl-thumb-btn__mask {
-  opacity: 1;
-}
-
-.tbl-thumb {
-  width: 2.8rem;
-  height: 3.7rem;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  cursor: zoom-in;
-  display: block;
-}
-
-.tbl-thumb--empty {
-  display: inline-grid;
-  place-items: center;
-  background: var(--color-bg-soft);
-  color: var(--color-text-secondary);
-}
-
-.tbl-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  align-items: flex-start;
-}
-
-.tbl-stack small {
-  font-size: 0.72rem;
-  color: var(--color-text-secondary);
-}
-
-.tbl-action {
-  font-size: 0.8rem;
-  line-height: 1.5;
-}
-
-.tbl-dial {
-  margin-top: 0.25rem;
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: var(--color-brand);
 }
 
 @media (max-width: 1180px) {

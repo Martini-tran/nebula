@@ -77,6 +77,21 @@ public class StoryboardEpisodeVO {
     private List<StoryboardShotVO> shots;
 
     /**
+     * 本集镜头总数（精简模式下未展开 shots 时仍可展示集卡片统计）
+     */
+    private Integer shotCount;
+
+    /**
+     * 本集累计总时长（单位：秒，精简模式下直接返回）
+     */
+    private Integer totalDurationSec;
+
+    /**
+     * 本集镜头明细是否已加载（false 表示精简摘要态，切换至本集时按需拉取）
+     */
+    private Boolean shotsLoaded;
+
+    /**
      * 最近更新时间
      */
     private LocalDateTime updateTime;

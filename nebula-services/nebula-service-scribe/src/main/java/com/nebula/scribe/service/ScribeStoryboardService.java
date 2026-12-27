@@ -26,6 +26,25 @@ public interface ScribeStoryboardService {
     List<StoryboardEpisodeVO> listEpisodes(Long workId);
 
     /**
+     * 精简查询作品下全部分镜集：所有剧集返回镜头数与累计时长统计，仅展开当前活跃单集的镜头明细，
+     * 避免首屏加载扫描全季所有分镜集的 {@code takes} 大字段
+     *
+     * @param workId          作品ID
+     * @param activeEpisodeId 期望优先展开镜头明细的分镜集ID（为空或不命中时默认展开首集）
+     * @return 按集号升序排列的分镜集列表
+     */
+    List<StoryboardEpisodeVO> listEpisodesLite(Long workId, Long activeEpisodeId);
+
+    /**
+     * 查询单个分镜集及其有序镜头明细（供精简列表切换剧集时按需懒加载）
+     *
+     * @param workId    作品ID
+     * @param episodeId 分镜集ID
+     * @return 完整分镜集视图
+     */
+    StoryboardEpisodeVO getEpisode(Long workId, Long episodeId);
+
+    /**
      * 新建短剧分镜集
      *
      * @param workId 作品ID

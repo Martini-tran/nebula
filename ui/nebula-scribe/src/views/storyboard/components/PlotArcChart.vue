@@ -3,8 +3,11 @@
  * 本集剧情走势曲线（Apache ECharts）+ AI 编导节奏体检条。
  * 横轴为镜头序号与累计秒数，纵轴为情绪/冲突张力（1~5），点击拐点可直接定位到对应镜头。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { Icon } from '@iconify/vue'
 import { ElTooltip } from 'element-plus'
 import { useThemeStore } from '../../../stores/theme'
@@ -16,6 +19,8 @@ import {
   type PlotBeatType,
   type StoryboardShot,
 } from '../../../types/storyboard'
+
+echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 const props = defineProps<{
   shots: StoryboardShot[]
@@ -160,26 +165,47 @@ const renderChart = () => {
   })
 }
 
-onMounted(() => {
-  renderChart()
-  if (typeof ResizeObserver !== 'undefined' && chartEl.value) {
-    resizeObserver = new ResizeObserver(() => chart?.resize())
-    resizeObserver.observe(chartEl.value)
-  }
-})
+const chartSignature = computed(() =>
+  props.shots
+    .map((s) => `${s.id}:${s.tension}:${s.beatType}:${s.durationSec}:${s.timelineEventId ?? ''}`)
+    .join('|'),
+)
 
-onBeforeUnmount(() => {
+const disposeChart = () => {
   resizeObserver?.disconnect()
+  resizeObserver = null
   chart?.dispose()
   chart = null
+}
+
+watch(
+  chartEl,
+  (el) => {
+    disposeChart()
+    if (!el) return
+    renderChart()
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => chart?.resize())
+      resizeObserver.observe(el)
+    }
+  },
+  { flush: 'post' },
+)
+
+onBeforeUnmount(() => {
+  disposeChart()
 })
 
 watch(
-  () => [props.shots, props.selectedShotId, themeStore.currentTheme] as const,
-  () => {
+  [chartSignature, () => props.selectedShotId, () => themeStore.currentTheme],
+  async () => {
+    if (props.shots.length === 0) {
+      disposeChart()
+      return
+    }
+    await nextTick()
     renderChart()
   },
-  { deep: true },
 )
 </script>
 

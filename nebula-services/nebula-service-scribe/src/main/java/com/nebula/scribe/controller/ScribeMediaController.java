@@ -7,11 +7,14 @@ import com.nebula.common.core.domain.R;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.dto.ShotTakeDTO;
 import com.nebula.scribe.entity.ScribeCastingImage;
+import com.nebula.scribe.entity.ScribeStoryboardShot;
 import com.nebula.scribe.mapper.ScribeCastingImageMapper;
+import com.nebula.scribe.mapper.ScribeStoryboardShotMapper;
 import com.nebula.scribe.mcp.service.ScribeMcpPlotService;
 import com.nebula.scribe.media.ScribeMediaSigner;
 import com.nebula.scribe.media.ScribeMediaStorageService;
 import com.nebula.scribe.service.ScribeWorkService;
+import com.nebula.scribe.util.JsonLists;
 import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
 import lombok.RequiredArgsConstructor;
@@ -27,16 +30,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.type.TypeReference;
 
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 写作台二进制媒体直出与流式上传控制器
- * 1. 按 HMAC-SHA256 签名直出定妆参考图二进制流，避免列表 JSON 反复传输数 MB Base64 拖慢页面加载
+ * 1. 按 HMAC-SHA256 签名直出定妆参考图与分镜抽卡首帧二进制流，避免列表 JSON 反复传输数 MB Base64 拖慢页面加载
  * 2. 提供同时支持网页登录态与 MCP {@code apikey} 鉴权的流式上传接口，支持图片与 100MB 以内视频直传 MinIO
  * 3. 提供单镜一步上传回写接口，便于前端与本地 AI 客户端一次完成大视频上传并绑定分镜 Take
  *
@@ -50,14 +55,30 @@ import java.util.Map;
 public class ScribeMediaController {
 
     /**
-     * 进程内图片二进制缓存最大条目数（防大内存占用）
+     * 进程内定妆图片二进制缓存最大条目数（防大内存占用）
      */
     private static final int MAX_CACHE_ENTRIES = 64;
+
+    /**
+     * 进程内分镜抽卡首帧二进制缓存最大条目数（防大内存占用）
+     */
+    private static final int MAX_SHOT_TAKE_CACHE_ENTRIES = 96;
+
+    /**
+     * 抽卡版本池数组反序列化类型引用
+     */
+    private static final TypeReference<List<ShotTakeDTO>> TAKE_LIST = new TypeReference<>() {
+    };
 
     /**
      * 定妆参考图数据访问接口
      */
     private final ScribeCastingImageMapper castingImageMapper;
+
+    /**
+     * 分镜镜头数据访问接口（用于按签名直出抽卡池内 DataURI 首帧）
+     */
+    private final ScribeStoryboardShotMapper shotMapper;
 
     /**
      * 媒体直链签名校验工具
@@ -91,6 +112,17 @@ public class ScribeMediaController {
             });
 
     /**
+     * 分镜抽卡首帧有界线程安全 LRU 缓存（key 为 shotId:takeId）
+     */
+    private final Map<String, CachedBinary> shotTakeCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(MAX_SHOT_TAKE_CACHE_ENTRIES + 1, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedBinary> eldest) {
+                    return size() > MAX_SHOT_TAKE_CACHE_ENTRIES;
+                }
+            });
+
+    /**
      * 按签名直出单张定妆参考图二进制内容
      *
      * @param imageId 参考图ID
@@ -120,6 +152,53 @@ public class ScribeMediaController {
                 .contentType(cached.mediaType())
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate().immutable())
                 .eTag("\"casting-" + imageId + "-" + cached.bytes().length + "\"")
+                .body(cached.bytes());
+    }
+
+    /**
+     * 按签名直出单条分镜抽卡首帧二进制内容，避免分镜列表 JSON 反复传输 MB 级 Base64
+     *
+     * @param shotId 镜头主键ID
+     * @param takeId 抽卡版本ID
+     * @param sig    HMAC-SHA256 签名
+     * @return 二进制图片响应或 403/404
+     */
+    @GetMapping("/storyboard/{shotId}")
+    public ResponseEntity<byte[]> getStoryboardTakeImage(
+            @PathVariable Long shotId,
+            @RequestParam(value = "takeId", required = false) String takeId,
+            @RequestParam(value = "sig", required = false) String sig) {
+        if (!mediaSigner.verifyShotTake(shotId, takeId, sig)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        String cleanTakeId = takeId.trim();
+        String cacheKey = shotId + ":" + cleanTakeId;
+        CachedBinary cached = shotTakeCache.get(cacheKey);
+        if (cached == null) {
+            ScribeStoryboardShot shot = shotMapper.selectById(shotId);
+            if (shot == null || !StringUtils.hasText(shot.getTakes())) {
+                return ResponseEntity.notFound().build();
+            }
+            List<ShotTakeDTO> takes = JsonLists.readObjects(shot.getTakes(), TAKE_LIST);
+            String matchedUrl = takes.stream()
+                    .filter(t -> cleanTakeId.equals(t.getId()) && StringUtils.hasText(t.getImageUrl()))
+                    .map(ShotTakeDTO::getImageUrl)
+                    .findFirst()
+                    .orElse(null);
+            if (!StringUtils.hasText(matchedUrl)) {
+                return ResponseEntity.notFound().build();
+            }
+            cached = decodeDataUri(matchedUrl);
+            if (cached == null) {
+                return ResponseEntity.notFound().build();
+            }
+            shotTakeCache.put(cacheKey, cached);
+        }
+
+        return ResponseEntity.ok()
+                .contentType(cached.mediaType())
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate().immutable())
+                .eTag("\"sb-" + shotId + "-" + Integer.toHexString(cleanTakeId.hashCode()) + "-" + cached.bytes().length + "\"")
                 .body(cached.bytes());
     }
 

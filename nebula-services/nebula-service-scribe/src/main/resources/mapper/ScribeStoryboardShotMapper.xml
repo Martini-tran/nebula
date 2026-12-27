@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.nebula.scribe.mapper.ScribeStoryboardShotMapper">
+
+    <select id="selectEpisodeStats" resultType="com.nebula.scribe.dto.EpisodeShotStatsDTO">
+        SELECT
+            episode_id AS episodeId,
+            COUNT(*) AS shotCount,
+            COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+        FROM scribe_storyboard_shot
+        WHERE deleted = 0
+          AND work_id = #{workId}
+          AND episode_id IN
+          <foreach collection="episodeIds" item="eid" open="(" separator="," close=")">
+              #{eid}
+          </foreach>
+        GROUP BY episode_id
+    </select>
+
+</mapper>

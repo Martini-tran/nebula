@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.nebula.common.core.constant.HttpStatus;
 import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
+import com.nebula.scribe.dto.EpisodeShotStatsDTO;
 import com.nebula.scribe.dto.ShotCharacterBindingDTO;
 import com.nebula.scribe.dto.ShotTakeDTO;
 import com.nebula.scribe.dto.StoryboardEpisodeSaveRequest;
@@ -22,6 +23,7 @@ import com.nebula.scribe.mapper.ScribeStoryboardEpisodeMapper;
 import com.nebula.scribe.mapper.ScribeStoryboardShotMapper;
 import com.nebula.scribe.mapper.ScribeTimelineEventMapper;
 import com.nebula.scribe.mapper.ScribeWorkMapper;
+import com.nebula.scribe.media.ScribeMediaSigner;
 import com.nebula.scribe.service.ScribeWorkGuard;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -35,12 +37,15 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -302,5 +307,145 @@ class ScribeStoryboardServiceImplTest {
         verify(distributionMapper).delete(any(Wrapper.class));
         verify(episodeMapper).deleteById(201L);
         assertTrue(true);
+    }
+
+    /**
+     * 验证精简列表仅展开活跃剧集的镜头明细，并将内联 DataURI 首帧转为可缓存签名直链
+     */
+    @Test
+    void listEpisodesLiteHydratesOnlyActiveEpisodeAndSignsDataUriTakes() {
+        ScribeStoryboardEpisode ep1 = new ScribeStoryboardEpisode();
+        ep1.setId(201L);
+        ep1.setWorkId(7L);
+        ep1.setEpisodeNo(1);
+        ep1.setTitle("第 1 集");
+        ep1.setAspectRatio("9:16");
+        ep1.setTargetDurationSec(60);
+
+        ScribeStoryboardEpisode ep2 = new ScribeStoryboardEpisode();
+        ep2.setId(202L);
+        ep2.setWorkId(7L);
+        ep2.setEpisodeNo(2);
+        ep2.setTitle("第 2 集");
+        ep2.setAspectRatio("9:16");
+        ep2.setTargetDurationSec(60);
+
+        when(episodeMapper.selectList(any(Wrapper.class))).thenReturn(List.of(ep1, ep2));
+
+        EpisodeShotStatsDTO s1 = new EpisodeShotStatsDTO();
+        s1.setEpisodeId(201L);
+        s1.setShotCount(12);
+        s1.setTotalDurationSec(55);
+        EpisodeShotStatsDTO s2 = new EpisodeShotStatsDTO();
+        s2.setEpisodeId(202L);
+        s2.setShotCount(1);
+        s2.setTotalDurationSec(6);
+        when(shotMapper.selectEpisodeStats(eq(7L), eq(List.of(201L, 202L)))).thenReturn(List.of(s1, s2));
+
+        ScribeStoryboardShot shot2 = new ScribeStoryboardShot();
+        shot2.setId(401L);
+        shot2.setWorkId(7L);
+        shot2.setEpisodeId(202L);
+        shot2.setSortOrder(1000);
+        shot2.setDurationSec(6);
+        shot2.setVisualAction("雨夜对峙");
+        shot2.setTakes("[{\"id\":\"take-1\",\"label\":\"Take 1\",\"kind\":\"keyframe\","
+                + "\"imageUrl\":\"data:image/jpeg;base64,/9j/4AAQ\",\"selected\":true}]");
+        when(shotMapper.selectList(any(Wrapper.class))).thenReturn(List.of(shot2));
+
+        List<StoryboardEpisodeVO> result = service.listEpisodesLite(7L, 202L);
+
+        assertEquals(2, result.size());
+        StoryboardEpisodeVO first = result.get(0);
+        assertEquals("201", first.getId());
+        assertFalse(Boolean.TRUE.equals(first.getShotsLoaded()));
+        assertEquals(0, first.getShots().size());
+        assertEquals(12, first.getShotCount());
+        assertEquals(55, first.getTotalDurationSec());
+
+        StoryboardEpisodeVO second = result.get(1);
+        assertEquals("202", second.getId());
+        assertTrue(Boolean.TRUE.equals(second.getShotsLoaded()));
+        assertEquals(1, second.getShots().size());
+        assertEquals(1, second.getShotCount());
+        assertEquals(6, second.getTotalDurationSec());
+        String displayUrl = second.getShots().getFirst().getTakes().getFirst().getImageUrl();
+        assertTrue(displayUrl.startsWith("/api/scribe/media/storyboard/401?takeId=take-1&sig="));
+        assertNotNull(new ScribeMediaSigner().extractVerifiedShotTake(displayUrl));
+    }
+
+    /**
+     * 验证回写含签名直链的未变更镜头时无感还原原 DataURI 并跳过冗余 UPDATE
+     */
+    @Test
+    void saveEpisodeShotsRestoresSignedTakeUrlAndSkipsUnchangedRow() {
+        ScribeMediaSigner signer = new ScribeMediaSigner();
+        ScribeStoryboardEpisode ep = new ScribeStoryboardEpisode();
+        ep.setId(201L);
+        ep.setWorkId(7L);
+        ep.setEpisodeNo(1);
+        ep.setTitle("第 1 集");
+        ep.setAspectRatio("9:16");
+        ep.setTargetDurationSec(60);
+        when(episodeMapper.selectOne(any(Wrapper.class))).thenReturn(ep);
+        when(episodeMapper.selectById(201L)).thenReturn(ep);
+
+        ScribeStoryboardShot existing = new ScribeStoryboardShot();
+        existing.setId(301L);
+        existing.setWorkId(7L);
+        existing.setEpisodeId(201L);
+        existing.setSortOrder(1000);
+        existing.setDurationSec(4);
+        existing.setShotSize("medium");
+        existing.setCameraMove("static");
+        existing.setCameraAngle("eye");
+        existing.setContinuity("cut");
+        existing.setBeatType("setup");
+        existing.setTension(3);
+        existing.setVisualAction("雨落青石");
+        existing.setVoiceMode("silent");
+        existing.setStatus("keyframe_ready");
+        ShotTakeDTO storedTake = new ShotTakeDTO();
+        storedTake.setId("take-a");
+        storedTake.setLabel("Take 1");
+        storedTake.setKind("keyframe");
+        storedTake.setImageUrl("data:image/jpeg;base64,/9j/4AAQ");
+        storedTake.setSelected(true);
+        storedTake.setCreateTime("2026-12-27T10:00:00");
+        existing.setTakes(com.nebula.scribe.util.JsonLists.writeObjects(List.of(storedTake)));
+
+        when(shotMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(existing))
+                .thenReturn(List.of(existing));
+
+        StoryboardShotsSaveRequest.StoryboardShotItem incoming = new StoryboardShotsSaveRequest.StoryboardShotItem();
+        incoming.setId("301");
+        incoming.setDurationSec(4);
+        incoming.setShotSize("medium");
+        incoming.setCameraMove("static");
+        incoming.setCameraAngle("eye");
+        incoming.setContinuity("cut");
+        incoming.setBeatType("setup");
+        incoming.setTension(3);
+        incoming.setVisualAction("雨落青石");
+        incoming.setVoiceMode("silent");
+        incoming.setStatus("keyframe_ready");
+        ShotTakeDTO signedTake = new ShotTakeDTO();
+        signedTake.setId("take-a");
+        signedTake.setLabel("Take 1");
+        signedTake.setKind("keyframe");
+        signedTake.setImageUrl(signer.shotTakeUrl(301L, "take-a"));
+        signedTake.setSelected(true);
+        signedTake.setCreateTime("2026-12-27T10:00:00");
+        incoming.setTakes(List.of(signedTake));
+
+        StoryboardShotsSaveRequest req = new StoryboardShotsSaveRequest();
+        req.setShots(List.of(incoming));
+
+        service.saveEpisodeShots(7L, 201L, req);
+
+        // 还原后与库内完全一致，跳过对 scribe_storyboard_shot 的冗余 UPDATE
+        verify(shotMapper, never()).update(any(ScribeStoryboardShot.class), any(Wrapper.class));
+        verify(shotMapper, never()).insert(any(ScribeStoryboardShot.class));
     }
 }

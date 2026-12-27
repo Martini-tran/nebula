@@ -16,13 +16,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 /**
  * 作者端短剧分镜台控制器
- * 1. 提供分镜集的查询、新建、局部更新与删除接口
+ * 1. 提供分镜集的查询、按集按需加载、新建、局部更新与删除接口
  * 2. 提供整集镜头列表的原子保存接口，路由与前端 {@code storyboard.ts} 严格对齐
  *
  * @date: 2026-12-26 17:38:00
@@ -40,14 +41,34 @@ public class StoryboardController {
     private final ScribeStoryboardService storyboardService;
 
     /**
-     * 获取作品下的全部短剧分镜集及其有序镜头
+     * 获取作品下的全部短剧分镜集（支持精简首屏模式：仅展开当前活跃单集的镜头明细）
      *
-     * @param workId 作品ID
+     * @param workId          作品ID
+     * @param lite            是否启用精简首屏模式（默认 false，保持向后兼容）
+     * @param activeEpisodeId 精简模式下期望优先展开的分镜集ID（可为空）
      * @return 分镜集视图列表
      */
     @GetMapping
-    public R<List<StoryboardEpisodeVO>> listEpisodes(@PathVariable Long workId) {
+    public R<List<StoryboardEpisodeVO>> listEpisodes(
+            @PathVariable Long workId,
+            @RequestParam(value = "lite", defaultValue = "false") boolean lite,
+            @RequestParam(value = "activeEpisodeId", required = false) Long activeEpisodeId) {
+        if (lite) {
+            return R.success(storyboardService.listEpisodesLite(workId, activeEpisodeId));
+        }
         return R.success(storyboardService.listEpisodes(workId));
+    }
+
+    /**
+     * 获取单个短剧分镜集及其有序镜头明细（供前端切换剧集时按需懒加载）
+     *
+     * @param workId    作品ID
+     * @param episodeId 分镜集ID
+     * @return 完整分镜集视图
+     */
+    @GetMapping("/{episodeId}")
+    public R<StoryboardEpisodeVO> getEpisode(@PathVariable Long workId, @PathVariable Long episodeId) {
+        return R.success(storyboardService.getEpisode(workId, episodeId));
     }
 
     /**
