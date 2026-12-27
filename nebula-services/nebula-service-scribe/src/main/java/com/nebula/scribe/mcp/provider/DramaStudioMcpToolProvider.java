@@ -15,8 +15,10 @@ import com.nebula.scribe.dto.StoryboardEpisodeUpdateRequest;
 import com.nebula.scribe.dto.StoryboardShotsSaveRequest;
 import com.nebula.scribe.dto.WorkDistributionConfigSaveRequest;
 import com.nebula.scribe.dto.WorkStyleBibleSaveRequest;
+import com.nebula.scribe.mcp.service.ScribeMcpImagePreviewService;
 import com.nebula.scribe.mcp.service.ScribeMcpPlotService;
 import com.nebula.scribe.mcp.spi.ScribeMcpInputSchema;
+import com.nebula.scribe.mcp.spi.ScribeMcpRichToolResult;
 import com.nebula.scribe.mcp.spi.ScribeMcpScopes;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolArgs;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
@@ -30,15 +32,18 @@ import com.nebula.scribe.service.ScribeDistributionService;
 import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.vo.CastingGroupVO;
+import com.nebula.scribe.vo.CastingImageVO;
 import com.nebula.scribe.vo.ChapterDetailVO;
 import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
 import com.nebula.scribe.vo.TimelineEventVO;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,15 +52,30 @@ import java.util.Set;
 
 /**
  * 短剧视觉定妆、分镜台与多平台发行 MCP 工具提供者
- * 1. 提供单集制片聚合包（{@code get_episode_pack}），一次组装分镜、原文、时间线、定妆图组与画风音色
- * 2. 提供定妆参考图回写、分镜拆解（带 {@code overwrite} 防覆盖）、单镜抽卡版本回写及多平台发行排期更新能力
+ * 1. 提供单集制片聚合包（{@code get_episode_pack}）与定妆图集组列表（{@code list_casting_groups}），支持 {@code includePreview=true} 返回压缩缩略图供多模态 AI 审图
+ * 2. 提供定妆参考图回写与主图切换、分镜拆解（带 {@code overwrite} 防覆盖）、单镜抽卡版本回写/切主图及多平台发行排期更新能力
  *
  * @date: 2026-12-26 17:55:00
  * @author xiangqian
  */
+@Slf4j
 @Component
-@RequiredArgsConstructor
 public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
+
+    /**
+     * 单次审图预览默认最多返回的缩略图数量
+     */
+    private static final int DEFAULT_MAX_PREVIEW_IMAGES = 6;
+
+    /**
+     * 单次审图预览允许返回的缩略图数量上限
+     */
+    private static final int MAX_PREVIEW_IMAGES_LIMIT = 12;
+
+    /**
+     * 审图模式下 JSON 文本中替代内联 DataURI 的占位说明（避免重复塞爆文本上下文）
+     */
+    private static final String OMITTED_DATA_URI_PLACEHOLDER = "<omitted-data-uri-see-image-content>";
 
     /**
      * 视觉定妆、画风圣经与音色服务
@@ -91,6 +111,66 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
      * 媒体对象存储服务（支持 MCP 上传分镜图片/短视频及外链永久转存 MinIO）
      */
     private final ScribeMediaStorageService mediaStorageService;
+
+    /**
+     * MCP 多模态缩略图生成服务（供 includePreview=true 返回低体积 JPEG 缩略图）
+     */
+    private final ScribeMcpImagePreviewService imagePreviewService;
+
+    /**
+     * 构造短剧制片域 MCP 工具提供者（Spring 自动装配入口）
+     *
+     * @param castingService      视觉定妆服务
+     * @param storyboardService   分镜台服务
+     * @param distributionService 多平台发行服务
+     * @param chapterService      章节服务
+     * @param timelineService     时间线服务
+     * @param plotService         复合回写事务服务
+     * @param mediaStorageService 媒体对象存储服务
+     * @param imagePreviewService 多模态缩略图服务
+     */
+    @Autowired
+    public DramaStudioMcpToolProvider(ScribeCastingService castingService,
+                                      ScribeStoryboardService storyboardService,
+                                      ScribeDistributionService distributionService,
+                                      ScribeChapterService chapterService,
+                                      ScribeTimelineService timelineService,
+                                      ScribeMcpPlotService plotService,
+                                      ScribeMediaStorageService mediaStorageService,
+                                      ScribeMcpImagePreviewService imagePreviewService) {
+        this.castingService = castingService;
+        this.storyboardService = storyboardService;
+        this.distributionService = distributionService;
+        this.chapterService = chapterService;
+        this.timelineService = timelineService;
+        this.plotService = plotService;
+        this.mediaStorageService = mediaStorageService;
+        this.imagePreviewService = imagePreviewService != null
+                ? imagePreviewService
+                : new ScribeMcpImagePreviewService();
+    }
+
+    /**
+     * 兼容构造器（默认启用离线缩略图服务，便于单元测试实例化）
+     *
+     * @param castingService      视觉定妆服务
+     * @param storyboardService   分镜台服务
+     * @param distributionService 多平台发行服务
+     * @param chapterService      章节服务
+     * @param timelineService     时间线服务
+     * @param plotService         复合回写事务服务
+     * @param mediaStorageService 媒体对象存储服务
+     */
+    public DramaStudioMcpToolProvider(ScribeCastingService castingService,
+                                      ScribeStoryboardService storyboardService,
+                                      ScribeDistributionService distributionService,
+                                      ScribeChapterService chapterService,
+                                      ScribeTimelineService timelineService,
+                                      ScribeMcpPlotService plotService,
+                                      ScribeMediaStorageService mediaStorageService) {
+        this(castingService, storyboardService, distributionService, chapterService,
+                timelineService, plotService, mediaStorageService, new ScribeMcpImagePreviewService());
+    }
 
     /**
      * 返回分组唯一标识
@@ -213,32 +293,43 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return List.of(
                 new ScribeMcpToolSpec(
                         "get_episode_pack",
-                        "获取单集制片聚合包",
+                        "获取单集制片聚合包（支持多模态审图）",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
                         "一次获取指定分镜集、全部有序镜头、关联小说章节正文、关联时间线事件、关联定妆参考图组、全剧画风圣经与角色音色。"
-                                + "供 AI 编导评审节奏或生视频 Agent 生成提示词与首帧。",
-                        "只读聚合接口，自动计算本集总镜数与总时长摘要。",
+                                + "传入 includePreview=true 时，会额外以 MCP ImageContent 返回压缩后的低体积 JPEG 首帧缩略图（默认长边 512px），"
+                                + "让多模态 AI 亲眼对比各镜或多版 Take 画面质量（如构图/人物一致性/手指瑕疵），并直接调用 select_shot_take 选定主图。",
+                        "只读聚合接口；审图模式下建议搭配 shotId 指定单镜对比全部 Take，单次最多附带 12 张缩略图以节省上下文。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("episodeId", "分镜集ID")
+                                .bool("includePreview", "是否以 MCP ImageContent 返回压缩首帧缩略图供多模态 AI 审图，默认 false")
+                                .id("shotId", "可选：仅预览指定镜头ID的缩略图（传该参数且 includePreview=true 时默认展开该镜头全部 Take 供对比）")
+                                .bool("allTakes", "includePreview=true 时是否返回每个镜头的全部 Take（未传时：指定 shotId 默认 true，整集默认 false 仅看每镜当前主图）")
+                                .integer("maxPreviewImages", "includePreview=true 时最多返回的缩略图张数（1~12，默认 6）", 1, MAX_PREVIEW_IMAGES_LIMIT)
+                                .integer("maxEdge", "缩略图最长边像素（256~768，默认 512）", 256, 768)
                                 .required("workId", "episodeId")
                                 .build(),
-                        args -> getEpisodePack(args.id("workId"), args.id("episodeId"))),
+                        args -> getEpisodePack(args, ctx)),
 
                 new ScribeMcpToolSpec(
                         "list_casting_groups",
-                        "列出视觉定妆图集组",
+                        "列出视觉定妆图集组（支持多模态审图）",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
-                        "获取作品下的人物/场景/道具多图定妆组及组内参考图，可按设定条目 characterId 筛选。",
-                        null,
+                        "获取作品下的人物/场景/道具多图定妆组及组内参考图，可按设定条目 characterId 或图集组 groupId 筛选。"
+                                + "传入 includePreview=true 时，会额外以 MCP ImageContent 返回压缩后的低体积 JPEG 缩略图，供多模态 AI 亲眼评审定妆照并调用 set_casting_primary_image 选定主参考图。",
+                        "只读查询接口；审图模式下建议搭配 characterId 或 groupId 聚焦单个角色/造型组，默认最多返回 6 张缩略图（上限 12 张）。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("characterId", "可选资产设定条目ID")
+                                .id("groupId", "可选指定单个定妆图集组ID（配合 includePreview=true 精准审图）")
+                                .bool("includePreview", "是否以 MCP ImageContent 返回压缩参考图缩略图供多模态 AI 审图，默认 false")
+                                .integer("maxPreviewImages", "includePreview=true 时最多返回的缩略图张数（1~12，默认 6）", 1, MAX_PREVIEW_IMAGES_LIMIT)
+                                .integer("maxEdge", "缩略图最长边像素（256~768，默认 512）", 256, 768)
                                 .required("workId")
                                 .build(),
-                        args -> castingService.listGroups(args.id("workId"), args.optionalId("characterId"))),
+                        args -> listCastingGroups(args, ctx)),
 
                 new ScribeMcpToolSpec(
                         "list_episodes",
@@ -582,13 +673,100 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
     }
 
     /**
-     * 聚合单集制片包（分镜 + 来源章节正文 + 时间线事件 + 引用定妆图组 + 画风与音色）
+     * 列出定妆图集组，并在 {@code includePreview=true} 时附带压缩后的多模态审图缩略图
      *
-     * @param workId    作品ID
-     * @param episodeId 分镜集ID
-     * @return 单集制片上下文映射
+     * @param args 工具入参
+     * @param ctx  工具公共上下文
+     * @return 普通图集列表或带缩略图的富媒体结果
      */
-    private Map<String, Object> getEpisodePack(Long workId, Long episodeId) {
+    private Object listCastingGroups(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long workId = args.id("workId");
+        Long characterId = args.optionalId("characterId");
+        Long groupId = args.optionalId("groupId");
+        List<CastingGroupVO> groups = castingService.listGroups(workId, characterId);
+        if (groupId != null) {
+            String targetGroupId = String.valueOf(groupId);
+            groups = groups.stream()
+                    .filter(g -> targetGroupId.equals(g.getId()))
+                    .toList();
+        }
+        if (!args.bool("includePreview", false)) {
+            return groups;
+        }
+
+        int maxImages = clampPreviewLimit(args.optionalInt("maxPreviewImages"));
+        Integer maxEdge = args.optionalInt("maxEdge");
+        List<ScribeMcpRichToolResult.PreviewImage> previews = new ArrayList<>();
+        int skipped = 0;
+        boolean truncated = false;
+
+        for (CastingGroupVO group : groups) {
+            if (group.getImages() == null || group.getImages().isEmpty()) {
+                continue;
+            }
+            for (int i = 0; i < group.getImages().size(); i++) {
+                CastingImageVO img = group.getImages().get(i);
+                if (!StringUtils.hasText(img.getUrl())) {
+                    continue;
+                }
+                if (previews.size() >= maxImages) {
+                    truncated = true;
+                    break;
+                }
+                ScribeMcpImagePreviewService.ThumbnailResult thumb = imagePreviewService.toThumbnail(img.getUrl(), maxEdge);
+                if (thumb == null) {
+                    skipped++;
+                    continue;
+                }
+                int seq = previews.size() + 1;
+                String caption = String.format(
+                        "[定妆图 #%d] groupId=%s (%s), imageId=%s, imageIndex=%d, role=%s, label=%s, isPrimary=%s, thumb=%dx%d",
+                        seq,
+                        safeStr(group.getId()),
+                        safeStr(group.getName()),
+                        safeStr(img.getId()),
+                        i + 1,
+                        safeStr(img.getRole()),
+                        safeStr(img.getLabel()),
+                        Boolean.TRUE.equals(img.getIsPrimary()),
+                        thumb.width(),
+                        thumb.height());
+                previews.add(new ScribeMcpRichToolResult.PreviewImage(caption, thumb.mimeType(), thumb.base64Data()));
+            }
+            if (truncated) {
+                break;
+            }
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("returnedImages", previews.size());
+        summary.put("skippedImages", skipped);
+        summary.put("truncatedByLimit", truncated);
+        summary.put("maxPreviewImages", maxImages);
+        summary.put("maxEdge", maxEdge != null ? maxEdge : ScribeMcpImagePreviewService.DEFAULT_MAX_EDGE);
+        summary.put("nextActionHint", "审图完成后可直接调用 set_casting_primary_image(workId, groupId, imageId 或 imageIndex) 切换本组主参考图");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) sanitizeInlineDataUris(
+                ctx.convert(Map.of("groups", groups), Map.class));
+        payload.put("previewSummary", summary);
+
+        log.info("MCP list_casting_groups 审图预览完成, workId={}, groupCount={}, returnedImages={}, skippedImages={}",
+                workId, groups.size(), previews.size(), skipped);
+        return new ScribeMcpRichToolResult(payload, previews);
+    }
+
+    /**
+     * 聚合单集制片包（分镜 + 来源章节正文 + 时间线事件 + 引用定妆图组 + 画风与音色），
+     * 在 {@code includePreview=true} 时额外生成分镜首帧缩略图以支持多模态 AI 审图选 Take
+     *
+     * @param args 工具入参
+     * @param ctx  工具公共上下文
+     * @return 单集制片上下文映射或富媒体审图结果
+     */
+    private Object getEpisodePack(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long workId = args.id("workId");
+        Long episodeId = args.id("episodeId");
         String targetId = String.valueOf(episodeId);
         StoryboardEpisodeVO episode = storyboardService.listEpisodes(workId).stream()
                 .filter(ep -> targetId.equals(ep.getId()))
@@ -648,7 +826,170 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         pack.put("castingGroups", referencedCasting);
         pack.put("styleBible", castingService.getStyleBible(workId));
         pack.put("characterVoices", castingService.listVoices(workId));
-        return pack;
+
+        if (!args.bool("includePreview", false)) {
+            return pack;
+        }
+
+        Long shotIdFilter = args.optionalId("shotId");
+        String shotIdFilterStr = shotIdFilter != null ? String.valueOf(shotIdFilter) : null;
+        boolean allTakes = args.has("allTakes")
+                ? args.bool("allTakes", false)
+                : (shotIdFilter != null);
+        int maxImages = clampPreviewLimit(args.optionalInt("maxPreviewImages"));
+        Integer maxEdge = args.optionalInt("maxEdge");
+
+        List<ScribeMcpRichToolResult.PreviewImage> previews = new ArrayList<>();
+        int skipped = 0;
+        boolean truncated = false;
+
+        List<StoryboardShotVO> shots = episode.getShots();
+        for (int sIdx = 0; sIdx < shots.size(); sIdx++) {
+            StoryboardShotVO shot = shots.get(sIdx);
+            if (shotIdFilterStr != null && !shotIdFilterStr.equals(shot.getId())) {
+                continue;
+            }
+            List<ShotTakeDTO> takes = shot.getTakes();
+            if (takes == null || takes.isEmpty()) {
+                continue;
+            }
+            String shotCode = String.format("S%02d", sIdx + 1);
+            List<Integer> targetTakeIndices = selectTakeIndicesForPreview(takes, allTakes);
+            for (int tIdx : targetTakeIndices) {
+                ShotTakeDTO take = takes.get(tIdx);
+                if (!StringUtils.hasText(take.getImageUrl())) {
+                    continue;
+                }
+                if (previews.size() >= maxImages) {
+                    truncated = true;
+                    break;
+                }
+                ScribeMcpImagePreviewService.ThumbnailResult thumb =
+                        imagePreviewService.toThumbnail(take.getImageUrl(), maxEdge);
+                if (thumb == null) {
+                    skipped++;
+                    continue;
+                }
+                int seq = previews.size() + 1;
+                String caption = String.format(
+                        "[分镜图 #%d] %s (shotId=%s), takeId=%s, takeIndex=%d, kind=%s, label=%s, selected=%s, model=%s, thumb=%dx%d",
+                        seq,
+                        shotCode,
+                        safeStr(shot.getId()),
+                        safeStr(take.getId()),
+                        tIdx + 1,
+                        safeStr(take.getKind()),
+                        safeStr(take.getLabel()),
+                        Boolean.TRUE.equals(take.getSelected()),
+                        safeStr(take.getModel()),
+                        thumb.width(),
+                        thumb.height());
+                previews.add(new ScribeMcpRichToolResult.PreviewImage(caption, thumb.mimeType(), thumb.base64Data()));
+            }
+            if (truncated) {
+                break;
+            }
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("returnedImages", previews.size());
+        summary.put("skippedImages", skipped);
+        summary.put("truncatedByLimit", truncated);
+        summary.put("maxPreviewImages", maxImages);
+        summary.put("maxEdge", maxEdge != null ? maxEdge : ScribeMcpImagePreviewService.DEFAULT_MAX_EDGE);
+        summary.put("shotIdFilter", shotIdFilterStr);
+        summary.put("allTakes", allTakes);
+        summary.put("nextActionHint", "审图完成后可直接调用 select_shot_take(workId, episodeId, shotId, takeId 或 takeIndex) 切换当前镜头入片主图");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sanitizedPack = (Map<String, Object>) sanitizeInlineDataUris(ctx.convert(pack, Map.class));
+        sanitizedPack.put("previewSummary", summary);
+
+        log.info("MCP get_episode_pack 审图预览完成, workId={}, episodeId={}, shotIdFilter={}, allTakes={}, returnedImages={}, skippedImages={}",
+                workId, episodeId, shotIdFilterStr, allTakes, previews.size(), skipped);
+        return new ScribeMcpRichToolResult(sanitizedPack, previews);
+    }
+
+    /**
+     * 计算单镜需要生成缩略图的 Take 下标列表
+     *
+     * @param takes    镜头全部 Take
+     * @param allTakes 是否展开全部版本
+     * @return 0-indexed 下标列表
+     */
+    private static List<Integer> selectTakeIndicesForPreview(List<ShotTakeDTO> takes, boolean allTakes) {
+        if (allTakes) {
+            List<Integer> all = new ArrayList<>(takes.size());
+            for (int i = 0; i < takes.size(); i++) {
+                all.add(i);
+            }
+            return all;
+        }
+        int fallback = -1;
+        for (int i = 0; i < takes.size(); i++) {
+            ShotTakeDTO take = takes.get(i);
+            if (!StringUtils.hasText(take.getImageUrl())) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(take.getSelected())) {
+                return List.of(i);
+            }
+            if (fallback < 0) {
+                fallback = i;
+            }
+        }
+        return fallback >= 0 ? List.of(fallback) : List.of();
+    }
+
+    /**
+     * 规范化审图缩略图数量上限
+     *
+     * @param requested 请求张数
+     * @return 合法张数（1~12）
+     */
+    private static int clampPreviewLimit(Integer requested) {
+        if (requested == null) {
+            return DEFAULT_MAX_PREVIEW_IMAGES;
+        }
+        return Math.max(1, Math.min(MAX_PREVIEW_IMAGES_LIMIT, requested));
+    }
+
+    /**
+     * 递归替换序列化副本中的巨型 {@code data:image/...} 文本，避免与 ImageContent 重复占用上下文
+     *
+     * @param node JSON 结构树节点
+     * @return 清洗后的节点
+     */
+    @SuppressWarnings("unchecked")
+    private static Object sanitizeInlineDataUris(Object node) {
+        if (node instanceof String s) {
+            return s.startsWith("data:image/") ? OMITTED_DATA_URI_PLACEHOLDER : s;
+        }
+        if (node instanceof Map<?, ?> map) {
+            Map<Object, Object> out = new LinkedHashMap<>(map.size());
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                out.put(entry.getKey(), sanitizeInlineDataUris(entry.getValue()));
+            }
+            return out;
+        }
+        if (node instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(sanitizeInlineDataUris(item));
+            }
+            return out;
+        }
+        return node;
+    }
+
+    /**
+     * 空值安全字符串格式化（用于图注拼接）
+     *
+     * @param value 目标字符串
+     * @return 非空文本或短横线
+     */
+    private static String safeStr(String value) {
+        return StringUtils.hasText(value) ? value.trim() : "-";
     }
 
     /**

@@ -1,12 +1,12 @@
 # Nebula Scribe
 
-> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 47 个工具，支持分镜图片与 MP4/WebM 视频上传、定妆主图与分镜主图 Take 切换）。
+> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 47 个工具、MCP 原生 Prompts、只读 Resources、以及 `includePreview=true` 多模态审图选主图闭环）。
 
 ## MCP Auto-Connect Resources (No Authentication Required)
 
 - [MCP Auto-Connect Specification (Markdown)](https://scribe.orccode.com/mcp.md): Complete machine-readable instructions for AI agents (Claude Code, Codex CLI, Antigravity, Cursor) to connect automatically.
 - [MCP Interactive Setup Guide (Web UI)](https://scribe.orccode.com/mcp-guide): Public zero-login documentation page with client config snippets and live tool catalog.
-- [MCP Live Tool Catalog (JSON API)](https://scribe.orccode.com/api/scribe/mcp/catalog): Live JSON metadata for all 6 groups and 44 tools with parameter JSON Schemas.
+- [MCP Live Tool Catalog (JSON API)](https://scribe.orccode.com/api/scribe/mcp/catalog): Live JSON metadata for all 6 groups, 47 tools, native Prompts (`ai_prompt`), and read-only Resources.
 
 ## Quick Summary for Agents
 

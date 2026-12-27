@@ -44,20 +44,20 @@ public class ScribeMcpConfig {
             Nebula Scribe 小说创作与短剧制片工作台 MCP 服务（读写的均为当前凭证所属作者名下作品）。
 
             【核心使用规范】
-            1. 续写/润色既有作品前：先调 get_work_bible 一次获取作品元信息、目录、画风圣经、固定设定与角色音色；改章前先调 get_chapter 读取最新正文和 revision，再带 revision 调 save_chapter（防并发覆盖）。
+            1. 续写/润色既有作品前：先调 get_work_bible（或直接读取只读资源 scribe://works/{workId}/bible）一次获取作品元信息、目录、画风圣经、固定设定与角色音色；改章前先调 get_chapter 读取最新正文和 revision，再带 revision 调 save_chapter（防并发覆盖）。
             2. 本地 AI 生成整部剧情/章节后上传到平台查看：
                - 整部新剧情（含作品、分卷、章节、人物/地点设定、人物关系网、时间线、画风与音色）优先用 upload_plot_package 一次性事务上传，支持全部用中文名/章节标题互相引用，无需提前记数据库 ID；
                - 批量推送多章正文用 batch_upload_chapters，重推修订版可带 updateByTitle=true。
-            3. 短剧分镜与生视频回写：
+            3. 短剧分镜、多模态亲眼审图与生视频回写：
                - 拆镜或出图前先调 get_episode_pack 获取该集分镜、关联原文段落、时间线、定妆参考图组与画风圣经；
+               - 多模态审图选主图闭环：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 或 list_casting_groups(workId, groupId, includePreview=true) 可直接以 MCP ImageContent 返回低体积 JPEG 缩略图，供多模态 AI 亲眼对比构图、人物一致性与手指细节，随后直接调 select_shot_take 或 set_casting_primary_image 切换主图；
                - 短剧遵循「前 3 秒黄金钩子、避免连续 3 镜低张力、集尾强卡点、按角色语速控台词字数」；
                - save_episode_shots 在该集已有镜头时默认拒绝静默覆盖，需合并后显式传 overwrite=true；
                - 外部生图/生视频完成后，单镜回写首帧或视频请优先用 upload_storyboard_media（支持 Base64 上传≤15MB 与外部临时链接永久转存 MinIO）或 append_shot_take，避免重写整集；
                - 大于 15MB 的本地高清 MP4/WebM/MOV 视频，直接凭相同 apikey 请求头走流式表单上传 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload（单文件最大 100MB，一步完成上传 MinIO 并写入镜头 Take）。
-            4. 公共提示词库与站内 AI 生图（面向 Codex / 本地 AI 编导）：
-               - 本服务已接入站内 AI 生图能力（Rova OpenAI 兼容文生图 + 参考图图生图）及平台共享 ai_prompt 数据库提示词库；
-               - 生图前先调 get_image_generation_capability 与 list_prompt_templates / get_prompt_template 查看模板规范与画幅参数，再结合作品画风圣经与设定撰写精细提示词；
-               - 人物/场景/道具出图直接调 generate_casting_image（先生成正面锚点图，后续多视角传 referenceImageIds 走图生图保持同一张脸），分镜首帧直接调 generate_storyboard_keyframe（默认自动附带绑定定妆主图并写入 Takes 池），单集 9:16 竖版封面可用 generate_image(saveAsEpisodeCover=true)；
+            4. MCP 原生 Prompts、只读 Resources 与站内 AI 生图：
+               - 本服务已将共享表 ai_prompt（scribe.* 模板）同步注册为 MCP 原生 Prompts（prompts/list & prompts/get），包含短剧定妆提示词、分镜拆镜（scribe.storyboard.split）、一致性防吃书评审（scribe.review.consistency）等，并开放只读资源 scribe://capabilities、scribe://prompts、scribe://prompts/{promptCode} 与 scribe://works/{workId}/bible；
+               - 本服务已接入站内 AI 生图能力（Rova OpenAI 兼容文生图 + 参考图图生图），人物/场景/道具出图直接调 generate_casting_image，分镜首帧直接调 generate_storyboard_keyframe，单集 9:16 竖版封面可用 generate_image(saveAsEpisodeCover=true)；
                - 如需沉淀或迭代项目专属提示词模板，可调 save_prompt_template（限定 scribe.* 编码前缀）直接同步到共享 ai_prompt 表。
             5. 安全边界：所有 ID 统一按数字字符串收发；本服务不提供任何删除类工具，删除操作请在网页端完成。
             """;
@@ -86,20 +86,46 @@ public class ScribeMcpConfig {
     }
 
     /**
-     * 注册写作台无状态同步 MCP 服务端，自动挂载注册中心汇总的全部工具
+     * 注册写作台无状态同步 MCP 服务端，自动挂载全部 Tools、原生 Prompts 与只读 Resources
+     *
+     * @param transport              传输适配器
+     * @param registry               工具注册中心
+     * @param promptResourceRegistry 原生 Prompts 与只读 Resources 注册中心
+     * @return 无状态同步 MCP 服务端
+     */
+    @Bean(destroyMethod = "close")
+    public McpStatelessSyncServer scribeMcpServer(ScribeMcpTransport transport,
+                                                  ScribeMcpToolRegistry registry,
+                                                  ScribeMcpPromptResourceRegistry promptResourceRegistry) {
+        McpServer.StatelessSyncSpecification spec = McpServer.sync(transport)
+                .serverInfo(SERVER_NAME, SERVER_VERSION)
+                .instructions(INSTRUCTIONS)
+                .immediateExecution(true)
+                .tools(registry.specifications());
+
+        if (promptResourceRegistry != null) {
+            spec.capabilities(McpSchema.ServerCapabilities.builder()
+                    .tools(false)
+                    .prompts(false)
+                    .resources(false, false)
+                    .build());
+            spec.prompts(promptResourceRegistry.promptSpecifications());
+            spec.resources(promptResourceRegistry.resourceSpecifications());
+            spec.resourceTemplates(promptResourceRegistry.resourceTemplateSpecifications());
+        } else {
+            spec.capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
+        }
+        return spec.build();
+    }
+
+    /**
+     * 兼容构造重载（仅挂载工具注册中心，供既有单元测试直接构建轻量 MCP 服务端）
      *
      * @param transport 传输适配器
      * @param registry  工具注册中心
      * @return 无状态同步 MCP 服务端
      */
-    @Bean(destroyMethod = "close")
     public McpStatelessSyncServer scribeMcpServer(ScribeMcpTransport transport, ScribeMcpToolRegistry registry) {
-        return McpServer.sync(transport)
-                .serverInfo(SERVER_NAME, SERVER_VERSION)
-                .instructions(INSTRUCTIONS)
-                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
-                .immediateExecution(true)
-                .tools(registry.specifications())
-                .build();
+        return scribeMcpServer(transport, registry, null);
     }
 }

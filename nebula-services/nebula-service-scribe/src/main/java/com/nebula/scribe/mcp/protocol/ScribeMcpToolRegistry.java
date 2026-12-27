@@ -2,6 +2,7 @@ package com.nebula.scribe.mcp.protocol;
 
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
+import com.nebula.scribe.mcp.spi.ScribeMcpRichToolResult;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolKind;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolProvider;
@@ -204,6 +205,26 @@ public class ScribeMcpToolRegistry {
         }
         try {
             Object data = spec.handler().apply(new com.nebula.scribe.mcp.spi.ScribeMcpToolArgs(request.arguments()));
+            if (data instanceof ScribeMcpRichToolResult rich) {
+                CallToolResult.Builder builder = CallToolResult.builder()
+                        .addTextContent(toolContext.toJson(rich.data()))
+                        .isError(false);
+                if (rich.images() != null) {
+                    for (ScribeMcpRichToolResult.PreviewImage img : rich.images()) {
+                        if (img == null || img.base64Data() == null || img.base64Data().isBlank()) {
+                            continue;
+                        }
+                        if (img.caption() != null && !img.caption().isBlank()) {
+                            builder.addTextContent(img.caption());
+                        }
+                        builder.addContent(new McpSchema.ImageContent(
+                                null,
+                                img.base64Data(),
+                                img.mimeType() != null ? img.mimeType() : "image/jpeg"));
+                    }
+                }
+                return builder.build();
+            }
             return CallToolResult.builder()
                     .addTextContent(toolContext.toJson(data))
                     .isError(false)

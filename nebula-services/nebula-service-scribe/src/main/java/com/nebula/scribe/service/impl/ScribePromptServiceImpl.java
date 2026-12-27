@@ -442,6 +442,59 @@ public class ScribePromptServiceImpl implements ScribePromptService {
                 "供章节一键提炼记忆或 Codex 批量整理全书记忆使用"
         ));
 
+        register(map, new BuiltinTemplate(
+                "scribe.storyboard.split",
+                "短剧分镜拆镜导演模板",
+                "user",
+                """
+                        你是资深竖屏微短剧执行导演。请基于以下信息将目标章节拆解为高留存短剧分镜清单：
+                        - 作品与目标集：workId={{work_id}}，episodeId={{episode_id}}（目标画幅 {{aspect_ratio}}，目标集长 {{target_duration_sec}} 秒）
+                        - 原文与背景要求：{{chapter_focus}}
+
+                        【执行步骤】
+                        1. 先调用 get_work_bible、get_episode_pack 与 list_casting_groups 获取画风圣经、已定妆角色/场景与章节原文。
+                        2. 严格遵守短剧节奏法则：
+                           - S01 必须在前 3 秒抛出强冲突/强悬念「黄金钩子（hook）」；
+                           - 避免连续 3 镜低张力（tension <= 2），中段必须有明确冲突升级或反转；
+                           - 末镜必须给「集尾卡点（cliffhanger）」；
+                           - 按角色音色卡语速控制单镜台词字数，避免语速超标。
+                        3. 每个镜头显式绑定出场角色（characterBindings）与场景定妆组（locationGroupId），并填写可直接出图的 visualAction 与 videoPrompt。
+                        4. 若本集已有旧镜头，先评估合并再带 overwrite=true 调用 save_episode_shots 落库。
+                        """,
+                List.of(
+                        varSpec("work_id", "作品ID", true),
+                        varSpec("episode_id", "分镜集ID（新建前可留空）", false),
+                        varSpec("aspect_ratio", "目标画幅（默认 9:16）", false),
+                        varSpec("target_duration_sec", "目标单集时长秒数（默认 75）", false),
+                        varSpec("chapter_focus", "指定改编章节标题、核心爽点或特殊改编要求", false)
+                ),
+                "供 Claude / Cursor / Codex 通过 MCP 原生 Prompt 快捷呼出短剧分镜拆镜工作流"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.review.consistency",
+                "一致性防吃书与多模态审图评审模板",
+                "user",
+                """
+                        你是 Nebula Scribe 总编审与视觉监制。请对作品 workId={{work_id}}（重点范围：{{review_scope}}）执行「防吃书 + 多模态亲眼审图」双维度评审：
+
+                        【一、文本与设定防吃书核查】
+                        1. 调用 get_work_bible 与 get_writing_context 读取 L0 文风圣经、L1 章节滚动摘要、L2 未回收伏笔与角色状态。
+                        2. 若涉及多章核查，按需调用 search_work_memory 检索关键道具、伤势、时间线与人物立场，列出所有潜在吃书/OOC/时间线矛盾及修复建议。
+
+                        【二、多模态亲眼审图与主图选定（可选）】
+                        3. 若需评审定妆照：调用 list_casting_groups(workId, includePreview=true) 查看缩略图，检查五官一致性、服饰材质与构图，对最佳版本调用 set_casting_primary_image 设为主图。
+                        4. 若需评审分镜多版 Take（如 S01 的多张抽卡）：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 亲眼对比各版构图、人物脸部与手部细节（排查多手指/畸变），直接调用 select_shot_take 选定最佳版本入片。
+                        5. 评审补充要求：{{extra_criteria}}
+                        """,
+                List.of(
+                        varSpec("work_id", "作品ID", true),
+                        varSpec("review_scope", "评审范围（如 第1-5章 / 第1集 S01-S06 / 全部角色定妆）", true),
+                        varSpec("extra_criteria", "额外重点关注项（如 手部细节、服化道连贯性、伏笔回收）", false)
+                ),
+                "供 Claude / Cursor / Codex 呼出一致性防吃书核查与多模态审图选主图闭环"
+        ));
+
         return Collections.unmodifiableMap(map);
     }
 

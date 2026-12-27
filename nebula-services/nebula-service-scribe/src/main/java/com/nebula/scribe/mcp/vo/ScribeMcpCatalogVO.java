@@ -57,9 +57,29 @@ public class ScribeMcpCatalogVO {
     private int totalTools;
 
     /**
+     * 已注册 MCP 原生 Prompt 模板总数
+     */
+    private int totalPrompts;
+
+    /**
+     * 已注册 MCP 只读 Resource（含动态模板）总数
+     */
+    private int totalResources;
+
+    /**
      * 按扩展提供者聚合的工具分组列表
      */
     private List<ToolGroupItem> groups;
+
+    /**
+     * MCP 原生 Prompt 模板列表（来源于共享表 ai_prompt 与内置模板）
+     */
+    private List<PromptMetaItem> prompts;
+
+    /**
+     * MCP 只读 Resource 与 ResourceTemplate 列表
+     */
+    private List<ResourceMetaItem> resources;
 
     /**
      * 工具分组条目
@@ -141,5 +161,82 @@ public class ScribeMcpCatalogVO {
          * 入参 JSON Schema
          */
         private Map<String, Object> inputSchema;
+    }
+
+    /**
+     * MCP 原生 Prompt 模板元信息条目
+     * 1. 对应共享表 {@code ai_prompt} 中注册到 MCP {@code prompts/list} 的快捷斜杠模板
+     *
+     * @date: 2026-12-27 23:20:00
+     * @author xiangqian
+     */
+    @Data
+    public static class PromptMetaItem {
+
+        /**
+         * Prompt 唯一调用名（即 ai_prompt.prompt_code）
+         */
+        private String name;
+
+        /**
+         * Prompt 中文展示标题
+         */
+        private String title;
+
+        /**
+         * 适用场景说明
+         */
+        private String description;
+
+        /**
+         * 模板来源：database / builtin
+         */
+        private String source;
+
+        /**
+         * 模板声明的变量参数列表
+         */
+        private List<Map<String, Object>> arguments;
+    }
+
+    /**
+     * MCP 只读 Resource 或 ResourceTemplate 元信息条目
+     * 1. 供客户端及文档页发现可通过 {@code resources/read} 直接读取的只读上下文资源
+     *
+     * @date: 2026-12-27 23:20:00
+     * @author xiangqian
+     */
+    @Data
+    public static class ResourceMetaItem {
+
+        /**
+         * 资源 URI 或 URI 模板（如 {@code scribe://works/{workId}/bible}）
+         */
+        private String uri;
+
+        /**
+         * 资源唯一名称
+         */
+        private String name;
+
+        /**
+         * 资源中文展示标题
+         */
+        private String title;
+
+        /**
+         * 资源内容说明
+         */
+        private String description;
+
+        /**
+         * 响应 MIME 类型
+         */
+        private String mimeType;
+
+        /**
+         * 是否为带占位符的动态资源模板
+         */
+        private boolean template;
     }
 }

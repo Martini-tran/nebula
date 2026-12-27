@@ -146,11 +146,33 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
 3. **设定、人物关系与时间线 (`lore_timeline`)**
    - `list_lore`, `get_lore`, `save_lore`, `list_relations`, `create_relation`, `list_timeline`, `save_timeline_event`
 4. **视觉定妆、分镜与剧集发行 (`drama_studio`)**
-   - `list_casting_groups`, `save_casting_group`, `add_casting_images`, **`set_casting_primary_image`**, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack`, `save_episode`, `save_episode_shots`, `append_shot_take`, **`select_shot_take`**, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
+   - `list_casting_groups` (supports **`includePreview=true`** multimodal JPEG thumbnails), `save_casting_group`, `add_casting_images`, **`set_casting_primary_image`**, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack` (supports **`includePreview=true`**, `shotId`, `allTakes`), `save_episode`, `save_episode_shots`, `append_shot_take`, **`select_shot_take`**, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
 5. **四层小说记忆系统 (`memory`)**
    - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
 6. **提示词库与站内 AI 生图 (`image_prompt`)**
    - `get_image_generation_capability`, `list_prompt_templates`, `get_prompt_template`, `save_prompt_template`, `generate_image`, `generate_casting_image`, `generate_storyboard_keyframe`
+
+### 5.1 Native MCP Prompts (`prompts/list` & `prompts/get`)
+
+Shared `ai_prompt` (`scribe.*`) templates are automatically registered as native MCP slash prompts (live-rendered via `{{var}}`):
+
+- `scribe.image.casting.character` / `scribe.image.casting.location` / `scribe.image.casting.item` — Short-drama visual casting prompts
+- `scribe.image.storyboard.keyframe` / `scribe.image.episode.cover` — Storyboard keyframe & 9:16 cover prompts
+- `scribe.storyboard.split` — Short-drama director storyboard splitting workflow
+- `scribe.review.consistency` — Anti-retcon consistency & multimodal visual review workflow
+- `scribe.writing.system` / `scribe.memory.extract` — Novel writing & L1/L2 memory extraction prompts
+
+### 5.2 Native Read-Only MCP Resources (`resources/list`, `resources/templates/list`, `resources/read`)
+
+- `scribe://capabilities` (`application/json`) — Live AI image generation status, multimodal preview specs, and closed-loop review instructions
+- `scribe://prompts` (`application/json`) — Live catalog of all `scribe.*` templates from `ai_prompt`
+- `scribe://prompts/{promptCode}` (`text/markdown`) — Single prompt template body & variable table
+- `scribe://works/{workId}/bible` (`application/json`) — Read-only work bible (work metadata, volumes, chapters, style bible, pinned lore, character voices)
+
+### 5.3 Multimodal Visual Review Loop (`includePreview=true`)
+
+- **Inspect storyboard Takes**: Call `get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true)` to receive compressed JPEG thumbnails (`maxEdge=512`, up to 12 images) as native MCP `ImageContent` paired with caption `TextContent` (`shotId`, `takeId`, `takeIndex`, `selected`), then call `select_shot_take` to pick the best Take.
+- **Inspect casting images**: Call `list_casting_groups(workId, groupId, includePreview=true)` to visually inspect casting photos, then call `set_casting_primary_image` to set the best anchor photo.
 
 ---
 

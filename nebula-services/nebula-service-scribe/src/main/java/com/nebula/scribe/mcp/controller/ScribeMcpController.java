@@ -3,6 +3,7 @@ package com.nebula.scribe.mcp.controller;
 import cn.dev33.satoken.apikey.annotation.SaCheckApiKey;
 import com.nebula.common.core.domain.R;
 import com.nebula.scribe.mcp.protocol.ScribeMcpConfig;
+import com.nebula.scribe.mcp.protocol.ScribeMcpPromptResourceRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpToolRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTransport;
 import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
@@ -17,10 +18,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * 写作台 MCP 端点与能力目录控制器
  * 1. {@code POST /scribe/mcp} 承接 Streamable HTTP 无状态 JSON-RPC 2.0 报文，当前暂不限制细粒度 Scope，有效 API Key 或登录态均可接入
- * 2. {@code GET /scribe/mcp/catalog} 向前台「MCP 接入」说明页输出由注册中心动态生成的工具清单与接入指南
+ * 2. {@code GET /scribe/mcp/catalog} 向前台「MCP 接入」说明页输出由注册中心动态生成的工具、原生 Prompts 与只读 Resources 清单
  *
  * @date: 2026-12-26 17:48:00
  * @author xiangqian
@@ -39,6 +42,11 @@ public class ScribeMcpController {
      * MCP 工具注册中心
      */
     private final ScribeMcpToolRegistry registry;
+
+    /**
+     * MCP 原生 Prompts 与只读 Resources 注册中心
+     */
+    private final ScribeMcpPromptResourceRegistry promptResourceRegistry;
 
     /**
      * 处理 MCP 客户端 JSON-RPC 请求与通知
@@ -70,10 +78,17 @@ public class ScribeMcpController {
      */
     @GetMapping("/catalog")
     public R<ScribeMcpCatalogVO> catalog() {
-        return R.success(registry.buildCatalog(
+        ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME,
                 ScribeMcpConfig.SERVER_VERSION,
                 ScribeMcpConfig.ENDPOINT_PATH,
-                ScribeMcpConfig.INSTRUCTIONS));
+                ScribeMcpConfig.INSTRUCTIONS);
+        List<ScribeMcpCatalogVO.PromptMetaItem> prompts = promptResourceRegistry.buildPromptCatalogItems();
+        List<ScribeMcpCatalogVO.ResourceMetaItem> resources = promptResourceRegistry.buildResourceCatalogItems();
+        catalog.setPrompts(prompts);
+        catalog.setTotalPrompts(prompts.size());
+        catalog.setResources(resources);
+        catalog.setTotalResources(resources.size());
+        return R.success(catalog);
     }
 }
