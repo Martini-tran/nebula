@@ -6,6 +6,7 @@ import axios, {
 } from 'axios'
 import { pinia } from '../stores'
 import { useAuthStore } from '../stores/auth'
+import { restoreQiniuForPersist, rewriteQiniuForDisplay } from './mediaUrl'
 
 export const ResponseCode = {
   SUCCESS: 200,
@@ -80,6 +81,9 @@ request.interceptors.request.use(
       // Sa-Token 未配置 token 前缀，直接传原值；加 Bearer 会被当成另一个 token
       config.headers.Authorization = authStore.token
     }
+    if (config.data && !(config.data instanceof FormData)) {
+      config.data = restoreQiniuForPersist(config.data)
+    }
     return config
   },
   (error: AxiosError) => Promise.reject(error),
@@ -92,7 +96,7 @@ request.interceptors.response.use(
     if (payload && typeof payload === 'object' && 'code' in (payload as ApiResponse)) {
       const body = payload as ApiResponse
       if (body.code === ResponseCode.SUCCESS) {
-        return body.data as unknown as typeof response
+        return rewriteQiniuForDisplay(body.data) as unknown as typeof response
       }
 
       const message = body.message || '请求失败'

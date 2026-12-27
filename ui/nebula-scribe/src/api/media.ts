@@ -1,4 +1,4 @@
-import request from '../utils/request'
+import { post } from '../utils/request'
 
 export interface ScribeMediaUploadResult {
   url: string
@@ -28,16 +28,11 @@ export async function uploadScribeMedia(
   if (opts.category) {
     form.append('category', opts.category)
   }
-  const { data } = await request.post<{ code: number; data: ScribeMediaUploadResult }>(
-    '/scribe/media/upload',
-    form,
-    {
-      timeout: 300_000,
-      headers: {
-        // 交由浏览器自动生成 multipart/form-data boundary
-        'Content-Type': undefined as unknown as string,
-      },
+  return post<ScribeMediaUploadResult>('/scribe/media/upload', form, {
+    timeout: 300_000,
+    headers: {
+      // 交由浏览器自动生成 multipart/form-data boundary
+      'Content-Type': undefined as unknown as string,
     },
-  )
-  return data.data
+  })
 }
