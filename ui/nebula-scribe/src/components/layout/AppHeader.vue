@@ -315,14 +315,15 @@ const onNav = (item: NavItem) => {
 .nav__link {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   border: 0;
   background: none;
   cursor: pointer;
-  padding: 0.45rem 0.7rem;
+  padding: 0.42rem 0.62rem;
   border-radius: var(--radius-md);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--color-text-secondary);
   transition:
     color 0.2s ease,

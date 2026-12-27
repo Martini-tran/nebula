@@ -32,6 +32,7 @@ export const navItems: NavItem[] = [
   { label: '设定库', href: '/lore', icon: 'lucide:book-marked', kind: 'route' },
   { label: '时间线', href: '/timeline', icon: 'lucide:clock-3', kind: 'route' },
   { label: '灵感', href: '/discover', icon: 'lucide:lightbulb', kind: 'route' },
+  { label: '接入 MCP', href: '/mcp-guide', icon: 'lucide:plug-zap', kind: 'route' },
 ]
 
 export const socialLinks = [

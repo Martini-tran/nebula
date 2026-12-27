@@ -32,6 +32,12 @@ const router = createRouter({
           name: 'home',
           component: () => import('../views/home/index.vue'),
         },
+        {
+          // 免登录公开 MCP 接入指南页（供访客浏览与 AI Agent 直接读取自动接入）
+          path: 'mcp-guide',
+          name: 'mcp-guide',
+          component: () => import('../views/mcp/guide.vue'),
+        },
       ],
     },
     {
