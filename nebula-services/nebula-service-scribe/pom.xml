@@ -40,6 +40,11 @@
             <groupId>com.nebula</groupId>
             <artifactId>nebula-sdk-ai</artifactId>
         </dependency>
+        <!-- 对象存储（MinIO）：承载分镜图片、生成视频片段与视觉定妆媒体永久直链 -->
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-oss</artifactId>
+        </dependency>
         <!-- MCP 服务端：POST /scribe/mcp，面向本地 AI 写作/编导/剧情上传客户端 -->
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>

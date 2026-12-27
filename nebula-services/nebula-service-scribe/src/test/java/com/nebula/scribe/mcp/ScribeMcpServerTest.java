@@ -26,6 +26,7 @@ import com.nebula.scribe.mcp.spi.ScribeMcpToolKind;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolProvider;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolSpec;
 import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
+import com.nebula.scribe.media.ScribeMediaStorageService;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeDistributionService;
@@ -38,6 +39,7 @@ import com.nebula.scribe.service.ScribeWorkService;
 import com.nebula.scribe.vo.ChapterDetailVO;
 import com.nebula.scribe.vo.LoreEntryVO;
 import com.nebula.scribe.vo.LoreRelationVO;
+import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
 import com.nebula.scribe.vo.TimelineEventVO;
@@ -99,6 +101,7 @@ class ScribeMcpServerTest {
     private ScribeCastingService castingService;
     private ScribeStoryboardService storyboardService;
     private ScribeDistributionService distributionService;
+    private ScribeMediaStorageService mediaStorageService;
 
     private ScribeMcpTransport transport;
     private McpStatelessSyncServer server;
@@ -118,6 +121,7 @@ class ScribeMcpServerTest {
         castingService = mock(ScribeCastingService.class);
         storyboardService = mock(ScribeStoryboardService.class);
         distributionService = mock(ScribeDistributionService.class);
+        mediaStorageService = mock(ScribeMediaStorageService.class);
 
         ScribeMcpPlotService plotService = new ScribeMcpPlotService(
                 workService, volumeService, chapterService, loreService,
@@ -131,7 +135,8 @@ class ScribeMcpServerTest {
                 new PlotUploadMcpToolProvider(plotService),
                 new LoreTimelineMcpToolProvider(loreService, relationService, timelineService),
                 new DramaStudioMcpToolProvider(
-                        castingService, storyboardService, distributionService, chapterService, timelineService, plotService));
+                        castingService, storyboardService, distributionService, chapterService, timelineService,
+                        plotService, mediaStorageService));
 
         registry = new ScribeMcpToolRegistry(providers, ctx, openGuard);
         ScribeMcpConfig config = new ScribeMcpConfig();
@@ -174,12 +179,12 @@ class ScribeMcpServerTest {
                 """);
         assertEquals(HttpStatus.OK, listResp.getStatusCode());
         JsonNode tools = mapper.readTree(listResp.getBody()).at("/result/tools");
-        assertEquals(31, tools.size());
+        assertEquals(32, tools.size());
 
         ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME, ScribeMcpConfig.SERVER_VERSION,
                 ScribeMcpConfig.ENDPOINT_PATH, ScribeMcpConfig.INSTRUCTIONS);
-        assertEquals(31, catalog.getTotalTools());
+        assertEquals(32, catalog.getTotalTools());
         assertFalse(catalog.isScopeEnforced());
         assertEquals(4, catalog.getGroups().size());
     }
@@ -356,6 +361,78 @@ class ScribeMcpServerTest {
         assertEquals("video_ready", saved.getStatus());
         assertEquals(1, saved.getTakes().size());
         assertTrue(saved.getTakes().getFirst().getSelected());
+    }
+
+    /**
+     * 验证 upload_storyboard_media 上传 Base64 视频到对象存储并自动继承镜头现有首帧作封面
+     */
+    @Test
+    void uploadStoryboardMediaUploadsVideoAndInheritsExistingPoster() throws Exception {
+        com.nebula.scribe.dto.ShotTakeDTO existingFrame = new com.nebula.scribe.dto.ShotTakeDTO();
+        existingFrame.setId("take-kf1");
+        existingFrame.setKind("keyframe");
+        existingFrame.setImageUrl("https://s3.orccode.com/public/scribe/1/7/storyboard/kf1.jpg");
+        existingFrame.setSelected(true);
+
+        StoryboardShotVO shot = new StoryboardShotVO();
+        shot.setId("301");
+        shot.setSortOrder(1000);
+        shot.setDurationSec(5);
+        shot.setShotSize("medium");
+        shot.setCameraMove("push_in");
+        shot.setCameraAngle("eye");
+        shot.setContinuity("cut");
+        shot.setBeatType("hook");
+        shot.setTension(4);
+        shot.setVoiceMode("lipsync");
+        shot.setStatus("keyframe_ready");
+        shot.setTakes(List.of(existingFrame));
+
+        StoryboardEpisodeVO ep = new StoryboardEpisodeVO();
+        ep.setId("201");
+        ep.setWorkId(7L);
+        ep.setEpisodeNo(1);
+        ep.setTitle("第一集");
+        ep.setShots(List.of(shot));
+
+        ScribeMediaUploadVO uploadedVideo = new ScribeMediaUploadVO();
+        uploadedVideo.setUrl("https://s3.orccode.com/public/scribe/1/7/video/s01.mp4");
+        uploadedVideo.setMediaKind("video");
+        uploadedVideo.setContentType("video/mp4");
+        uploadedVideo.setStorage("minio");
+
+        when(mediaStorageService.isObjectStorageEnabled()).thenReturn(true);
+        when(mediaStorageService.uploadBase64(any(), any(), any(), eq("video"), any(), eq(7L), eq("video")))
+                .thenReturn(uploadedVideo);
+        when(storyboardService.listEpisodes(7L)).thenReturn(List.of(ep));
+        when(storyboardService.saveEpisodeShots(eq(7L), eq(201L), any(StoryboardShotsSaveRequest.class)))
+                .thenReturn(ep);
+
+        ResponseEntity<String> resp = transport.handle("""
+                {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
+                  "name":"upload_storyboard_media",
+                  "arguments":{
+                    "workId":"7",
+                    "episodeId":"201",
+                    "shotId":"301",
+                    "videoBase64":"AAAAGGZ0eXBpc29tAAACAGlzb21tcDQx",
+                    "fileName":"s01.mp4",
+                    "model":"Kling 2.1"
+                  }
+                }}
+                """);
+
+        JsonNode result = mapper.readTree(resp.getBody()).at("/result");
+        assertFalse(result.path("isError").asBoolean());
+        ArgumentCaptor<StoryboardShotsSaveRequest> captor = ArgumentCaptor.forClass(StoryboardShotsSaveRequest.class);
+        verify(storyboardService).saveEpisodeShots(eq(7L), eq(201L), captor.capture());
+        StoryboardShotsSaveRequest.StoryboardShotItem saved = captor.getValue().getShots().getFirst();
+        assertEquals("video_ready", saved.getStatus());
+        assertEquals(2, saved.getTakes().size());
+        com.nebula.scribe.dto.ShotTakeDTO appended = saved.getTakes().get(1);
+        assertEquals("https://s3.orccode.com/public/scribe/1/7/video/s01.mp4", appended.getVideoUrl());
+        assertEquals("https://s3.orccode.com/public/scribe/1/7/storyboard/kf1.jpg", appended.getImageUrl());
+        assertTrue(appended.getSelected());
     }
 
     /**

@@ -378,8 +378,8 @@ public class ScribeMcpPlotService {
                                            ShotTakeDTO take,
                                            boolean select,
                                            String nextStatus) {
-        if (take == null || !StringUtils.hasText(take.getImageUrl())) {
-            throw new BizException(HttpStatus.BAD_REQUEST, "抽卡版本的图片地址（imageUrl）不能为空");
+        if (take == null || (!StringUtils.hasText(take.getImageUrl()) && !StringUtils.hasText(take.getVideoUrl()))) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "抽卡版本的图片地址（imageUrl）或视频地址（videoUrl）至少填写一项");
         }
         if (StringUtils.hasText(nextStatus) && !ShotStatus.isValid(nextStatus.trim())) {
             throw new BizException(HttpStatus.BAD_REQUEST, "镜头状态取值不合法");
@@ -400,6 +400,15 @@ public class ScribeMcpPlotService {
             if (shotIdStr.equals(shot.getId())) {
                 matched = true;
                 List<ShotTakeDTO> takes = new ArrayList<>(shot.getTakes() != null ? shot.getTakes() : List.of());
+                String inheritedPoster = takes.stream()
+                        .filter(t -> Boolean.TRUE.equals(t.getSelected()) && StringUtils.hasText(t.getImageUrl()))
+                        .map(ShotTakeDTO::getImageUrl)
+                        .findFirst()
+                        .orElseGet(() -> takes.stream()
+                                .filter(t -> StringUtils.hasText(t.getImageUrl()))
+                                .map(ShotTakeDTO::getImageUrl)
+                                .findFirst()
+                                .orElse(null));
                 if (select) {
                     takes.forEach(t -> t.setSelected(false));
                 }
@@ -410,9 +419,13 @@ public class ScribeMcpPlotService {
                 appended.setLabel(StringUtils.hasText(take.getLabel())
                         ? take.getLabel().trim()
                         : "Take " + String.format("%02d", takes.size() + 1));
-                appended.setKind(StringUtils.hasText(take.getKind()) ? take.getKind().trim() : "keyframe");
-                appended.setImageUrl(take.getImageUrl().trim());
-                appended.setVideoUrl(take.getVideoUrl());
+                String defaultKind = StringUtils.hasText(take.getVideoUrl()) ? "video" : "keyframe";
+                appended.setKind(StringUtils.hasText(take.getKind()) ? take.getKind().trim() : defaultKind);
+                String resolvedImageUrl = StringUtils.hasText(take.getImageUrl())
+                        ? take.getImageUrl().trim()
+                        : inheritedPoster;
+                appended.setImageUrl(resolvedImageUrl);
+                appended.setVideoUrl(StringUtils.hasText(take.getVideoUrl()) ? take.getVideoUrl().trim() : null);
                 appended.setModel(take.getModel());
                 appended.setSeed(take.getSeed());
                 appended.setNote(take.getNote());

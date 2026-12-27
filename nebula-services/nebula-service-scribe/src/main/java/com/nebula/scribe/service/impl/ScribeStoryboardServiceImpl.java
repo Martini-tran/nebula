@@ -491,10 +491,11 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
         boolean hasSelected = false;
         for (int i = 0; i < raw.size(); i++) {
             ShotTakeDTO item = raw.get(i);
-            if (item == null || !StringUtils.hasText(item.getImageUrl())) {
+            if (item == null || (!StringUtils.hasText(item.getImageUrl()) && !StringUtils.hasText(item.getVideoUrl()))) {
                 continue;
             }
-            String kind = requireVocab(item.getKind(), StoryboardVocab.TAKE_KINDS, "keyframe", "抽卡素材类型");
+            String defaultKind = StringUtils.hasText(item.getVideoUrl()) ? "video" : "keyframe";
+            String kind = requireVocab(item.getKind(), StoryboardVocab.TAKE_KINDS, defaultKind, "抽卡素材类型");
             boolean selected = Boolean.TRUE.equals(item.getSelected()) && !hasSelected;
             if (selected) {
                 hasSelected = true;
@@ -508,7 +509,7 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
                     ? item.getLabel().trim()
                     : "Take " + String.format("%02d", i + 1));
             clean.setKind(kind);
-            clean.setImageUrl(item.getImageUrl().trim());
+            clean.setImageUrl(trimToNull(item.getImageUrl()));
             clean.setVideoUrl(trimToNull(item.getVideoUrl()));
             clean.setModel(trimToNull(item.getModel()));
             clean.setSeed(trimToNull(item.getSeed()));

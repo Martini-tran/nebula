@@ -32,7 +32,7 @@ When a user asks you to connect to **Nebula Scribe MCP**:
 2. **Write the client-specific MCP configuration** (see Section 3 below for your exact client format).
 3. **Verify the connection**:
    - Reload/reconnect MCP servers or run the `curl` handshake check in Section 4.
-   - Confirm `tools/list` returns **44 tools across 6 groups** and `list_works` succeeds with the user's account.
+   - Confirm `tools/list` returns **45 tools across 6 groups** and `list_works` succeeds with the user's account.
 4. **Follow the Recommended Creative Workflow** (Section 5) when creating novels, casting images, storyboards, or short-drama episodes.
 
 ---
@@ -123,7 +123,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"auto-connect-check","version":"1.0.0"}}}'
 ```
 
-### 4.3 List Available MCP Tools (Expect 44 Tools)
+### 4.3 List Available MCP Tools (Expect 45 Tools)
 
 ```bash
 curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
@@ -135,7 +135,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
 
 ---
 
-## 5. Capability Overview (6 Groups · 44 Tools)
+## 5. Capability Overview (6 Groups · 45 Tools)
 
 For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccode.com/api/scribe/mcp/catalog`.
 
@@ -146,7 +146,7 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
 3. **设定、人物关系与时间线 (`lore_timeline`)**
    - `list_lore`, `get_lore`, `save_lore`, `list_relations`, `create_relation`, `list_timeline`, `save_timeline_event`
 4. **视觉定妆、分镜与剧集发行 (`drama_studio`)**
-   - `list_casting_groups`, `save_casting_group`, `add_casting_images`, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack`, `save_episode`, `save_episode_shots`, `append_shot_take`, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
+   - `list_casting_groups`, `save_casting_group`, `add_casting_images`, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack`, `save_episode`, `save_episode_shots`, `append_shot_take`, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
 5. **四层小说记忆系统 (`memory`)**
    - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
 6. **提示词库与站内 AI 生图 (`image_prompt`)**
@@ -154,7 +154,38 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
 
 ---
 
-## 6. Recommended Novel-to-Short-Drama Workflow
+## 6. Uploading Storyboard Images & Videos via MCP
+
+Nebula Scribe supports **three** ways for AI agents to upload storyboard keyframes (JPEG/PNG/WebP/GIF) and generated video clips (MP4/WebM/MOV) into permanent MinIO object storage (`https://s3.orccode.com/public/scribe/...`):
+
+1. **Via MCP Tool `upload_storyboard_media` (Images & Short Clips ≤ 15MB, or Archiving Expiring External URLs)**:
+   - Pass `imageBase64` or `videoBase64` (raw Base64 or DataURI, ≤ 15MB) directly in MCP arguments, **or** pass an expiring external `imageUrl` / `videoUrl` (e.g. from Kling / Runway / Jimeng / Seedance) with `persistToStorage: true` (default) to permanently archive it into MinIO.
+   - When `episodeId` and `shotId` are provided, the uploaded media is automatically appended as the selected Take and advances the shot status (`keyframe_ready` or `video_ready`). If uploading a video without a separate `imageUrl`, the shot's existing keyframe is automatically inherited as the video poster.
+2. **Via HTTP Multipart Streaming Upload (Large Local Videos 15MB–100MB, Zero Context Overhead)**:
+   - Uses the **exact same `apikey: <YOUR_API_KEY>` header** as MCP.
+   - **One-shot upload + bind to shot Take**:
+     ```bash
+     curl -sS -X POST "https://scribe.orccode.com/api/scribe/media/works/<WORK_ID>/episodes/<EPISODE_ID>/shots/<SHOT_ID>/takes/upload" \
+       -H "apikey: <YOUR_API_KEY>" \
+       -F "file=@shot01.mp4" \
+       -F "label=Take 02 · Kling 2.1" \
+       -F "model=Kling 2.1" \
+       -F "select=true"
+     ```
+   - **Standalone upload (returns permanent URL only)**:
+     ```bash
+     curl -sS -X POST "https://scribe.orccode.com/api/scribe/media/upload" \
+       -H "apikey: <YOUR_API_KEY>" \
+       -F "file=@shot01.mp4" \
+       -F "workId=<WORK_ID>" \
+       -F "category=video"
+     ```
+3. **Via `append_shot_take`**:
+   - Accepts permanent URLs, optional `imageBase64` / `videoBase64`, or `persistToStorage: true` to archive external links.
+
+---
+
+## 7. Recommended Novel-to-Short-Drama Workflow
 
 1. **Before writing**: Call `get_work_bible` + `get_writing_context` to load world-building, style bible, and recent L1/L2 memory.
 2. **Drafting / Importing**: Use `upload_plot_package` for bulk import, or `create_work` → `save_volume` → `create_chapter` / `save_chapter`, then persist L1/L2 memory with `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`.

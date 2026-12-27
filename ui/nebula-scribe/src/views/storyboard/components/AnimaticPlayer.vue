@@ -241,8 +241,19 @@ onBeforeUnmount(() => {
     <template v-else>
       <div class="animatic__stage">
         <div :class="['monitor', episode.aspectRatio === '16:9' ? 'monitor--wide' : 'monitor--vertical']">
+          <video
+            v-if="currentTake?.videoUrl"
+            :key="currentTake.videoUrl"
+            :src="currentTake.videoUrl"
+            :poster="currentTake.imageUrl || undefined"
+            controls
+            autoplay
+            muted
+            playsinline
+            class="monitor__img"
+          />
           <img
-            v-if="currentTake?.imageUrl"
+            v-else-if="currentTake?.imageUrl"
             :src="currentTake.imageUrl"
             :alt="currentShot.visualAction"
             class="monitor__img"

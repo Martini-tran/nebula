@@ -1,6 +1,7 @@
 package com.nebula.scribe.mcp.provider;
 
 import com.nebula.common.core.constant.HttpStatus;
+import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.dto.CastingGroupSaveRequest;
 import com.nebula.scribe.dto.CastingGroupUpdateRequest;
@@ -21,6 +22,7 @@ import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolKind;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolProvider;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolSpec;
+import com.nebula.scribe.media.ScribeMediaStorageService;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeDistributionService;
@@ -28,11 +30,13 @@ import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.vo.CastingGroupVO;
 import com.nebula.scribe.vo.ChapterDetailVO;
+import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
 import com.nebula.scribe.vo.TimelineEventVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -81,6 +85,11 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
      * 复合回写事务服务（单镜抽卡版本精准回写）
      */
     private final ScribeMcpPlotService plotService;
+
+    /**
+     * 媒体对象存储服务（支持 MCP 上传分镜图片/短视频及外链永久转存 MinIO）
+     */
+    private final ScribeMediaStorageService mediaStorageService;
 
     /**
      * 返回分组唯一标识
@@ -409,25 +418,60 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                         "单镜回写首帧或视频 Take",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "向指定分镜集的单个镜头精准追加一条首帧图或视频生成结果（Take），可选立即设为入片选定版并自动推进镜头状态，无需重写整集。",
-                        "非破坏性追加，保留历史抽卡版本供导演在抽卡池中切换对比。",
+                        "向指定分镜集的单个镜头精准追加一条首帧图或视频生成结果（Take），支持直接传 URL、外链永久转存（persistToStorage=true）或 Base64/DataURI 上传到 MinIO，无需重写整集。",
+                        "非破坏性追加，保留历史抽卡版本；传视频时若省略 imageUrl 将自动复用该镜头现有首帧作为视频封面。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("episodeId", "分镜集ID")
                                 .id("shotId", "目标镜头ID")
                                 .string("label", "版本名称，如：Take 02 · Kling 1.6")
-                                .oneOf("kind", "素材类型：keyframe 首帧图 / video 视频片段", "keyframe", "video")
-                                .string("imageUrl", "首帧或视频封面图 URL（必填）")
+                                .oneOf("kind", "素材类型：keyframe 首帧图 / video 视频片段（留空按入参自动识别）", "keyframe", "video")
+                                .string("imageUrl", "首帧或视频封面图 URL（视频模式可留空自动继承现有首帧）")
+                                .string("imageBase64", "可选：本地首帧/封面图 Base64 或 DataURI（最大 15MB，自动上传 MinIO）")
                                 .string("videoUrl", "生成视频 URL（kind=video 时填写）")
+                                .string("videoBase64", "可选：本地短视频 Base64 或 DataURI（最大 15MB，自动上传 MinIO；大于 15MB 请走 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload）")
+                                .string("fileName", "可选：Base64 上传时的文件名（如 shot01.mp4 / shot01.png）")
+                                .string("mimeType", "可选：Base64 上传时的 MIME 类型（如 image/png、video/mp4）")
+                                .bool("persistToStorage", "是否将传入的外部 http(s) 链接下载并永久转存至站内 MinIO，默认 false")
                                 .string("model", "生成模型名称")
                                 .string("seed", "随机种子")
                                 .string("note", "生成参数或评审备注")
                                 .bool("select", "是否设为当前入片版本，默认 true")
                                 .oneOf("nextStatus", "可选指定更新后的镜头状态（留空则按素材类型自动推进）",
                                         "draft", "keyframe_ready", "video_ready", "approved")
-                                .required("workId", "episodeId", "shotId", "imageUrl")
+                                .required("workId", "episodeId", "shotId")
                                 .build(),
                         this::appendShotTake),
+
+                new ScribeMcpToolSpec(
+                        "upload_storyboard_media",
+                        "上传分镜图片或视频到对象存储并可选绑定镜头",
+                        ScribeMcpToolKind.ADD,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "将分镜首帧图片（JPEG/PNG/WebP/GIF）或生成视频片段（MP4/WebM/MOV）上传至站内 MinIO 对象存储并返回永久直链；支持 Base64/DataURI（≤15MB）或外部临时 URL 永久转存（默认开启）。若同时传入 episodeId 与 shotId，会自动追加为该镜头的新 Take 并推进镜头状态。",
+                        "超过 15MB 的本地高清视频请直接用相同 apikey 请求头调用流式接口 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload（最大支持 100MB）。",
+                        ScribeMcpInputSchema.object()
+                                .id("workId", "作品ID")
+                                .id("episodeId", "可选：分镜集ID（与 shotId 同时提供时自动回写镜头 Take）")
+                                .id("shotId", "可选：目标镜头ID（与 episodeId 同时提供时自动回写镜头 Take）")
+                                .oneOf("mediaKind", "素材大类：image 首帧图 / video 视频片段（留空自动识别）", "image", "video")
+                                .string("imageBase64", "图片 Base64 或 DataURI（≤15MB）")
+                                .string("videoBase64", "视频 Base64 或 DataURI（≤15MB）")
+                                .string("imageUrl", "外部图片 URL（默认自动下载并转存至 MinIO）")
+                                .string("videoUrl", "外部视频 URL（如可灵/即梦/Runway 临时直链，默认自动转存至 MinIO 防过期）")
+                                .string("fileName", "可选原始文件名（如 ep01_s01.mp4）")
+                                .string("mimeType", "可选 MIME 类型（如 video/mp4、image/jpeg）")
+                                .bool("persistToStorage", "对外部 http(s) URL 是否转存到站内 MinIO，默认 true")
+                                .string("label", "可选：绑定镜头时的 Take 名称")
+                                .string("model", "可选：生成模型名称，如 Kling 2.1 / Seedance")
+                                .string("seed", "可选：随机种子")
+                                .string("note", "可选：版本备注")
+                                .bool("select", "绑定镜头时是否设为选定入片，默认 true")
+                                .oneOf("nextStatus", "可选显式指定更新后的镜头状态",
+                                        "draft", "keyframe_ready", "video_ready", "approved")
+                                .required("workId")
+                                .build(),
+                        this::uploadStoryboardMedia),
 
                 new ScribeMcpToolSpec(
                         "save_distribution_config",
@@ -709,26 +753,184 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
     }
 
     /**
-     * 执行单镜抽卡版本回写
+     * 执行单镜抽卡版本回写（支持直传 URL、外链转存 MinIO 与 Base64 上传）
      *
      * @param args 工具入参
      * @return 更新后的镜头视图
      */
     private StoryboardShotVO appendShotTake(ScribeMcpToolArgs args) {
-        ShotTakeDTO take = new ShotTakeDTO();
-        take.setLabel(args.string("label"));
-        take.setKind(args.has("kind") ? args.string("kind") : "keyframe");
-        take.setImageUrl(args.requiredString("imageUrl"));
-        take.setVideoUrl(args.string("videoUrl"));
-        take.setModel(args.string("model"));
-        take.setSeed(args.string("seed"));
-        take.setNote(args.string("note"));
+        Long workId = args.id("workId");
+        Long episodeId = args.id("episodeId");
+        Long shotId = args.id("shotId");
+        boolean persist = args.bool("persistToStorage", false);
+
+        ResolvedMedia resolved = resolveMediaInputs(args, workId, persist);
+        ShotTakeDTO take = buildTakeDto(args, resolved.imageUrl(), resolved.videoUrl());
         return plotService.appendShotTake(
-                args.id("workId"),
-                args.id("episodeId"),
-                args.id("shotId"),
+                workId,
+                episodeId,
+                shotId,
                 take,
                 args.bool("select", true),
                 args.string("nextStatus"));
+    }
+
+    /**
+     * 上传分镜图片或视频到对象存储，并在指定分镜集与镜头时直接追加为该镜头的 Take
+     *
+     * @param args 工具入参
+     * @return 上传结果及可选的更新后镜头信息
+     */
+    private Map<String, Object> uploadStoryboardMedia(ScribeMcpToolArgs args) {
+        Long workId = args.id("workId");
+        // 先校验作品归属，防止向他人作品目录写入对象
+        storyboardService.listEpisodes(workId);
+
+        boolean persist = args.bool("persistToStorage", true);
+        ResolvedMedia resolved = resolveMediaInputs(args, workId, persist);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("workId", String.valueOf(workId));
+        out.put("imageUrl", resolved.imageUrl());
+        out.put("videoUrl", resolved.videoUrl());
+        out.put("imageMedia", resolved.imageVo());
+        out.put("videoMedia", resolved.videoVo());
+        out.put("objectStorageEnabled", mediaStorageService.isObjectStorageEnabled());
+
+        Long episodeId = args.optionalId("episodeId");
+        Long shotId = args.optionalId("shotId");
+        if (episodeId != null || shotId != null) {
+            if (episodeId == null || shotId == null) {
+                throw new BizException(HttpStatus.BAD_REQUEST, "自动绑定镜头时必须同时提供 episodeId 与 shotId");
+            }
+            ShotTakeDTO take = buildTakeDto(args, resolved.imageUrl(), resolved.videoUrl());
+            StoryboardShotVO updatedShot = plotService.appendShotTake(
+                    workId,
+                    episodeId,
+                    shotId,
+                    take,
+                    args.bool("select", true),
+                    args.string("nextStatus"));
+            out.put("episodeId", String.valueOf(episodeId));
+            out.put("shotId", String.valueOf(shotId));
+            out.put("shot", updatedShot);
+            out.put("multipartUploadPath",
+                    "/api/scribe/media/works/" + workId + "/episodes/" + episodeId + "/shots/" + shotId + "/takes/upload");
+        } else {
+            out.put("multipartUploadPath", "/api/scribe/media/upload");
+        }
+        return out;
+    }
+
+    /**
+     * 统一解析 MCP 工具传入的图片/视频 Base64 或 URL，按需上传/转存到 MinIO
+     *
+     * @param args             工具入参
+     * @param workId           作品ID
+     * @param persistRemoteUrl 是否将外部 HTTP(S) URL 转存到站内 MinIO
+     * @return 解析后的图片与视频直链及上传元信息
+     */
+    private ResolvedMedia resolveMediaInputs(ScribeMcpToolArgs args, Long workId, boolean persistRemoteUrl) {
+        Long userId = UserContext.getUserId();
+        String fileName = args.string("fileName");
+        String mimeType = args.string("mimeType");
+
+        String imageUrl = args.string("imageUrl");
+        String imageBase64 = args.string("imageBase64");
+        String videoUrl = args.string("videoUrl");
+        String videoBase64 = args.string("videoBase64");
+
+        ScribeMediaUploadVO imageVo = null;
+        ScribeMediaUploadVO videoVo = null;
+
+        if (StringUtils.hasText(imageBase64)) {
+            imageVo = mediaStorageService.uploadBase64(
+                    imageBase64, fileName, mimeType, "image", userId, workId, "storyboard");
+            imageUrl = imageVo.getUrl();
+        } else if (StringUtils.hasText(imageUrl) && persistRemoteUrl && isHttpUrl(imageUrl)) {
+            imageVo = mediaStorageService.persistRemoteUrl(imageUrl, "image", userId, workId, "storyboard");
+            imageUrl = imageVo.getUrl();
+        }
+
+        if (StringUtils.hasText(videoBase64)) {
+            videoVo = mediaStorageService.uploadBase64(
+                    videoBase64, fileName, mimeType, "video", userId, workId, "video");
+            videoUrl = videoVo.getUrl();
+        } else if (StringUtils.hasText(videoUrl) && persistRemoteUrl && isHttpUrl(videoUrl)) {
+            videoVo = mediaStorageService.persistRemoteUrl(videoUrl, "video", userId, workId, "video");
+            videoUrl = videoVo.getUrl();
+        }
+
+        if (!StringUtils.hasText(imageUrl) && !StringUtils.hasText(videoUrl)) {
+            throw new BizException(HttpStatus.BAD_REQUEST,
+                    "请至少提供 imageUrl、imageBase64、videoUrl 或 videoBase64 中的一项");
+        }
+        return new ResolvedMedia(imageUrl, videoUrl, imageVo, videoVo);
+    }
+
+    /**
+     * 组装单镜 Take DTO
+     *
+     * @param args     工具入参
+     * @param imageUrl 最终图片地址
+     * @param videoUrl 最终视频地址
+     * @return Take 请求对象
+     */
+    private static ShotTakeDTO buildTakeDto(ScribeMcpToolArgs args, String imageUrl, String videoUrl) {
+        ShotTakeDTO take = new ShotTakeDTO();
+        take.setLabel(args.string("label"));
+        String explicitKind = args.string("kind");
+        if (!StringUtils.hasText(explicitKind)) {
+            explicitKind = StringUtils.hasText(videoUrl) ? "video" : "keyframe";
+        }
+        take.setKind(explicitKind);
+        take.setImageUrl(imageUrl);
+        take.setVideoUrl(videoUrl);
+        take.setModel(args.string("model"));
+        take.setSeed(args.string("seed"));
+        take.setNote(args.string("note"));
+        return take;
+    }
+
+    /**
+     * 判断字符串是否为 HTTP/HTTPS 外链
+     *
+     * @param value 待检查地址
+     * @return true 表示外链
+     */
+    private static boolean isHttpUrl(String value) {
+        String lower = value.trim().toLowerCase();
+        return lower.startsWith("http://") || lower.startsWith("https://");
+    }
+
+    /**
+     * 媒体解析内部载体
+     * 1. 打包最终回写的图片/视频直链以及可选的 MinIO 上传元信息
+     *
+     * @param imageUrl 最终图片地址
+     * @param videoUrl 最终视频地址
+     * @param imageVo  图片上传结果
+     * @param videoVo  视频上传结果
+     * @date: 2026-12-27 17:52:00
+     * @author xiangqian
+     */
+    private record ResolvedMedia(
+            /**
+             * 最终图片地址
+             */
+            String imageUrl,
+            /**
+             * 最终视频地址
+             */
+            String videoUrl,
+            /**
+             * 图片上传结果
+             */
+            ScribeMediaUploadVO imageVo,
+            /**
+             * 视频上传结果
+             */
+            ScribeMediaUploadVO videoVo
+    ) {
     }
 }

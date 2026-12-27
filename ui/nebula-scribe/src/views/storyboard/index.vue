@@ -830,6 +830,14 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
                       :alt="shot.visualAction"
                       loading="lazy"
                     />
+                    <video
+                      v-else-if="getSelectedTake(shot)?.videoUrl"
+                      :src="getSelectedTake(shot)?.videoUrl || undefined"
+                      muted
+                      playsinline
+                      preload="metadata"
+                      class="shot-card__video"
+                    />
                     <div v-else class="shot-card__blank">
                       <Icon icon="lucide:clapperboard" />
                       <span>待生成首帧</span>
@@ -839,6 +847,9 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
                       <ElTag size="small" type="primary" effect="dark">{{ formatShotCode(idx) }}</ElTag>
                       <ElTag size="small" :type="BEAT_TAG_TYPE[shot.beatType]" effect="dark">
                         {{ PLOT_BEAT_LABEL[shot.beatType] }}
+                      </ElTag>
+                      <ElTag v-if="getSelectedTake(shot)?.videoUrl" size="small" type="success" effect="dark">
+                        视频
                       </ElTag>
                     </div>
 
@@ -1314,7 +1325,8 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, vo
   cursor: pointer;
 }
 
-.shot-card__media img {
+.shot-card__media img,
+.shot-card__video {
   width: 100%;
   height: 100%;
   object-fit: cover;

@@ -52,7 +52,8 @@ public class ScribeMcpConfig {
                - 拆镜或出图前先调 get_episode_pack 获取该集分镜、关联原文段落、时间线、定妆参考图组与画风圣经；
                - 短剧遵循「前 3 秒黄金钩子、避免连续 3 镜低张力、集尾强卡点、按角色语速控台词字数」；
                - save_episode_shots 在该集已有镜头时默认拒绝静默覆盖，需合并后显式传 overwrite=true；
-               - 外部生图/生视频完成后，单镜回写首帧或视频请优先用 append_shot_take，避免重写整集。
+               - 外部生图/生视频完成后，单镜回写首帧或视频请优先用 upload_storyboard_media（支持 Base64 上传≤15MB 与外部临时链接永久转存 MinIO）或 append_shot_take，避免重写整集；
+               - 大于 15MB 的本地高清 MP4/WebM/MOV 视频，直接凭相同 apikey 请求头走流式表单上传 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload（单文件最大 100MB，一步完成上传 MinIO 并写入镜头 Take）。
             4. 公共提示词库与站内 AI 生图（面向 Codex / 本地 AI 编导）：
                - 本服务已接入站内 AI 生图能力（Rova OpenAI 兼容文生图 + 参考图图生图）及平台共享 ai_prompt 数据库提示词库；
                - 生图前先调 get_image_generation_capability 与 list_prompt_templates / get_prompt_template 查看模板规范与画幅参数，再结合作品画风圣经与设定撰写精细提示词；

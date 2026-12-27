@@ -27,6 +27,8 @@ import {
 } from 'element-plus'
 import { generateImage } from '../../../api/ai'
 import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/casting'
+import { uploadScribeMedia } from '../../../api/media'
+import { isMockMode } from '../../../api/mock'
 import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
 import type { LoreEntry } from '../../../types/lore'
 import type { TimelineEvent } from '../../../types/timeline'
@@ -267,7 +269,9 @@ const copyPrompt = async () => {
 
 const takeModel = ref('Kling 2.1')
 const takeNote = ref('')
+const takeUrlInput = ref('')
 const useBoundRefs = ref(true)
+const uploadingTake = ref(false)
 const generatingTake = ref(false)
 
 /** 收集本镜头绑定角色与场景的主参考图（最多 3 张），用于图生图保持跨镜一致 */
@@ -346,14 +350,52 @@ const onGenerateAiTake = async () => {
   }
 }
 
+const getInheritedPosterUrl = () =>
+  draft.takes.find((t) => t.selected && t.imageUrl)?.imageUrl
+  || draft.takes.find((t) => t.imageUrl)?.imageUrl
+  || ''
+
+const resolveWorkId = (): string | undefined => {
+  const id = props.castingGroups[0]?.workId ?? props.loreEntries[0]?.workId
+  return id != null ? String(id) : undefined
+}
+
 const onUploadTake = async (uploadFile: UploadFile) => {
   const raw = uploadFile.raw
-  if (!raw || !raw.type.startsWith('image/')) {
-    ElMessage.warning('请上传图片作为首帧/抽卡版本')
+  const isImage = Boolean(raw && raw.type.startsWith('image/'))
+  const isVideo = Boolean(
+    raw && (raw.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(raw.name)),
+  )
+  if (!raw || (!isImage && !isVideo)) {
+    ElMessage.warning('请上传图片（PNG/JPG/WebP）或视频片段（MP4/WebM/MOV）')
     return
   }
+
+  uploadingTake.value = true
   try {
-    const asset = await fileToImageAsset(raw)
+    let imageUrl = ''
+    let videoUrl: string | undefined
+    if (isMockMode.value) {
+      if (isVideo) {
+        videoUrl = URL.createObjectURL(raw)
+        imageUrl = getInheritedPosterUrl()
+      } else {
+        const asset = await fileToImageAsset(raw)
+        imageUrl = asset.url
+      }
+    } else {
+      const uploaded = await uploadScribeMedia(raw, {
+        workId: resolveWorkId(),
+        category: isVideo ? 'video' : 'storyboard',
+      })
+      if (uploaded.mediaKind === 'video') {
+        videoUrl = uploaded.url
+        imageUrl = getInheritedPosterUrl()
+      } else {
+        imageUrl = uploaded.url
+      }
+    }
+
     const nextIdx = draft.takes.length + 1
     draft.takes.forEach((t) => {
       t.selected = false
@@ -361,19 +403,58 @@ const onUploadTake = async (uploadFile: UploadFile) => {
     draft.takes.push({
       id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       label: `Take ${nextIdx} · ${raw.name.replace(/\.[^.]+$/, '').slice(0, 14)}`,
-      kind: 'keyframe',
-      imageUrl: asset.url,
+      kind: isVideo ? 'video' : 'keyframe',
+      imageUrl,
+      videoUrl,
       model: takeModel.value.trim() || undefined,
       note: takeNote.value.trim() || undefined,
       selected: true,
       createTime: new Date().toISOString(),
     })
-    if (draft.status === 'draft') draft.status = 'keyframe_ready'
+    if (isVideo) {
+      draft.status = 'video_ready'
+    } else if (draft.status === 'draft') {
+      draft.status = 'keyframe_ready'
+    }
     takeNote.value = ''
-    ElMessage.success(`已新增 Take ${nextIdx} 并选定入片`)
-  } catch {
-    ElMessage.error('读取图片失败')
+    ElMessage.success(isVideo ? `已上传视频 Take ${nextIdx} 并选定入片` : `已上传首帧 Take ${nextIdx} 并选定入片`)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '上传素材失败，请稍后重试')
+  } finally {
+    uploadingTake.value = false
   }
+}
+
+const onAddTakeByUrl = () => {
+  const url = takeUrlInput.value.trim()
+  if (!/^https?:\/\//i.test(url)) {
+    ElMessage.warning('请输入以 http:// 或 https:// 开头的图片或视频链接')
+    return
+  }
+  const isVideo = /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url)
+  const nextIdx = draft.takes.length + 1
+  draft.takes.forEach((t) => {
+    t.selected = false
+  })
+  draft.takes.push({
+    id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    label: `Take ${nextIdx} · ${isVideo ? '外链视频' : '外链首帧'}`,
+    kind: isVideo ? 'video' : 'keyframe',
+    imageUrl: isVideo ? getInheritedPosterUrl() : url,
+    videoUrl: isVideo ? url : undefined,
+    model: takeModel.value.trim() || undefined,
+    note: takeNote.value.trim() || undefined,
+    selected: true,
+    createTime: new Date().toISOString(),
+  })
+  if (isVideo) {
+    draft.status = 'video_ready'
+  } else if (draft.status === 'draft') {
+    draft.status = 'keyframe_ready'
+  }
+  takeUrlInput.value = ''
+  takeNote.value = ''
+  ElMessage.success(`已添加外链 Take ${nextIdx} 并选定入片`)
 }
 
 const selectTake = (takeId: string) => {
@@ -701,20 +782,36 @@ const onSave = () => {
               <ElInput v-model="takeModel" size="small" placeholder="模型（如 Kling 2.1）" style="width: 9rem" />
               <ElInput v-model="takeNote" size="small" placeholder="抽卡备注（可选）" style="flex: 1" />
               <ElUpload
-                accept="image/*"
+                accept="image/*,video/mp4,video/webm,video/quicktime"
                 :auto-upload="false"
                 :show-file-list="false"
+                :disabled="uploadingTake"
                 :on-change="onUploadTake"
               >
-                <ElButton size="small" type="primary" plain>
-                  <Icon icon="lucide:upload" class="btn-ic" />
-                  新增 Take
+                <ElButton size="small" type="primary" plain :loading="uploadingTake">
+                  <Icon v-if="!uploadingTake" icon="lucide:upload" class="btn-ic" />
+                  {{ uploadingTake ? '上传中…' : '上传首帧 / 视频' }}
                 </ElButton>
               </ElUpload>
             </div>
 
+            <div class="take-upload-bar">
+              <ElInput
+                v-model="takeUrlInput"
+                size="small"
+                clearable
+                placeholder="或粘贴图片 / MP4 视频直链（如可灵 / 即梦导出链接）"
+                style="flex: 1"
+                @keyup.enter="onAddTakeByUrl"
+              />
+              <ElButton size="small" plain @click="onAddTakeByUrl">
+                <Icon icon="lucide:link" class="btn-ic" />
+                贴入链接
+              </ElButton>
+            </div>
+
             <p v-if="draft.takes.length === 0" class="sec__empty">
-              暂无抽卡版本，上传生成的首帧或截图可在此对比选片。
+              暂无抽卡版本，上传首帧图片或生成视频片段（MP4/WebM/MOV）可在此对比选片。
             </p>
             <div v-else class="takes-grid">
               <article
@@ -723,7 +820,26 @@ const onSave = () => {
                 :class="['take-card', { 'take-card--selected': take.selected }]"
               >
                 <div class="take-card__media" @click="selectTake(take.id)">
-                  <img :src="take.imageUrl" :alt="take.label" />
+                  <video
+                    v-if="take.videoUrl"
+                    :src="take.videoUrl"
+                    :poster="take.imageUrl || undefined"
+                    controls
+                    playsinline
+                    preload="metadata"
+                    class="take-card__video"
+                    @click.stop
+                  />
+                  <img v-else-if="take.imageUrl" :src="take.imageUrl" :alt="take.label" />
+                  <ElTag
+                    v-if="take.videoUrl"
+                    size="small"
+                    type="success"
+                    effect="dark"
+                    class="take-card__kind-badge"
+                  >
+                    视频
+                  </ElTag>
                   <ElTag
                     v-if="take.selected"
                     size="small"
@@ -962,11 +1078,19 @@ const onSave = () => {
   background: var(--color-bg-soft);
 }
 
-.take-card__media img {
+.take-card__media img,
+.take-card__video {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.take-card__kind-badge {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  z-index: 2;
 }
 
 .take-card__badge {
