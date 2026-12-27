@@ -7,8 +7,8 @@ import { features } from '../../../data/product'
   <section id="features" class="features">
     <div class="features__inner page">
       <header class="features__head">
-        <h2 class="features__heading">为长篇连载准备的基本功</h2>
-        <p class="page-subtitle">没有花哨干扰，只保留写一本书真正用得上的东西。</p>
+        <h2 class="features__heading">覆盖连载写作与 AI 视频辅助的核心能力</h2>
+        <p class="page-subtitle">从长篇文字世界观到一致化短剧分镜首帧，全部围绕真实创作与制片流程打磨。</p>
       </header>
 
       <div class="features__grid">
@@ -44,8 +44,8 @@ import { features } from '../../../data/product'
 
 .features__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.75rem 2.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem 2.25rem;
 }
 
 .feature {
@@ -77,6 +77,13 @@ import { features } from '../../../data/product'
   font-size: 0.9rem;
   line-height: 1.7;
   color: var(--color-text-secondary);
+}
+
+@media (max-width: 960px) {
+  .features__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem 2rem;
+  }
 }
 
 @media (max-width: 720px) {

@@ -12,9 +12,9 @@ export interface NavItem {
 
 export const product = {
   name: 'Scribe',
-  tagline: '安静、克制的长篇小说写作台：卷章有序，设定不散。',
+  tagline: '从长篇小说到 AI 短剧分镜：写得稳，拍得像，角色不崩脸。',
   description:
-    '把卷章目录、专注稿纸与人物设定收拢在同一张书桌，让长篇连载脉络清晰，不再前写后忘。',
+    '在同一张书桌上完成长篇连载、四层小说记忆、人物多图视觉定妆、原文拆镜生首帧与视频提示词编排，把文字顺滑推向可灵、即梦、Seedance、Runway 等 AI 视频生成工作流。',
   author: 'Nebula',
   year: new Date().getFullYear(),
   license: 'Apache-2.0',
@@ -40,26 +40,89 @@ export const socialLinks = [
   { label: 'Gitee', href: product.gitee, icon: 'lucide:git-branch' },
 ]
 
-/** 首页核心能力一览（只写真实已落地的写作功能）。 */
+/** 首页「小说到视频」四步制片流水线 */
+export const videoPipelineSteps = [
+  {
+    step: '01',
+    tag: '剧本与世界观',
+    title: '写小说并沉淀设定记忆',
+    desc: '在专注稿纸写卷章正文，同步维护人物关系图谱、故事时间线与四层记忆卡，确保长篇连载与短剧改编前后一致。',
+    highlights: ['卷章正文', '人物关系 / 时间线', '伏笔与状态记忆'],
+    route: '/works',
+    actionLabel: '进入写作台',
+    icon: 'lucide:pen-line',
+  },
+  {
+    step: '02',
+    tag: '防崩脸锚点',
+    title: '生成一组多图视觉定妆',
+    desc: '为每个角色、场景与关键道具建立定妆图组（正脸 / 侧脸 / 全身 / 场景全景），搭配全剧画风圣经与音色档案，锁死视觉一致性。',
+    highlights: ['角色多视角锚点', '全剧画风圣经', 'AI 图生图延展'],
+    route: '/casting',
+    actionLabel: '打开视觉定妆',
+    icon: 'lucide:clapperboard',
+  },
+  {
+    step: '03',
+    tag: '分镜与首帧',
+    title: '原文拆镜并直出 9:16 首帧',
+    desc: '对照小说段落一键转镜头，标定景别、运镜、对口型台词与音效；自动带入绑定定妆图做图生图首帧，支持多版本 Takes 抽卡入片。',
+    highlights: ['小说段落对照拆镜', '绑定定妆 i2i 首帧', '多版 Takes 抽卡'],
+    route: '/storyboard',
+    actionLabel: '进入分镜台',
+    icon: 'lucide:film',
+  },
+  {
+    step: '04',
+    tag: '视频生成 & 发行',
+    title: '导出视频提示词、预演与发行',
+    desc: '按集做有声动态预演校验节奏与张力曲线，一键导出适配可灵、即梦、Seedance、Runway 的分镜提示词包，并管理多平台剧集排期。',
+    highlights: ['动态预演 Animatic', '生视频 Prompt 清单', '红果 / 抖音多平台发行'],
+    route: '/episodes',
+    actionLabel: '查看剧集发行',
+    icon: 'lucide:video',
+  },
+] as const
+
+export const compatibleVideoTools = [
+  '可灵 Kling',
+  '即梦 Jimeng',
+  'Seedance',
+  'Runway Gen',
+  'Vidu',
+  'Claude Code / Codex MCP',
+] as const
+
+/** 首页核心能力一览（覆盖长篇写作与 AI 短剧视频辅助全链路）。 */
 export const features = [
   {
-    icon: 'lucide:list-tree',
-    title: '卷章目录与重排',
-    desc: '支持分卷与平铺两种结构，拖拽或快捷调整卷章顺序，每章梗概与字数一目了然。',
+    icon: 'lucide:clapperboard',
+    title: '一组多图定妆，锁定生视频角色不崩脸',
+    desc: '围绕人物、场景与核心道具沉淀正脸、全身与特写多张参考图，配合全剧画风圣经和角色音色档案，为下游图生视频提供稳定锚点。',
   },
   {
-    icon: 'lucide:pen-line',
-    title: '专注写作与排版',
-    desc: '一键隐去侧栏进入专注模式，自由调节字号、行距与稿纸宽度，支持一键段落排版与章内查找替换。',
+    icon: 'lucide:film',
+    title: '小说原文对照拆镜 & 9:16 首帧生图',
+    desc: '在分镜台直接勾选小说段落转为镜头，细化景别、机位、运镜、台词与音效；调用站内 AI 生图自动携带定妆主图，生成风格统一的分镜首帧。',
   },
   {
-    icon: 'lucide:book-marked',
-    title: '随手可查的设定库',
-    desc: '按人物、地点、势力、道具与规则沉淀世界观；写作时右侧自动标出本章提及的设定，不必来回切页。',
+    icon: 'lucide:video',
+    title: '有声动态预演与生视频提示词导出',
+    desc: '生成视频前先用动态预演校验每集前 3 秒钩子、张力曲线与字幕时长，再一键打包导出可直接投喂可灵、即梦、Runway、Vidu 的分镜提示词包。',
   },
   {
-    icon: 'lucide:shield-check',
-    title: '三层防丢稿与节奏统计',
-    desc: '停笔自动保存、本地草稿兜底与修订冲突保护，搭配今日字数目标进度，安心写好每一章。',
+    icon: 'lucide:tv',
+    title: '剧集排期、竖版封面与多平台发行',
+    desc: '以单集为单位追踪剧本、分镜、生图到成片进度，内置 9:16 竖版封面工坊与红果、抖音、快手、小程序等多平台排期和商业化卡点管理。',
+  },
+  {
+    icon: 'lucide:brain-circuit',
+    title: '专注写作与四层长篇小说记忆',
+    desc: '卷章目录、三层防丢稿、设定库速查与人物关系图谱一体联动；自动提炼章节摘要、伏笔台账与实体状态，写到第三百章依然严丝合缝。',
+  },
+  {
+    icon: 'lucide:plug-zap',
+    title: '开放 MCP 协议，AI 编导自动接管全流程',
+    desc: '提供免登录公开接入规范（/mcp-guide 与 /mcp.md）及 6 组 44 个标准工具，接入 Claude Code、Codex 或 Antigravity 后即可自动写稿、生定妆、拆镜出图。',
   },
 ]
