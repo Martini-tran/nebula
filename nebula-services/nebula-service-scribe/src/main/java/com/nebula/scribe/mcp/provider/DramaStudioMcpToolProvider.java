@@ -5,6 +5,7 @@ import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.dto.CastingGroupSaveRequest;
 import com.nebula.scribe.dto.CastingGroupUpdateRequest;
+import com.nebula.scribe.dto.CastingImageUpdateRequest;
 import com.nebula.scribe.dto.CastingImagesBatchAddRequest;
 import com.nebula.scribe.dto.CharacterVoiceSaveRequest;
 import com.nebula.scribe.dto.EpisodeDistributionSaveRequest;
@@ -375,6 +376,26 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                         }),
 
                 new ScribeMcpToolSpec(
+                        "set_casting_primary_image",
+                        "切换定妆组主参考图（设为主图）",
+                        ScribeMcpToolKind.CHANGE,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "将指定视觉定妆图集组内某张已有参考图设为本组主参考图（isPrimary=true），支持传 imageId 或组内序号 imageIndex（从 1 开始），并可选同步修改视角、标题或备注。",
+                        "切换后组内其余图片自动取消主参考图标记，无需重新上传图片。",
+                        ScribeMcpInputSchema.object()
+                                .id("workId", "作品ID")
+                                .id("groupId", "目标定妆图集组ID")
+                                .id("imageId", "目标参考图ID（与 imageIndex 二选一，优先使用）")
+                                .integer("imageIndex", "可选：目标参考图在组内的序号（1-indexed，未传 imageId 时生效）", 1, 200)
+                                .oneOf("role", "可选：同步修改参考图视角", "front", "turnaround", "full_body", "profile",
+                                        "expression", "action", "establishing", "lighting", "detail", "other")
+                                .string("label", "可选：同步修改图片标题")
+                                .string("note", "可选：同步修改用途备注")
+                                .required("workId", "groupId")
+                                .build(),
+                        args -> setCastingPrimaryImage(args, ctx)),
+
+                new ScribeMcpToolSpec(
                         "save_episode",
                         "新建或更新分镜集骨架",
                         ScribeMcpToolKind.CHANGE,
@@ -442,6 +463,31 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                                 .required("workId", "episodeId", "shotId")
                                 .build(),
                         this::appendShotTake),
+
+                new ScribeMcpToolSpec(
+                        "select_shot_take",
+                        "切换分镜镜头主图 / 当前入片版本（Take）",
+                        ScribeMcpToolKind.CHANGE,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "在指定分镜镜头的抽卡版本池（Takes）中切换某条已有首帧图或视频为当前入片主版本（selected=true），支持按 takeId 或版本序号 takeIndex（从 1 开始）精准指定，无需重写整集或重传素材。",
+                        "切换后该镜头的其余版本自动取消选中，保留所有历史抽卡版本方便随时回退。",
+                        ScribeMcpInputSchema.object()
+                                .id("workId", "作品ID")
+                                .id("episodeId", "分镜集ID")
+                                .id("shotId", "目标镜头ID")
+                                .string("takeId", "目标抽卡版本ID（与 takeIndex 二选一，优先使用）")
+                                .integer("takeIndex", "目标抽卡版本序号（1-indexed，如 1 表示第 1 版，未传 takeId 时生效）", 1, 200)
+                                .oneOf("nextStatus", "可选：同步更新镜头状态（留空保持原状态）",
+                                        "draft", "keyframe_ready", "video_ready", "approved")
+                                .required("workId", "episodeId", "shotId")
+                                .build(),
+                        args -> plotService.selectShotTake(
+                                args.id("workId"),
+                                args.id("episodeId"),
+                                args.id("shotId"),
+                                args.string("takeId"),
+                                args.optionalInt("takeIndex"),
+                                args.string("nextStatus"))),
 
                 new ScribeMcpToolSpec(
                         "upload_storyboard_media",
@@ -676,6 +722,57 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         req.setStatus(args.string("status"));
         ctx.validate(req);
         return castingService.updateGroup(workId, groupId, req);
+    }
+
+    /**
+     * 切换定妆组内某张已有参考图为主参考图（支持按 imageId 或 1-indexed imageIndex 定位）
+     *
+     * @param args 工具入参
+     * @param ctx  工具上下文
+     * @return 更新后的定妆图集组视图
+     */
+    private CastingGroupVO setCastingPrimaryImage(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long workId = args.id("workId");
+        Long groupId = args.id("groupId");
+        Long imageId = args.optionalId("imageId");
+        if (imageId == null) {
+            Integer imageIndex = args.optionalInt("imageIndex");
+            if (imageIndex == null) {
+                throw new BizException(HttpStatus.BAD_REQUEST, "请指定要设为主图的图片ID（imageId）或图片序号（imageIndex，从 1 开始）");
+            }
+            String groupIdStr = String.valueOf(groupId);
+            CastingGroupVO group = castingService.listGroups(workId, null).stream()
+                    .filter(g -> groupIdStr.equals(g.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "定妆图集组不存在"));
+            if (group.getImages() == null || group.getImages().isEmpty()) {
+                throw new BizException(HttpStatus.BAD_REQUEST, "该定妆图集组当前没有任何参考图");
+            }
+            if (imageIndex < 1 || imageIndex > group.getImages().size()) {
+                throw new BizException(HttpStatus.BAD_REQUEST,
+                        "imageIndex 超出范围，当前图集组共有 " + group.getImages().size() + " 张参考图");
+            }
+            String resolvedId = group.getImages().get(imageIndex - 1).getId();
+            try {
+                imageId = Long.parseLong(resolvedId);
+            } catch (NumberFormatException e) {
+                throw new BizException(HttpStatus.BAD_REQUEST, "参考图ID格式异常: " + resolvedId);
+            }
+        }
+
+        CastingImageUpdateRequest req = new CastingImageUpdateRequest();
+        req.setIsPrimary(true);
+        if (args.has("role")) {
+            req.setRole(args.string("role"));
+        }
+        if (args.has("label")) {
+            req.setLabel(args.string("label"));
+        }
+        if (args.has("note")) {
+            req.setNote(args.string("note"));
+        }
+        ctx.validate(req);
+        return castingService.updateImage(workId, groupId, imageId, req);
     }
 
     /**

@@ -32,7 +32,7 @@ When a user asks you to connect to **Nebula Scribe MCP**:
 2. **Write the client-specific MCP configuration** (see Section 3 below for your exact client format).
 3. **Verify the connection**:
    - Reload/reconnect MCP servers or run the `curl` handshake check in Section 4.
-   - Confirm `tools/list` returns **45 tools across 6 groups** and `list_works` succeeds with the user's account.
+   - Confirm `tools/list` returns **47 tools across 6 groups** and `list_works` succeeds with the user's account.
 4. **Follow the Recommended Creative Workflow** (Section 5) when creating novels, casting images, storyboards, or short-drama episodes.
 
 ---
@@ -123,7 +123,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"auto-connect-check","version":"1.0.0"}}}'
 ```
 
-### 4.3 List Available MCP Tools (Expect 45 Tools)
+### 4.3 List Available MCP Tools (Expect 47 Tools)
 
 ```bash
 curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
@@ -135,7 +135,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
 
 ---
 
-## 5. Capability Overview (6 Groups · 45 Tools)
+## 5. Capability Overview (6 Groups · 47 Tools)
 
 For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccode.com/api/scribe/mcp/catalog`.
 
@@ -146,7 +146,7 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
 3. **设定、人物关系与时间线 (`lore_timeline`)**
    - `list_lore`, `get_lore`, `save_lore`, `list_relations`, `create_relation`, `list_timeline`, `save_timeline_event`
 4. **视觉定妆、分镜与剧集发行 (`drama_studio`)**
-   - `list_casting_groups`, `save_casting_group`, `add_casting_images`, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack`, `save_episode`, `save_episode_shots`, `append_shot_take`, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
+   - `list_casting_groups`, `save_casting_group`, `add_casting_images`, **`set_casting_primary_image`**, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack`, `save_episode`, `save_episode_shots`, `append_shot_take`, **`select_shot_take`**, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
 5. **四层小说记忆系统 (`memory`)**
    - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
 6. **提示词库与站内 AI 生图 (`image_prompt`)**

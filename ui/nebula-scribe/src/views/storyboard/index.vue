@@ -57,6 +57,9 @@ import ShotInspectorDrawer from './components/ShotInspectorDrawer.vue'
 import EpisodeFormDialog from './components/EpisodeFormDialog.vue'
 import StoryboardExportDialog from './components/StoryboardExportDialog.vue'
 import ProductionCostDialog from './components/ProductionCostDialog.vue'
+import BatchGenerateKeyframesDialog, {
+  type BatchKeyframeGeneratedEvent,
+} from './components/BatchGenerateKeyframesDialog.vue'
 import { fetchWorkDistributionConfig } from '../../api/episode'
 import type { ChapterDetail, ChapterListItem, EntityId, WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
@@ -571,6 +574,46 @@ const onSaveShot = async (updated: StoryboardShot) => {
 
 const exportOpen = ref(false)
 const costOpen = ref(false)
+const batchGenOpen = ref(false)
+
+/** 串行落库锁：多线程并发生成完成时按顺序合并写盘，避免并发保存互相覆盖 */
+let persistChain: Promise<void> = Promise.resolve()
+
+const onBatchShotGenerated = (payload: BatchKeyframeGeneratedEvent) => {
+  persistChain = persistChain.then(async () => {
+    const ep = activeEpisode.value
+    if (!ep) return
+    const targetShot = ep.shots.find((s) => s.id === payload.shotId)
+    if (!targetShot) return
+    const nextTakes = targetShot.takes.map((t) => ({
+      ...t,
+      selected: payload.setAsSelected ? false : t.selected,
+    }))
+    const nextIdx = nextTakes.length + 1
+    const costSec = payload.result.costMs ? ` · ${(payload.result.costMs / 1000).toFixed(1)}s` : ''
+    nextTakes.push({
+      id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: `Take ${nextIdx} · 批量并发首帧`,
+      kind: 'keyframe',
+      imageUrl: payload.result.url,
+      model: payload.result.model
+        ? `${payload.result.provider}/${payload.result.model}`
+        : `AI (${payload.result.mode === 'i2i' ? '参考图' : '文生图'})`,
+      note: `${payload.refCount > 0 ? `参考 ${payload.refCount} 张定妆` : '文生图'}${costSec}`,
+      selected: payload.setAsSelected || nextTakes.length === 0,
+      createTime: new Date().toISOString(),
+    })
+    const updatedShot: StoryboardShot = {
+      ...targetShot,
+      videoPrompt: targetShot.videoPrompt?.trim() ? targetShot.videoPrompt : payload.usedPrompt,
+      status: targetShot.status === 'draft' ? 'keyframe_ready' : targetShot.status,
+      takes: nextTakes,
+      updateTime: new Date().toISOString(),
+    }
+    const nextShots = ep.shots.map((s) => (s.id === updatedShot.id ? updatedShot : s))
+    await persistShots(nextShots)
+  })
+}
 
 /** 按标准档实时估算本集成本（用于工具条快捷展示） */
 const quickEstimatedCost = computed(() => {
@@ -922,6 +965,16 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
             <ElButton size="small" plain @click="costOpen = true">
               <Icon icon="lucide:calculator" class="btn-icon" />
               成本预估 ¥{{ quickEstimatedCost }}
+            </ElButton>
+            <ElButton
+              size="small"
+              type="primary"
+              plain
+              :disabled="activeShots.length === 0"
+              @click="batchGenOpen = true"
+            >
+              <Icon icon="lucide:zap" class="btn-icon" />
+              批量并发生首帧
             </ElButton>
             <ElButton size="small" type="primary" @click="addBlankShot">
               <Icon icon="lucide:plus" class="btn-icon" />
@@ -1286,11 +1339,25 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
       :planned-episodes="plannedEpisodes"
     />
 
+    <!-- 整集批量多线程并发生成首帧 -->
+    <BatchGenerateKeyframesDialog
+      v-model:open="batchGenOpen"
+      :episode="activeEpisode"
+      :lore-map="loreMap"
+      :group-map="groupMap"
+      :casting-groups="castingGroups"
+      :style-bible="styleBible"
+      @shot-generated="onBatchShotGenerated"
+    />
+
     <!-- 首帧大图预览（支持缩放、旋转与左右切换同集分镜） -->
     <ElImageViewer
       v-if="viewerOpen"
       :url-list="viewerUrls"
       :initial-index="viewerIndex"
+      :z-index="3500"
+      show-progress
+      hide-on-click-modal
       teleported
       @close="viewerOpen = false"
     />

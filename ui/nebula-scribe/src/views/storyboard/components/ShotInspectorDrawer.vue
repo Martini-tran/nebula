@@ -4,7 +4,7 @@
  * - Tab 1「脚本与剧情走势」：景别/运镜/机位/时长/镜间续接、剧情节拍与张力值、关联时间线事件、台词与语速实时测算
  * - Tab 2「定妆资产与抽卡 Takes」：绑定人物+具体造型组、场景+时段组、道具、一键拼装生视频 Prompt、多版本抽卡池（Takes）
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
   ElButton,
@@ -31,6 +31,7 @@ import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/cast
 import { uploadScribeMedia } from '../../../api/media'
 import { isMockMode } from '../../../api/mock'
 import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
+import { loadImageConcurrencyPref, runWithConcurrency } from '../../../utils/concurrency'
 import ImageRefineDialog, {
   type ImageRefineApplyPayload,
   type RefineExtraReference,
@@ -173,7 +174,10 @@ watch(
     draft.sfx = shot.sfx ?? ''
     draft.videoPrompt = shot.videoPrompt ?? ''
     draft.status = shot.status
-    draft.takes = shot.takes.map((t) => ({ ...t }))
+    draft.takes = shot.takes.map((t, idx) => ({
+      ...t,
+      id: t.id || `take-init-${idx}-${Date.now()}`,
+    }))
   },
   { immediate: true },
 )
@@ -278,6 +282,14 @@ const takeUrlInput = ref('')
 const useBoundRefs = ref(true)
 const uploadingTake = ref(false)
 const generatingTake = ref(false)
+const takeBatchCount = ref<number>(1)
+const takeGenDone = ref(0)
+const takeBatchCountOptions = [
+  { label: '生成 1 张', value: 1 },
+  { label: '并发抽 2 张', value: 2 },
+  { label: '并发抽 3 张', value: 3 },
+  { label: '并发抽 4 张', value: 4 },
+]
 
 /** 收集本镜头绑定角色与场景的主参考图（最多 3 张），用于图生图保持跨镜一致 */
 const boundReferenceImageUrls = computed(() => {
@@ -322,34 +334,61 @@ const onGenerateAiTake = async () => {
   }
 
   generatingTake.value = true
+  takeGenDone.value = 0
+  const total = Math.max(1, Math.min(4, takeBatchCount.value))
+  const threads = total === 1 ? 1 : Math.min(total, Math.max(2, loadImageConcurrencyPref(3)))
   try {
     const refs = useBoundRefs.value ? boundReferenceImageUrls.value : []
-    const res = await generateImage({
-      prompt: draft.videoPrompt.trim(),
-      negativePrompt: props.styleBible?.negativePrompt ?? undefined,
-      aspectRatio: props.aspectRatio || props.styleBible?.aspectRatio || '9:16',
-      referenceImages: refs.length ? refs : undefined,
-    })
-    const nextIdx = draft.takes.length + 1
-    draft.takes.forEach((t) => {
-      t.selected = false
-    })
-    const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
-    draft.takes.push({
-      id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      label: `Take ${nextIdx} · AI 首帧`,
-      kind: 'keyframe',
-      imageUrl: res.url,
-      model: res.model ? `${res.provider}/${res.model}` : `Rova (${res.mode === 'i2i' ? '参考图' : '文生图'})`,
-      note: takeNote.value.trim() || (costSec ? `耗时 ${costSec}` : undefined),
-      selected: true,
-      createTime: new Date().toISOString(),
-    })
-    if (draft.status === 'draft') draft.status = 'keyframe_ready'
+    const tasks = Array.from({ length: total }, (_, idx) => idx)
+    let firstAdded = false
+    const summary = await runWithConcurrency(
+      tasks,
+      threads,
+      () =>
+        generateImage({
+          prompt: draft.videoPrompt.trim(),
+          negativePrompt: props.styleBible?.negativePrompt ?? undefined,
+          aspectRatio: props.aspectRatio || props.styleBible?.aspectRatio || '9:16',
+          referenceImages: refs.length ? refs : undefined,
+        }),
+      {
+        onSuccess: (_t, res) => {
+          takeGenDone.value += 1
+          const nextIdx = draft.takes.length + 1
+          const selectThis = !firstAdded
+          if (selectThis) {
+            firstAdded = true
+            draft.takes.forEach((t) => {
+              t.selected = false
+            })
+          }
+          const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
+          draft.takes.push({
+            id: `take-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            label: `Take ${nextIdx} · AI 首帧`,
+            kind: 'keyframe',
+            imageUrl: res.url,
+            model: res.model ? `${res.provider}/${res.model}` : `Rova (${res.mode === 'i2i' ? '参考图' : '文生图'})`,
+            note: takeNote.value.trim() || (costSec ? `耗时 ${costSec}` : undefined),
+            selected: selectThis,
+            createTime: new Date().toISOString(),
+          })
+          if (draft.status === 'draft') draft.status = 'keyframe_ready'
+        },
+        onError: (_t, err) => {
+          takeGenDone.value += 1
+          ElMessage.error(err instanceof Error ? err.message : 'AI 生成分镜首帧失败')
+        },
+      },
+    )
     takeNote.value = ''
-    ElMessage.success(`已 AI 生成 Take ${nextIdx} 并选定入片${costSec ? `（${costSec}）` : ''}`)
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : 'AI 生成分镜首帧失败')
+    if (summary.succeeded > 0) {
+      ElMessage.success(
+        total === 1
+          ? '已 AI 生成新首帧并选定入片'
+          : `已并发生成 ${summary.succeeded} / ${total} 版首帧，可点大图左右键对比选片`,
+      )
+    }
   } finally {
     generatingTake.value = false
   }
@@ -462,14 +501,14 @@ const onAddTakeByUrl = () => {
   ElMessage.success(`已添加外链 Take ${nextIdx} 并选定入片`)
 }
 
-const selectTake = (takeId: string) => {
-  draft.takes.forEach((t) => {
-    t.selected = t.id === takeId
+const selectTake = (takeId: string, index?: number) => {
+  draft.takes.forEach((t, i) => {
+    t.selected = index !== undefined ? i === index : t.id === takeId
   })
 }
 
-const removeTake = (takeId: string) => {
-  const idx = draft.takes.findIndex((t) => t.id === takeId)
+const removeTake = (takeId: string, index?: number) => {
+  const idx = index !== undefined ? index : draft.takes.findIndex((t) => t.id === takeId)
   if (idx === -1) return
   const wasSelected = draft.takes[idx]?.selected
   draft.takes.splice(idx, 1)
@@ -486,24 +525,59 @@ const onSave = () => {
 
 // ----------------------------------------------------------------- 抽屉内大图放大预览
 
-const previewOpen = ref(false)
-const previewUrls = ref<string[]>([])
-const previewIndex = ref(0)
-
-const openTakeImagePreview = (takeId: string) => {
-  const imageTakes = draft.takes.filter((t) => Boolean(t.imageUrl))
-  const idx = imageTakes.findIndex((t) => t.id === takeId)
-  if (idx === -1) return
-  previewUrls.value = imageTakes.map((t) => t.imageUrl)
-  previewIndex.value = idx
-  previewOpen.value = true
+interface PreviewTakeEntry {
+  url: string
+  label: string
+  takeIndex: number | null
 }
 
-const openSingleImagePreview = (url?: string | null) => {
+const previewOpen = ref(false)
+const previewEntries = ref<PreviewTakeEntry[]>([])
+const previewIndex = ref(0)
+
+const previewUrls = computed(() => previewEntries.value.map((e) => e.url))
+
+const focusImageViewer = () => {
+  void nextTick(() => {
+    const el = document.querySelector('.el-image-viewer__wrapper') as HTMLElement | null
+    el?.focus()
+  })
+}
+
+const openTakeImagePreview = (takeIndex: number) => {
+  const entries: PreviewTakeEntry[] = []
+  let targetIdx = -1
+  draft.takes.forEach((t, i) => {
+    if (!t.imageUrl) return
+    if (i === takeIndex) targetIdx = entries.length
+    entries.push({
+      url: t.imageUrl,
+      label: t.label || `Take ${i + 1}`,
+      takeIndex: i,
+    })
+  })
+  if (targetIdx === -1) return
+  previewEntries.value = entries
+  previewIndex.value = targetIdx
+  previewOpen.value = true
+  focusImageViewer()
+}
+
+const openSingleImagePreview = (url?: string | null, label = '定妆参考图') => {
   if (!url) return
-  previewUrls.value = [url]
+  previewEntries.value = [{ url, label, takeIndex: null }]
   previewIndex.value = 0
   previewOpen.value = true
+  focusImageViewer()
+}
+
+const selectPreviewedTake = (activeIdx: number) => {
+  const entry = previewEntries.value[activeIdx]
+  if (!entry || entry.takeIndex === null) return
+  const target = draft.takes[entry.takeIndex]
+  if (!target) return
+  selectTake(target.id, entry.takeIndex)
+  ElMessage.success(`已选定「${entry.label}」，点「保存镜头修改」生效`)
 }
 
 // ----------------------------------------------------------------- 基于抽卡版本「以图改图 / 精修」
@@ -745,7 +819,7 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
                   class="binding-thumb binding-thumb--zoomable"
                   title="点击放大查看定妆参考图"
                   alt=""
-                  @click="openSingleImagePreview(getCharacterPrimaryImageUrl(castingGroups, b.characterId))"
+                  @click="openSingleImagePreview(getCharacterPrimaryImageUrl(castingGroups, b.characterId), loreMap.get(String(b.characterId))?.name || '定妆参考图')"
                 />
                 <span v-else class="binding-avatar">
                   {{ (loreMap.get(String(b.characterId))?.name ?? '?').slice(0, 1) }}
@@ -854,15 +928,39 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
           <section class="sec">
             <div class="sec__head">
               <h4>抽卡版本池（Takes · 共 {{ draft.takes.length }} 版）</h4>
-              <ElButton
-                size="small"
-                type="primary"
-                :loading="generatingTake"
-                @click="onGenerateAiTake"
-              >
-                <Icon v-if="!generatingTake" icon="lucide:wand-sparkles" class="btn-ic" />
-                {{ generatingTake ? 'AI 生成中…' : 'AI 生成首帧' }}
-              </ElButton>
+              <div class="sec__ops">
+                <ElSelect
+                  v-model="takeBatchCount"
+                  size="small"
+                  :disabled="generatingTake"
+                  style="width: 6.8rem"
+                  aria-label="单次并发抽卡数量"
+                >
+                  <ElOption
+                    v-for="opt in takeBatchCountOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </ElSelect>
+                <ElButton
+                  size="small"
+                  type="primary"
+                  :loading="generatingTake"
+                  @click="onGenerateAiTake"
+                >
+                  <Icon v-if="!generatingTake" icon="lucide:wand-sparkles" class="btn-ic" />
+                  {{
+                    generatingTake
+                      ? takeBatchCount > 1
+                        ? `并发中 ${takeGenDone}/${takeBatchCount}…`
+                        : 'AI 生成中…'
+                      : takeBatchCount > 1
+                        ? `并发抽 ${takeBatchCount} 张`
+                        : 'AI 生成首帧'
+                  }}
+                </ElButton>
+              </div>
             </div>
 
             <div class="take-ai-hint">
@@ -908,14 +1006,14 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
             </p>
             <div v-else class="takes-grid">
               <article
-                v-for="take in draft.takes"
-                :key="take.id"
+                v-for="(take, takeIdx) in draft.takes"
+                :key="`${take.id}-${takeIdx}`"
                 :class="['take-card', { 'take-card--selected': take.selected }]"
               >
                 <div
                   :class="['take-card__media', { 'take-card__media--zoomable': Boolean(take.imageUrl && !take.videoUrl) }]"
                   :title="take.imageUrl && !take.videoUrl ? '点击放大对比查看' : undefined"
-                  @click="take.imageUrl && !take.videoUrl ? openTakeImagePreview(take.id) : selectTake(take.id)"
+                  @click="take.imageUrl && !take.videoUrl ? openTakeImagePreview(takeIdx) : selectTake(take.id, takeIdx)"
                 >
                   <video
                     v-if="take.videoUrl"
@@ -963,7 +1061,7 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
                       class="take-card__media-btn"
                       title="放大查看首帧"
                       aria-label="放大查看首帧"
-                      @click.stop="openTakeImagePreview(take.id)"
+                      @click.stop="openTakeImagePreview(takeIdx)"
                     >
                       <Icon icon="lucide:zoom-in" />
                     </button>
@@ -979,7 +1077,7 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
                       text
                       type="primary"
                       :disabled="take.selected"
-                      @click="selectTake(take.id)"
+                      @click="selectTake(take.id, takeIdx)"
                     >
                       {{ take.selected ? '当前采用' : '选定入片' }}
                     </ElButton>
@@ -988,7 +1086,7 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
                       confirm-button-text="删除"
                       cancel-button-text="取消"
                       confirm-button-type="danger"
-                      @confirm="removeTake(take.id)"
+                      @confirm="removeTake(take.id, takeIdx)"
                     >
                       <template #reference>
                         <ElButton size="small" text type="danger">删除</ElButton>
@@ -1013,9 +1111,36 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
     v-if="previewOpen"
     :url-list="previewUrls"
     :initial-index="previewIndex"
+    :z-index="3500"
+    show-progress
+    hide-on-click-modal
     teleported
     @close="previewOpen = false"
-  />
+  >
+    <template #progress="{ activeIndex, total }">
+      <span class="viewer-progress-pill">
+        <span>{{ activeIndex + 1 }} / {{ total }} · {{ previewEntries[activeIndex]?.label || '' }}</span>
+        <template v-if="previewEntries[activeIndex]?.takeIndex !== null && previewEntries[activeIndex]?.takeIndex !== undefined">
+          <ElTag
+            v-if="draft.takes[previewEntries[activeIndex]!.takeIndex!]?.selected"
+            size="small"
+            type="primary"
+            effect="dark"
+          >
+            当前采用
+          </ElTag>
+          <ElButton
+            v-else
+            size="small"
+            type="primary"
+            @click.stop="selectPreviewedTake(activeIndex)"
+          >
+            选定此版入片
+          </ElButton>
+        </template>
+      </span>
+    </template>
+  </ElImageViewer>
 
   <ImageRefineDialog
     v-model:open="refineOpen"
@@ -1306,5 +1431,11 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
   align-items: center;
   justify-content: space-between;
   margin-top: 0.25rem;
+}
+
+.viewer-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
 }
 </style>

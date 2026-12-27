@@ -508,9 +508,16 @@ const onApply = (mode: 'new' | 'replace') => {
     v-if="viewerOpen"
     :url-list="compareViewerUrls"
     :initial-index="viewerIndex"
+    :z-index="3600"
+    show-progress
+    hide-on-click-modal
     teleported
     @close="viewerOpen = false"
-  />
+  >
+    <template #progress="{ activeIndex, total }">
+      <span>{{ activeIndex + 1 }} / {{ total }} · {{ activeIndex === 0 ? '修改前（原图）' : '修改后（新图）' }}</span>
+    </template>
+  </ElImageViewer>
 </template>
 
 <style scoped lang="scss">

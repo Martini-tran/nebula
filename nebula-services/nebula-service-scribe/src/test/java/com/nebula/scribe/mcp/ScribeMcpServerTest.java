@@ -1,5 +1,6 @@
 package com.nebula.scribe.mcp;
 
+import com.nebula.scribe.dto.CastingImageUpdateRequest;
 import com.nebula.scribe.dto.ChapterCreateRequest;
 import com.nebula.scribe.dto.ChapterSaveRequest;
 import com.nebula.scribe.dto.LoreRelationSaveRequest;
@@ -36,6 +37,8 @@ import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.service.ScribeVolumeService;
 import com.nebula.scribe.service.ScribeWorkService;
+import com.nebula.scribe.vo.CastingGroupVO;
+import com.nebula.scribe.vo.CastingImageVO;
 import com.nebula.scribe.vo.ChapterDetailVO;
 import com.nebula.scribe.vo.LoreEntryVO;
 import com.nebula.scribe.vo.LoreRelationVO;
@@ -179,12 +182,12 @@ class ScribeMcpServerTest {
                 """);
         assertEquals(HttpStatus.OK, listResp.getStatusCode());
         JsonNode tools = mapper.readTree(listResp.getBody()).at("/result/tools");
-        assertEquals(32, tools.size());
+        assertEquals(34, tools.size());
 
         ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME, ScribeMcpConfig.SERVER_VERSION,
                 ScribeMcpConfig.ENDPOINT_PATH, ScribeMcpConfig.INSTRUCTIONS);
-        assertEquals(32, catalog.getTotalTools());
+        assertEquals(34, catalog.getTotalTools());
         assertFalse(catalog.isScopeEnforced());
         assertEquals(4, catalog.getGroups().size());
     }
@@ -502,5 +505,91 @@ class ScribeMcpServerTest {
         } finally {
             extServer.close();
         }
+    }
+
+    /**
+     * 验证 select_shot_take 与 set_casting_primary_image 两个 MCP 切换主图工具
+     */
+    @Test
+    void selectShotTakeAndSetCastingPrimaryImageSwitchMainImage() throws Exception {
+        ShotTakeDTO take1 = new ShotTakeDTO();
+        take1.setId("take-1");
+        take1.setLabel("Take 01");
+        take1.setImageUrl("https://cdn.example.com/s01_t1.jpg");
+        take1.setSelected(true);
+
+        ShotTakeDTO take2 = new ShotTakeDTO();
+        take2.setId("take-2");
+        take2.setLabel("Take 02");
+        take2.setImageUrl("https://cdn.example.com/s01_t2.jpg");
+        take2.setSelected(false);
+
+        StoryboardShotVO shot = new StoryboardShotVO();
+        shot.setId("501");
+        shot.setVisualAction("雨夜镜头");
+        shot.setStatus("keyframe_ready");
+        shot.setTakes(List.of(take1, take2));
+
+        StoryboardEpisodeVO ep = new StoryboardEpisodeVO();
+        ep.setId("10");
+        ep.setTitle("第1集");
+        ep.setShots(List.of(shot));
+
+        when(storyboardService.listEpisodes(6L)).thenReturn(List.of(ep));
+        when(storyboardService.saveEpisodeShots(eq(6L), eq(10L), any(StoryboardShotsSaveRequest.class)))
+                .thenAnswer(inv -> {
+                    StoryboardShotsSaveRequest saved = inv.getArgument(2);
+                    StoryboardShotVO outShot = new StoryboardShotVO();
+                    outShot.setId("501");
+                    outShot.setStatus(saved.getShots().getFirst().getStatus());
+                    outShot.setTakes(saved.getShots().getFirst().getTakes());
+                    StoryboardEpisodeVO outEp = new StoryboardEpisodeVO();
+                    outEp.setId("10");
+                    outEp.setShots(List.of(outShot));
+                    return outEp;
+                });
+
+        ResponseEntity<String> takeResp = transport.handle("""
+                {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{
+                  "name":"select_shot_take",
+                  "arguments":{"workId":"6","episodeId":"10","shotId":"501","takeIndex":2,"nextStatus":"approved"}
+                }}
+                """);
+        JsonNode takeResult = mapper.readTree(takeResp.getBody()).at("/result");
+        assertFalse(takeResult.path("isError").asBoolean());
+        JsonNode shotBody = mapper.readTree(takeResult.at("/content/0/text").asString());
+        assertEquals("approved", shotBody.path("status").asString());
+        assertFalse(shotBody.at("/takes/0/selected").asBoolean());
+        assertTrue(shotBody.at("/takes/1/selected").asBoolean());
+
+        CastingImageVO img1 = new CastingImageVO();
+        img1.setId("801");
+        img1.setRole("front");
+        img1.setIsPrimary(true);
+        CastingImageVO img2 = new CastingImageVO();
+        img2.setId("802");
+        img2.setRole("full_body");
+        img2.setIsPrimary(false);
+
+        CastingGroupVO group = new CastingGroupVO();
+        group.setId("70");
+        group.setName("常服定妆");
+        group.setImages(List.of(img1, img2));
+        when(castingService.listGroups(6L, null)).thenReturn(List.of(group));
+        when(castingService.updateImage(eq(6L), eq(70L), eq(802L), any(CastingImageUpdateRequest.class)))
+                .thenReturn(group);
+
+        ResponseEntity<String> primaryResp = transport.handle("""
+                {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{
+                  "name":"set_casting_primary_image",
+                  "arguments":{"workId":"6","groupId":"70","imageIndex":2,"label":"全身定妆主图"}
+                }}
+                """);
+        JsonNode primaryResult = mapper.readTree(primaryResp.getBody()).at("/result");
+        assertFalse(primaryResult.path("isError").asBoolean());
+        ArgumentCaptor<CastingImageUpdateRequest> cap = ArgumentCaptor.forClass(CastingImageUpdateRequest.class);
+        verify(castingService).updateImage(eq(6L), eq(70L), eq(802L), cap.capture());
+        assertTrue(Boolean.TRUE.equals(cap.getValue().getIsPrimary()));
+        assertEquals("全身定妆主图", cap.getValue().getLabel());
     }
 }

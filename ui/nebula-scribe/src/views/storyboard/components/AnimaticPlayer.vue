@@ -420,6 +420,9 @@ const openMonitorPreview = () => {
       v-if="viewerOpen"
       :url-list="viewerUrls"
       :initial-index="viewerIndex"
+      :z-index="3500"
+      show-progress
+      hide-on-click-modal
       teleported
       @close="viewerOpen = false"
     />

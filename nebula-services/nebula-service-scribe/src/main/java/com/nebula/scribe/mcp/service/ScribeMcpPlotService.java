@@ -464,6 +464,102 @@ public class ScribeMcpPlotService {
     }
 
     /**
+     * 在指定分镜镜头的抽卡版本池（Takes）中切换当前入片主图/主视频版本（无需重写整集或重传素材）
+     *
+     * @param workId     作品ID
+     * @param episodeId  分镜集ID
+     * @param shotId     目标镜头ID
+     * @param takeId     目标抽卡版本ID（与 takeIndex 二选一，优先使用）
+     * @param takeIndex  目标抽卡版本序号（1-indexed，未传 takeId 时按序号定位）
+     * @param nextStatus 可选同步推进的镜头状态（留空保持原状态）
+     * @return 更新后的单镜视图
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public StoryboardShotVO selectShotTake(Long workId,
+                                           Long episodeId,
+                                           Long shotId,
+                                           String takeId,
+                                           Integer takeIndex,
+                                           String nextStatus) {
+        if (!StringUtils.hasText(takeId) && takeIndex == null) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "请指定要切换的版本ID（takeId）或版本序号（takeIndex，从 1 开始）");
+        }
+        if (StringUtils.hasText(nextStatus) && !ShotStatus.isValid(nextStatus.trim())) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "镜头状态取值不合法");
+        }
+
+        List<StoryboardEpisodeVO> episodes = storyboardService.listEpisodes(workId);
+        StoryboardEpisodeVO targetEp = episodes.stream()
+                .filter(ep -> String.valueOf(episodeId).equals(ep.getId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "分镜集不存在"));
+
+        String shotIdStr = String.valueOf(shotId);
+        boolean matchedShot = false;
+        String resolvedTakeId = null;
+        List<StoryboardShotsSaveRequest.StoryboardShotItem> nextItems = new ArrayList<>(targetEp.getShots().size());
+
+        for (StoryboardShotVO shot : targetEp.getShots()) {
+            StoryboardShotsSaveRequest.StoryboardShotItem item = toShotItem(shot);
+            if (shotIdStr.equals(shot.getId())) {
+                matchedShot = true;
+                List<ShotTakeDTO> takes = new ArrayList<>(shot.getTakes() != null ? shot.getTakes() : List.of());
+                if (takes.isEmpty()) {
+                    throw new BizException(HttpStatus.BAD_REQUEST, "该镜头当前没有任何抽卡版本可供切换");
+                }
+                int targetIdx = -1;
+                if (StringUtils.hasText(takeId)) {
+                    String expected = takeId.trim();
+                    for (int i = 0; i < takes.size(); i++) {
+                        if (expected.equals(takes.get(i).getId())) {
+                            targetIdx = i;
+                            break;
+                        }
+                    }
+                    if (targetIdx == -1) {
+                        throw new BizException(HttpStatus.NOT_FOUND, "镜头下未找到指定版本ID: " + expected);
+                    }
+                } else {
+                    if (takeIndex < 1 || takeIndex > takes.size()) {
+                        throw new BizException(HttpStatus.BAD_REQUEST,
+                                "takeIndex 超出范围，当前镜头共有 " + takes.size() + " 个版本（有效范围 1~" + takes.size() + "）");
+                    }
+                    targetIdx = takeIndex - 1;
+                }
+
+                for (int i = 0; i < takes.size(); i++) {
+                    ShotTakeDTO t = takes.get(i);
+                    boolean isTarget = (i == targetIdx);
+                    t.setSelected(isTarget);
+                    if (isTarget) {
+                        resolvedTakeId = t.getId();
+                    }
+                }
+                item.setTakes(takes);
+                if (StringUtils.hasText(nextStatus)) {
+                    item.setStatus(nextStatus.trim());
+                }
+            }
+            nextItems.add(item);
+        }
+
+        if (!matchedShot) {
+            throw new BizException(HttpStatus.NOT_FOUND, "指定分镜集下未找到镜头ID: " + shotId);
+        }
+
+        StoryboardShotsSaveRequest saveReq = new StoryboardShotsSaveRequest();
+        saveReq.setShots(nextItems);
+        StoryboardEpisodeVO updatedEp = storyboardService.saveEpisodeShots(workId, episodeId, saveReq);
+
+        log.info("MCP 切换分镜镜头主图/入片版本成功, workId={}, episodeId={}, shotId={}, selectedTakeId={}",
+                workId, episodeId, shotId, resolvedTakeId);
+        return updatedEp.getShots().stream()
+                .filter(s -> shotIdStr.equals(s.getId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "镜头更新后读取失败"));
+    }
+
+    /**
      * 批量创建或按标题更新章节
      *
      * @param workId           作品ID

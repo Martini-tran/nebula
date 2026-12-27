@@ -157,6 +157,62 @@ html:root .el-upload-dragger.is-dragover {
   background-color: var(--color-brand-soft);
 }
 
+/* ElImageViewer 全屏预览：确保遮罩/画布不会拦截左右切换与关闭按钮，且三套主题均保持高对比度 */
+html:root .el-image-viewer__mask {
+  z-index: 0;
+}
+
+html:root .el-image-viewer__canvas {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+html:root .el-image-viewer__img {
+  pointer-events: auto;
+}
+
+html:root .el-image-viewer__btn {
+  z-index: 10;
+  pointer-events: auto;
+  opacity: 0.94;
+}
+
+html:root .el-image-viewer__prev,
+html:root .el-image-viewer__next,
+html:root .el-image-viewer__close,
+html:root .el-image-viewer__actions,
+html:root .el-image-viewer__progress {
+  background-color: color-mix(in srgb, var(--color-bg-surface) 92%, transparent);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(8px);
+}
+
+html:root .el-image-viewer__actions__inner {
+  color: var(--color-text-primary);
+}
+
+html:root .el-image-viewer__progress {
+  width: auto;
+  height: auto;
+  padding: 0.32rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+html:root .el-image-viewer__prev:hover,
+html:root .el-image-viewer__next:hover,
+html:root .el-image-viewer__close:hover {
+  opacity: 1;
+  background-color: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
 /*
  * Element Plus X 组件里还有一批写死的浅色值（不走 --el-*），逐项接到 scribe 令牌上。
  * 这些规则的原选择器带 scoped 属性（优先级 0,3,0），且组件样式随路由懒加载、排在本文件之后，

@@ -16,6 +16,7 @@ import {
   ElInput,
   ElMessage,
   ElOption,
+  ElProgress,
   ElSegmented,
   ElSelect,
   ElTag,
@@ -24,6 +25,11 @@ import {
 } from 'element-plus'
 import { fetchImageGenStatus, generateImage } from '../../../api/ai'
 import { fileToImageAsset } from '../../../api/casting'
+import {
+  loadImageConcurrencyPref,
+  runWithConcurrency,
+  saveImageConcurrencyPref,
+} from '../../../utils/concurrency'
 import type { ImageGenerateStatus } from '../../../types/ai'
 import {
   ASPECT_RATIO_LABEL,
@@ -96,6 +102,29 @@ const aiNegativePrompt = ref('')
 const aiAspectRatio = ref<DramaAspectRatio>('9:16')
 const aiRefImageId = ref<string>('')
 const aiGenerating = ref(false)
+const aiBatchCount = ref<number>(1)
+const aiConcurrency = ref<number>(Math.min(4, loadImageConcurrencyPref(3)))
+const aiProgressDone = ref(0)
+const aiProgressTotal = ref(0)
+const aiCancelRequested = ref(false)
+
+const aiBatchCountOptions = [
+  { label: '1 张', value: 1 },
+  { label: '2 张', value: 2 },
+  { label: '3 张', value: 3 },
+  { label: '4 张', value: 4 },
+]
+
+const aiConcurrencyOptions = [
+  { label: '单线程 (1)', value: 1 },
+  { label: '2 路并发', value: 2 },
+  { label: '3 路并发', value: 3 },
+  { label: '4 路并发', value: 4 },
+]
+
+watch(aiConcurrency, (val) => {
+  saveImageConcurrencyPref(val)
+})
 
 const existingGroupImages = computed(() => props.group?.images ?? [])
 
@@ -161,35 +190,61 @@ const onGenerateAiImage = async () => {
     ElMessage.warning('请先填写生图提示词，或点击「自动拼装定妆词」')
     return
   }
+  const total = Math.max(1, Math.min(4, aiBatchCount.value))
+  const threads = total === 1 ? 1 : Math.min(total, aiConcurrency.value)
+  const role = defaultRole.value
+  const refImg = aiRefImageId.value
+    ? existingGroupImages.value.find((img) => img.id === aiRefImageId.value)
+    : undefined
+
   aiGenerating.value = true
+  aiCancelRequested.value = false
+  aiProgressDone.value = 0
+  aiProgressTotal.value = total
+
   try {
-    const refImg = aiRefImageId.value
-      ? existingGroupImages.value.find((img) => img.id === aiRefImageId.value)
-      : undefined
-    const res = await generateImage({
-      prompt: aiPrompt.value.trim(),
-      negativePrompt: aiNegativePrompt.value.trim() || undefined,
-      aspectRatio: aiAspectRatio.value,
-      referenceImages: refImg ? [refImg.url] : undefined,
-    })
-    const role = defaultRole.value
-    const seq = pendingFiles.value.length + 1
-    const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
-    pendingFiles.value.push({
-      uid: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      previewUrl: res.url,
-      fileName: `ai-${role}-${seq}.png`,
-      width: res.width ?? undefined,
-      height: res.height ?? undefined,
-      role,
-      label: `${SHOT_ROLE_LABEL[role]} · AI ${seq}`,
-      note: `AI ${res.mode === 'i2i' ? '参考图生图' : '文生图'}（${res.provider}${costSec ? ` · ${costSec}` : ''}）`,
-    })
-    ElMessage.success(
-      `AI 生图完成（${res.mode === 'i2i' ? '参考图一致模式' : '文生图'}${costSec ? ` · ${costSec}` : ''}），已加入待保存队列`,
+    const tasks = Array.from({ length: total }, (_, idx) => idx)
+    const summary = await runWithConcurrency(
+      tasks,
+      threads,
+      () =>
+        generateImage({
+          prompt: aiPrompt.value.trim(),
+          negativePrompt: aiNegativePrompt.value.trim() || undefined,
+          aspectRatio: aiAspectRatio.value,
+          referenceImages: refImg ? [refImg.url] : undefined,
+        }),
+      {
+        isCancelled: () => aiCancelRequested.value,
+        onSuccess: (_task, res) => {
+          aiProgressDone.value += 1
+          const seq = pendingFiles.value.length + 1
+          const costSec = res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : ''
+          pendingFiles.value.push({
+            uid: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            previewUrl: res.url,
+            fileName: `ai-${role}-${seq}.png`,
+            width: res.width ?? undefined,
+            height: res.height ?? undefined,
+            role,
+            label: `${SHOT_ROLE_LABEL[role]} · AI ${seq}`,
+            note: `AI ${res.mode === 'i2i' ? '参考图生图' : '文生图'}（${res.provider}${costSec ? ` · ${costSec}` : ''}）`,
+          })
+        },
+        onError: (_task, err) => {
+          aiProgressDone.value += 1
+          ElMessage.error(err instanceof Error ? err.message : '单张 AI 生图失败')
+        },
+      },
     )
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : 'AI 生图失败，请稍后重试')
+
+    if (summary.succeeded > 0) {
+      ElMessage.success(
+        total === 1
+          ? 'AI 生图完成，已加入待保存队列'
+          : `并发出图完成：成功 ${summary.succeeded} / ${total} 张${summary.failed ? `（失败 ${summary.failed} 张）` : ''}，已加入待保存队列`,
+      )
+    }
   } finally {
     aiGenerating.value = false
   }
@@ -367,24 +422,71 @@ const onSubmit = () => {
           />
         </ElFormItem>
 
+        <div class="ai-parallel-bar">
+          <div class="ai-parallel-item">
+            <span class="ai-parallel-label">本次生成张数</span>
+            <ElSegmented
+              v-model="aiBatchCount"
+              :options="aiBatchCountOptions"
+              :disabled="aiGenerating"
+              size="small"
+            />
+          </div>
+          <div class="ai-parallel-item">
+            <span class="ai-parallel-label">并发线程</span>
+            <ElSegmented
+              v-model="aiConcurrency"
+              :options="aiConcurrencyOptions"
+              :disabled="aiGenerating || aiBatchCount === 1"
+              size="small"
+            />
+          </div>
+        </div>
+
+        <ElProgress
+          v-if="aiGenerating && aiProgressTotal > 1"
+          :percentage="Math.round((aiProgressDone / aiProgressTotal) * 100)"
+          :stroke-width="6"
+          class="ai-progress"
+        />
+
         <div class="ai-action-bar">
           <div class="ai-action-bar__meta">
             <ElTag v-if="aiStatus?.available" size="small" type="success" effect="plain">
               已接入 {{ aiStatus.provider }}
             </ElTag>
             <span class="ai-action-bar__hint">
-              {{ aiRefImageId ? '将基于所选参考图执行图生图（保持同一张脸/画风）' : '文生图模式 · 单张约需 30-50 秒' }}
+              {{ aiRefImageId ? '将基于所选参考图执行图生图（保持同一张脸/画风）' : '文生图模式 · 多张支持多线程并行加速' }}
             </span>
           </div>
-          <ElButton
-            type="primary"
-            :loading="aiGenerating"
-            :disabled="aiStatus !== null && !aiStatus.available"
-            @click="onGenerateAiImage"
-          >
-            <Icon v-if="!aiGenerating" icon="lucide:wand-sparkles" class="btn-ic" />
-            {{ aiGenerating ? 'AI 生成中（约 30-50 秒）…' : 'AI 生成一张并加入队列' }}
-          </ElButton>
+          <div class="ai-action-bar__btns">
+            <ElButton
+              v-if="aiGenerating && aiBatchCount > 1"
+              size="small"
+              type="warning"
+              plain
+              @click="aiCancelRequested = true"
+            >
+              停止剩余
+            </ElButton>
+            <ElButton
+              type="primary"
+              :loading="aiGenerating"
+              :disabled="aiStatus !== null && !aiStatus.available"
+              @click="onGenerateAiImage"
+            >
+              <Icon v-if="!aiGenerating" icon="lucide:wand-sparkles" class="btn-ic" />
+              {{
+                aiGenerating
+                  ? aiProgressTotal > 1
+                    ? `并发生成中（${aiProgressDone}/${aiProgressTotal}）…`
+                    : 'AI 生成中（约 30-50 秒）…'
+                  : aiBatchCount > 1
+                    ? `以 ${Math.min(aiBatchCount, aiConcurrency)} 路并发生成 ${aiBatchCount} 张`
+                    : 'AI 生成一张并加入队列'
+              }}
+            </ElButton>
+          </div>
         </div>
       </ElForm>
     </template>
@@ -513,6 +615,41 @@ const onSubmit = () => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-bg-canvas);
+}
+
+.ai-parallel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.ai-parallel-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ai-parallel-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ai-progress {
+  margin-bottom: 0.6rem;
+}
+
+.ai-action-bar__btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .ai-action-bar__meta {

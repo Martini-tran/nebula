@@ -1,6 +1,6 @@
 # Nebula Scribe
 
-> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 45 个工具，支持分镜图片与 MP4/WebM 视频上传至 MinIO）。
+> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 47 个工具，支持分镜图片与 MP4/WebM 视频上传、定妆主图与分镜主图 Take 切换）。
 
 ## MCP Auto-Connect Resources (No Authentication Required)
 

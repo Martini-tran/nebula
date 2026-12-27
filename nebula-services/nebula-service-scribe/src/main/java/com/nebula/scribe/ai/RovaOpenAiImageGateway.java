@@ -122,6 +122,8 @@ public class RovaOpenAiImageGateway implements ScribeImageGateway {
                                   ScribeUserAiConfigService userAiConfigService) {
         this(properties, HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                        .setMaxConnTotal(40)
+                        .setMaxConnPerRoute(20)
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
                                 .setConnectTimeout(Timeout.ofSeconds(15))
                                 .setSocketTimeout(Timeout.ofMilliseconds(Math.max(10000, properties.getTimeoutMs())))
