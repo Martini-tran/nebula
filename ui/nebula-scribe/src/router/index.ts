@@ -75,6 +75,12 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'canvas',
+          name: 'video-canvas',
+          component: () => import('../views/canvas/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'episodes',
           name: 'episodes',
           component: () => import('../views/episodes/index.vue'),
