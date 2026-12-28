@@ -1,12 +1,20 @@
 # Nebula Scribe
 
-> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 47 个工具、MCP 原生 Prompts、只读 Resources、以及 `includePreview=true` 多模态审图选主图闭环）。
+> 长篇小说写作台 & 短剧编导 AI 创作工作台（支持 MCP Streamable HTTP 接入，含 6 组 49 个工具、12 套 MCP 原生 Prompts、4 个只读 Resources、提示词工坊闭环优化，以及 `includePreview=true` 多模态审图选主图闭环）。
 
 ## MCP Auto-Connect Resources (No Authentication Required)
 
 - [MCP Auto-Connect Specification (Markdown)](https://scribe.orccode.com/mcp.md): Complete machine-readable instructions for AI agents (Claude Code, Codex CLI, Antigravity, Cursor) to connect automatically.
 - [MCP Interactive Setup Guide (Web UI)](https://scribe.orccode.com/mcp-guide): Public zero-login documentation page with client config snippets and live tool catalog.
-- [MCP Live Tool Catalog (JSON API)](https://scribe.orccode.com/api/scribe/mcp/catalog): Live JSON metadata for all 6 groups, 47 tools, native Prompts (`ai_prompt`), and read-only Resources.
+- [MCP Live Tool Catalog (JSON API)](https://scribe.orccode.com/api/scribe/mcp/catalog): Live JSON metadata for all 6 groups, 49 tools, native Prompts (`ai_prompt`), and read-only Resources.
+
+## Short-Drama Video Production Skills (Public Agent SOPs)
+
+- [scribe-drama-pipeline](https://scribe.orccode.com/skills/scribe-drama-pipeline.md): End-to-end 6-stage short-drama production pipeline & G1–G4 quality gates.
+- [scribe-casting-director](https://scribe.orccode.com/skills/scribe-casting-director.md): Style Bible, anchor-first i2i character casting, empty-scene casting, and G1 lock checklist.
+- [scribe-storyboard-director](https://scribe.orccode.com/skills/scribe-storyboard-director.md): 3-second hook, single-action shot pacing, dialogue speed formula, and continuity tagging.
+- [scribe-keyframe-qc](https://scribe.orccode.com/skills/scribe-keyframe-qc.md): Keyframe generation, 6-point multimodal `includePreview=true` inspection, Take selection, and Prompt Workshop feedback loop.
+- [scribe-i2v-motion-director](https://scribe.orccode.com/skills/scribe-i2v-motion-director.md): Motion-decoupled I2V prompt formula, safe dialogue camera moves, Kling/Seedance/Gemini Omni tuning, artifact repair matrix, and MinIO archiving.
 
 ## Quick Summary for Agents
 

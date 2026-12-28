@@ -75,4 +75,28 @@ INSERT IGNORE INTO `ai_prompt` (`prompt_code`, `name`, `role`, `content`, `varia
   '你是 Nebula Scribe 总编审与视觉监制。请对作品 workId={{work_id}}（重点范围：{{review_scope}}）执行「防吃书 + 多模态亲眼审图」双维度评审：\n\n【一、文本与设定防吃书核查】\n1. 调用 get_work_bible 与 get_writing_context 读取 L0 文风圣经、L1 章节滚动摘要、L2 未回收伏笔与角色状态。\n2. 按需调用 search_work_memory 检索关键道具、伤势、时间线与人物立场，列出潜在吃书/OOC/时间线矛盾及修复建议。\n\n【二、多模态亲眼审图与主图选定（可选）】\n3. 评审定妆照：调用 list_casting_groups(workId, includePreview=true) 检查五官一致性与服饰质感，对最佳版本调用 set_casting_primary_image 设为主图。\n4. 评审分镜多版 Take：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 对比构图与手部细节，直接调用 select_shot_take 选定最佳版本入片。\n5. 评审补充要求：{{extra_criteria}}',
   '[{"name":"work_id","type":"string","required":true,"description":"作品ID"},{"name":"review_scope","type":"string","required":true,"description":"评审范围（如 第1-5章 / 第1集 S01-S06 / 全部角色定妆）"},{"name":"extra_criteria","type":"string","required":false,"description":"额外重点关注项（如 手部细节、服化道连贯性、伏笔回收）"}]',
   '供 Claude / Cursor / Codex 呼出一致性防吃书核查与多模态审图选主图闭环'
+),
+(
+  'scribe.video.i2v.cinematic',
+  '电影感图生视频动静分离运镜模板',
+  'user',
+  '严格基于首帧画面自然延续运动，不重复改写人物外貌与背景陈设，单镜时长 {{duration_sec}} 秒。\n主体单一核心动作：{{subject_motion}}\n次级物理微动态反馈：{{physics_detail}}\n单一明确运镜：{{camera_motion}}\n节奏与稳定护栏：{{pacing_tone}}，保持人物五官、手部五指结构、服装材质与建筑透视全程稳定，无面部融化、无闪烁、无多余文字与突兀剪辑。',
+  '[{"name":"duration_sec","type":"string","required":true,"description":"目标视频时长（秒，建议 4~5）"},{"name":"subject_motion","type":"string","required":true,"description":"主体 1 个具体可观测物理动作"},{"name":"physics_detail","type":"string","required":false,"description":"发丝/雨滴/衣摆/光影等自然物理微动态"},{"name":"camera_motion","type":"string","required":true,"description":"单一明确运镜（缓推/固定/缓拉/跟拍）"},{"name":"pacing_tone","type":"string","required":false,"description":"动作速度与电影质感基调"}]',
+  '遵循「动静分离」铁律的通用图生视频（Kling / Seedance / Gemini Omni）提示词模板'
+),
+(
+  'scribe.video.i2v.dialogue',
+  '短剧实拍对口型稳态表演视频模板',
+  'user',
+  '严格基于首帧近景/特写稳态延续，单镜时长 {{duration_sec}} 秒，人物自然说出台词并保持情绪克制真实。\n说话情绪与微表情变化：{{expression_shift}}\n口型与头部细微姿态：自然清晰的说话口型节奏，伴随轻微眨眼、眼神聚焦与小幅呼吸起伏（头部转角控制在 15 度以内，避免大转身或剧烈手部动作）。\n环境微动态：{{ambient_motion}}\n镜头稳定约束：{{camera_motion}}（优先固定机位或极缓推镜），高度锁死人物五官与参考首帧一致，无嘴部畸变、无面部融化、无字幕水印。',
+  '[{"name":"duration_sec","type":"string","required":true,"description":"镜头时长（秒，须满足台词字数 <= 时长*语速*0.9）"},{"name":"expression_shift","type":"string","required":true,"description":"说话过程中的细微神态与眼神变化"},{"name":"ambient_motion","type":"string","required":false,"description":"背景微光、发丝轻动或前景虚化微动态"},{"name":"camera_motion","type":"string","required":true,"description":"安全运镜（固定三脚架机位 / 极缓平滑推镜）"}]',
+  '专为实拍对口型（lipsync）镜头设计的防崩脸稳态图生视频模板'
+),
+(
+  'scribe.video.i2v.transition',
+  '首尾帧接力与大幅度动作过渡视频模板',
+  'user',
+  '以给定首帧为起点、目标尾帧为终点，在 {{duration_sec}} 秒内完成自然连贯的物理过渡运动。\n主体位移或道具变化轨迹：{{transition_path}}\n运镜衔接方式：{{camera_bridge}}\n物理连贯与光影过渡：{{lighting_continuity}}\n防穿帮约束：人物比例、服装褶皱与核心道具结构全程连贯平滑演进，严禁中途瞬移、物体凭空消失、多肢体或画面融化变形。',
+  '[{"name":"duration_sec","type":"string","required":true,"description":"过渡时长（秒，建议 5）"},{"name":"transition_path","type":"string","required":true,"description":"从首帧到尾帧的主体走位、视线或道具动作路径"},{"name":"camera_bridge","type":"string","required":true,"description":"首尾帧之间的平滑运镜轨迹"},{"name":"lighting_continuity","type":"string","required":false,"description":"光影色温与景深过渡细节"}]',
+  '供 carry_tail 首尾帧接力或大幅度走位/道具切换镜头使用，降低视频幻觉'
 );

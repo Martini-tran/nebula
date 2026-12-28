@@ -124,12 +124,17 @@ class ScribePromptWorkshopServiceImplTest {
     void listWorkshopFiltersByStageAndModelFamily() {
         Map<String, Object> all = service.listWorkshop(null, null, null, null, null);
         List<PromptWorkshopItemVO> allItems = (List<PromptWorkshopItemVO>) all.get("items");
-        assertTrue(allItems.size() >= 9);
+        assertTrue(allItems.size() >= 12);
 
         Map<String, Object> castingOnly = service.listWorkshop("casting", null, "gemini_image", null, null);
         List<PromptWorkshopItemVO> castingItems = (List<PromptWorkshopItemVO>) castingOnly.get("items");
         assertEquals(3, castingItems.size());
         assertTrue(castingItems.stream().allMatch(i -> "casting".equals(i.getStage())));
+
+        Map<String, Object> videoOnly = service.listWorkshop("video", null, null, null, null);
+        List<PromptWorkshopItemVO> videoItems = (List<PromptWorkshopItemVO>) videoOnly.get("items");
+        assertEquals(3, videoItems.size());
+        assertTrue(videoItems.stream().allMatch(i -> "video".equals(i.getStage())));
     }
 
     /**

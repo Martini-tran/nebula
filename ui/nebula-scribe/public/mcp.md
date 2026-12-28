@@ -32,7 +32,7 @@ When a user asks you to connect to **Nebula Scribe MCP**:
 2. **Write the client-specific MCP configuration** (see Section 3 below for your exact client format).
 3. **Verify the connection**:
    - Reload/reconnect MCP servers or run the `curl` handshake check in Section 4.
-   - Confirm `tools/list` returns **47 tools across 6 groups** and `list_works` succeeds with the user's account.
+   - Confirm `tools/list` returns **49 tools across 6 groups** and `list_works` succeeds with the user's account.
 4. **Follow the Recommended Creative Workflow** (Section 5) when creating novels, casting images, storyboards, or short-drama episodes.
 
 ---
@@ -123,7 +123,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"auto-connect-check","version":"1.0.0"}}}'
 ```
 
-### 4.3 List Available MCP Tools (Expect 47 Tools)
+### 4.3 List Available MCP Tools (Expect 49 Tools)
 
 ```bash
 curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
@@ -135,7 +135,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
 
 ---
 
-## 5. Capability Overview (6 Groups · 47 Tools)
+## 5. Capability Overview (6 Groups · 49 Tools)
 
 For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccode.com/api/scribe/mcp/catalog`.
 
@@ -150,14 +150,15 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
 5. **四层小说记忆系统 (`memory`)**
    - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
 6. **提示词库与站内 AI 生图 (`image_prompt`)**
-   - `get_image_generation_capability`, `list_prompt_templates`, `get_prompt_template`, `save_prompt_template`, `generate_image`, `generate_casting_image`, `generate_storyboard_keyframe`
+   - `get_image_generation_capability`, `list_prompt_templates` (supports `stage`/`style`/`modelFamily` filtering), `get_prompt_template`, `save_prompt_template` (auto-versioned + `saveAsDraft`), **`record_prompt_feedback`**, **`optimize_prompt_template`**, `generate_image`, `generate_casting_image`, `generate_storyboard_keyframe`
 
-### 5.1 Native MCP Prompts (`prompts/list` & `prompts/get`)
+### 5.1 Native MCP Prompts (`prompts/list` & `prompts/get`, 12 Built-in + DB Overrides)
 
 Shared `ai_prompt` (`scribe.*`) templates are automatically registered as native MCP slash prompts (live-rendered via `{{var}}`):
 
 - `scribe.image.casting.character` / `scribe.image.casting.location` / `scribe.image.casting.item` — Short-drama visual casting prompts
 - `scribe.image.storyboard.keyframe` / `scribe.image.episode.cover` — Storyboard keyframe & 9:16 cover prompts
+- `scribe.video.i2v.cinematic` / `scribe.video.i2v.dialogue` / `scribe.video.i2v.transition` — Image-to-video motion-decoupled prompts (Kling / Seedance / Gemini Omni)
 - `scribe.storyboard.split` — Short-drama director storyboard splitting workflow
 - `scribe.review.consistency` — Anti-retcon consistency & multimodal visual review workflow
 - `scribe.writing.system` / `scribe.memory.extract` — Novel writing & L1/L2 memory extraction prompts
@@ -218,3 +219,15 @@ Nebula Scribe supports **three** ways for AI agents to upload storyboard keyfram
    - Call `save_episode` + `save_episode_shots` (bind `characterBindings` and `locationGroupId` to casting groups).
    - Call `generate_storyboard_keyframe` sequentially per shot (`useBoundReferences: true` automatically pulls up to 3 bound casting primary images for `i2i` consistency and writes the result directly into `takes`).
    - Avoid firing multiple concurrent `generate_storyboard_keyframe` calls simultaneously to prevent upstream rate/connection resets.
+
+---
+
+## 8. Studio-Grade Short-Drama Production Skills (Public SOPs)
+
+AI agents producing short-drama videos with Nebula Scribe should read and follow these modular production SOPs (enforcing **G1~G4 Quality Gates**, motion-decoupled I2V prompting, multimodal `includePreview=true` QC, and Prompt Workshop feedback loops):
+
+- [Master Pipeline & Quality Gates (`scribe-drama-pipeline`)](https://scribe.orccode.com/skills/scribe-drama-pipeline.md)
+- [Stage 0 · Visual Casting & Style Bible (`scribe-casting-director`)](https://scribe.orccode.com/skills/scribe-casting-director.md)
+- [Stage 1 · Short-Drama Storyboard Splitting (`scribe-storyboard-director`)](https://scribe.orccode.com/skills/scribe-storyboard-director.md)
+- [Stage 2 · Keyframe Production & Multimodal QC (`scribe-keyframe-qc`)](https://scribe.orccode.com/skills/scribe-keyframe-qc.md)
+- [Stage 3–4 · Image-to-Video Motion & Anti-Artifact SOP (`scribe-i2v-motion-director`)](https://scribe.orccode.com/skills/scribe-i2v-motion-director.md)

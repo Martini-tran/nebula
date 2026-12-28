@@ -1047,6 +1047,11 @@ public class ScribePromptWorkshopServiceImpl implements ScribePromptWorkshopServ
             meta.setModelFamily("gemini_image");
             meta.setTags(JSON.writeValueAsString(List.of("竖版封面", "9:16")));
             meta.setNegativePrompt("自带文字, Logo水印, 低清晰度, 构图杂乱");
+        } else if (code.startsWith("scribe.video.")) {
+            meta.setStage("video");
+            meta.setModelFamily("kling");
+            meta.setTags(JSON.writeValueAsString(List.of("图生视频", "动静分离", "运镜控制")));
+            meta.setNegativePrompt("画面融化, 多余手指, 肢体穿模, 镜头剧烈抖动, 人物变形, 字幕文字, 水印");
         } else if (code.startsWith("scribe.storyboard.")) {
             meta.setStage("storyboard");
             meta.setModelFamily("llm");

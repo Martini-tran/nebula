@@ -495,6 +495,67 @@ public class ScribePromptServiceImpl implements ScribePromptService {
                 "供 Claude / Cursor / Codex 呼出一致性防吃书核查与多模态审图选主图闭环"
         ));
 
+        register(map, new BuiltinTemplate(
+                "scribe.video.i2v.cinematic",
+                "电影感图生视频动静分离运镜模板",
+                "user",
+                """
+                        严格基于首帧画面自然延续运动，不重复改写人物外貌与背景陈设，单镜时长 {{duration_sec}} 秒。
+                        主体单一核心动作：{{subject_motion}}
+                        次级物理微动态反馈：{{physics_detail}}
+                        单一明确运镜：{{camera_motion}}
+                        节奏与稳定护栏：{{pacing_tone}}，保持人物五官、手部五指结构、服装材质与建筑透视全程稳定，无面部融化、无闪烁、无多余文字与突兀剪辑。
+                        """,
+                List.of(
+                        varSpec("duration_sec", "目标视频时长（秒，建议 4~5）", true),
+                        varSpec("subject_motion", "主体 1 个具体可观测物理动作（禁止堆砌多段连续动作）", true),
+                        varSpec("physics_detail", "发丝/雨滴/衣摆/光影等 1~2 处自然物理微动态", false),
+                        varSpec("camera_motion", "单一明确运镜（如 缓慢平滑推镜 / 固定三脚架机位 / 匀速缓拉）", true),
+                        varSpec("pacing_tone", "动作速度与电影质感基调（如 慢速克制、24fps 电影级自然运动）", false)
+                ),
+                "遵循「动静分离」铁律的通用图生视频（Kling / Seedance / Gemini Omni）提示词模板"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.video.i2v.dialogue",
+                "短剧实拍对口型稳态表演视频模板",
+                "user",
+                """
+                        严格基于首帧近景/特写稳态延续，单镜时长 {{duration_sec}} 秒，人物自然说出台词并保持情绪克制真实。
+                        说话情绪与微表情变化：{{expression_shift}}
+                        口型与头部细微姿态：自然清晰的说话口型节奏，伴随轻微眨眼、眼神聚焦与小幅呼吸起伏（头部转角控制在 15 度以内，避免大转身或剧烈手部动作）。
+                        环境微动态：{{ambient_motion}}
+                        镜头稳定约束：{{camera_motion}}（优先固定机位或极缓推镜），高度锁死人物五官与参考首帧一致，无嘴部畸变、无面部融化、无字幕水印。
+                        """,
+                List.of(
+                        varSpec("duration_sec", "镜头时长（秒，须满足台词字数 <= 时长*语速*0.9）", true),
+                        varSpec("expression_shift", "说话过程中的细微神态与眼神变化", true),
+                        varSpec("ambient_motion", "背景微光、发丝轻动或前景虚化微动态", false),
+                        varSpec("camera_motion", "安全运镜（固定三脚架机位 / 极缓平滑推镜）", true)
+                ),
+                "专为实拍对口型（lipsync）镜头设计的防崩脸稳态图生视频模板"
+        ));
+
+        register(map, new BuiltinTemplate(
+                "scribe.video.i2v.transition",
+                "首尾帧接力与大幅度动作过渡视频模板",
+                "user",
+                """
+                        以给定首帧为起点、目标尾帧为终点，在 {{duration_sec}} 秒内完成自然连贯的物理过渡运动。
+                        主体位移或道具变化轨迹：{{transition_path}}
+                        运镜衔接方式：{{camera_bridge}}
+                        物理连贯与光影过渡：{{lighting_continuity}}
+                        防穿帮约束：人物比例、服装褶皱与核心道具结构全程连贯平滑演进，严禁中途瞬移、物体凭空消失、多肢体或画面融化变形。
+                        """,
+                List.of(
+                        varSpec("duration_sec", "过渡时长（秒，建议 5）", true),
+                        varSpec("transition_path", "从首帧到尾帧的主体走位、视线或道具动作路径", true),
+                        varSpec("camera_bridge", "首尾帧之间的平滑运镜轨迹（如 匀速跟拍 / 平滑横摇衔接）", true),
+                        varSpec("lighting_continuity", "光影色温与景深过渡细节", false)
+                ),
+                "供 carry_tail 首尾帧接力或大幅度走位/道具切换镜头使用，降低视频幻觉"
+        ));
+
         return Collections.unmodifiableMap(map);
     }
 
