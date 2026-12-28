@@ -32,7 +32,7 @@ When a user asks you to connect to **Nebula Scribe MCP**:
 2. **Write the client-specific MCP configuration** (see Section 3 below for your exact client format).
 3. **Verify the connection**:
    - Reload/reconnect MCP servers or run the `curl` handshake check in Section 4.
-   - Confirm `tools/list` returns **49 tools across 6 groups** and `list_works` succeeds with the user's account.
+   - Confirm `tools/list` returns **53 tools across 7 groups** and `list_works` succeeds with the user's account.
 4. **Follow the Recommended Creative Workflow** (Section 5) when creating novels, casting images, storyboards, or short-drama episodes.
 
 ---
@@ -123,7 +123,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"auto-connect-check","version":"1.0.0"}}}'
 ```
 
-### 4.3 List Available MCP Tools (Expect 49 Tools)
+### 4.3 List Available MCP Tools (Expect 53 Tools)
 
 ```bash
 curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
@@ -135,7 +135,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
 
 ---
 
-## 5. Capability Overview (6 Groups · 49 Tools)
+## 5. Capability Overview (7 Groups · 53 Tools)
 
 For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccode.com/api/scribe/mcp/catalog`.
 
@@ -151,6 +151,8 @@ For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccod
    - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
 6. **提示词库与站内 AI 生图 (`image_prompt`)**
    - `get_image_generation_capability`, `list_prompt_templates` (supports `stage`/`style`/`modelFamily` filtering), `get_prompt_template`, `save_prompt_template` (auto-versioned + `saveAsDraft`), **`record_prompt_feedback`**, **`optimize_prompt_template`**, `generate_image`, `generate_casting_image`, `generate_storyboard_keyframe`
+7. **制片技能管理 (`skills` · 共享表 `ai_skill`)**
+   - **`list_skills`**, **`get_skill`** (supports `includeSkillMd=true`), **`save_skill`** (create/partial-update `SCRIBE_*` skills), **`delete_skill`** (scoped strictly to `SCRIBE_*` prefix)
 
 ### 5.1 Native MCP Prompts (`prompts/list` & `prompts/get`, 12 Built-in + DB Overrides)
 
@@ -169,6 +171,8 @@ Shared `ai_prompt` (`scribe.*`) templates are automatically registered as native
 - `scribe://prompts` (`application/json`) — Live catalog of all `scribe.*` templates from `ai_prompt`
 - `scribe://prompts/{promptCode}` (`text/markdown`) — Single prompt template body & variable table
 - `scribe://works/{workId}/bible` (`application/json`) — Read-only work bible (work metadata, volumes, chapters, style bible, pinned lore, character voices)
+- `scribe://skills` (`application/json`) — Live list of enabled `SCRIBE_*` production skills from shared `ai_skill`
+- `scribe://skills/{skillCode}` (`text/markdown`) — Live standard `SKILL.md` document for a production skill
 
 ### 5.3 Multimodal Visual Review Loop (`includePreview=true`)
 

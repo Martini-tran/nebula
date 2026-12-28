@@ -59,7 +59,9 @@ public class ScribeMcpConfig {
                - 本服务已将共享表 ai_prompt（scribe.* 模板）同步注册为 MCP 原生 Prompts（prompts/list & prompts/get），包含短剧定妆提示词、分镜拆镜（scribe.storyboard.split）、一致性防吃书评审（scribe.review.consistency）等，并开放只读资源 scribe://capabilities、scribe://prompts、scribe://prompts/{promptCode} 与 scribe://works/{workId}/bible；
                - 本服务已接入站内 AI 生图能力（Rova OpenAI 兼容文生图 + 参考图图生图），人物/场景/道具出图直接调 generate_casting_image，分镜首帧直接调 generate_storyboard_keyframe，单集 9:16 竖版封面可用 generate_image(saveAsEpisodeCover=true)；
                - 如需沉淀或迭代项目专属提示词模板，可调 save_prompt_template（限定 scribe.* 编码前缀）直接同步到共享 ai_prompt 表。
-            5. 安全边界：所有 ID 统一按数字字符串收发；本服务不提供任何删除类工具，删除操作请在网页端完成。
+            5. 制片技能管理（共享 ai_skill）：
+               - 已开放 list_skills、get_skill、save_skill 与 delete_skill 工具及只读资源 scribe://skills、scribe://skills/{skillCode}，支持对 SCRIBE_* 制片技能进行增删改查并实时同步至前台「制片技能」页面与后台 Manager。
+            6. 安全边界：所有 ID 统一按数字字符串收发；除限定 SCRIBE_* 前缀的 delete_skill 外，作品/章节/分镜等核心创作数据不提供删除类工具，删除操作请在网页端完成。
             """;
 
     /**

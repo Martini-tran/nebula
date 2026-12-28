@@ -10,16 +10,18 @@ import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeImageService;
 import com.nebula.scribe.service.ScribeLoreService;
 import com.nebula.scribe.service.ScribePromptService;
+import com.nebula.scribe.service.ScribeSkillService;
 import com.nebula.scribe.service.ScribeVolumeService;
 import com.nebula.scribe.service.ScribeWorkService;
 import com.nebula.scribe.vo.LoreEntryVO;
+import com.nebula.scribe.vo.ScribeSkillVO;
 import com.nebula.scribe.vo.WorkDetailVO;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncPromptSpecification;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncResourceSpecification;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncResourceTemplateSpecification;
 import io.modelcontextprotocol.spec.McpSchema;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -43,7 +45,6 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class ScribeMcpPromptResourceRegistry {
 
     /**
@@ -57,9 +58,19 @@ public class ScribeMcpPromptResourceRegistry {
     public static final String URI_PROMPTS = "scribe://prompts";
 
     /**
+     * 静态资源 URI：短剧制片规范技能全量列表（来源共享表 ai_skill）
+     */
+    public static final String URI_SKILLS = "scribe://skills";
+
+    /**
      * 动态资源模板 URI：按编码读取单条提示词模板正文与变量说明
      */
     public static final String URI_TEMPLATE_PROMPT_DETAIL = "scribe://prompts/{promptCode}";
+
+    /**
+     * 动态资源模板 URI：按编码或短名读取单条制片技能标准 SKILL.md 正文
+     */
+    public static final String URI_TEMPLATE_SKILL_DETAIL = "scribe://skills/{skillCode}";
 
     /**
      * 动态资源模板 URI：读取指定作品的设定圣经与目录概览
@@ -70,6 +81,11 @@ public class ScribeMcpPromptResourceRegistry {
      * 匹配 {@code scribe://prompts/{promptCode}} 的正则
      */
     private static final Pattern PROMPT_DETAIL_URI_PATTERN = Pattern.compile("^scribe://prompts/([^/?#]+)$");
+
+    /**
+     * 匹配 {@code scribe://skills/{skillCode}} 的正则
+     */
+    private static final Pattern SKILL_DETAIL_URI_PATTERN = Pattern.compile("^scribe://skills/([^/?#]+)$");
 
     /**
      * 匹配 {@code scribe://works/{workId}/bible} 的正则
@@ -112,6 +128,11 @@ public class ScribeMcpPromptResourceRegistry {
     private final ScribeImageService imageService;
 
     /**
+     * 制片技能服务（读取共享表 ai_skill 与 5 套短剧制片内置规范）
+     */
+    private final ScribeSkillService skillService;
+
+    /**
      * MCP 工具公共上下文（提供 JSON 序列化能力）
      */
     private final ScribeMcpToolContext toolContext;
@@ -120,6 +141,69 @@ public class ScribeMcpPromptResourceRegistry {
      * 访问控制守卫
      */
     private final ScribeMcpAccessGuard accessGuard;
+
+    /**
+     * 构造 MCP Prompts 与 Resources 注册中心（Spring 自动装配入口）
+     *
+     * @param promptService  公共提示词模板服务
+     * @param workService    作品服务
+     * @param volumeService  分卷服务
+     * @param chapterService 章节服务
+     * @param loreService    设定库服务
+     * @param castingService 视觉定妆服务
+     * @param imageService   站内生图服务
+     * @param skillService   制片技能服务
+     * @param toolContext    MCP 公共上下文
+     * @param accessGuard    访问控制守卫
+     */
+    @Autowired
+    public ScribeMcpPromptResourceRegistry(ScribePromptService promptService,
+                                           ScribeWorkService workService,
+                                           ScribeVolumeService volumeService,
+                                           ScribeChapterService chapterService,
+                                           ScribeLoreService loreService,
+                                           ScribeCastingService castingService,
+                                           ScribeImageService imageService,
+                                           ScribeSkillService skillService,
+                                           ScribeMcpToolContext toolContext,
+                                           ScribeMcpAccessGuard accessGuard) {
+        this.promptService = promptService;
+        this.workService = workService;
+        this.volumeService = volumeService;
+        this.chapterService = chapterService;
+        this.loreService = loreService;
+        this.castingService = castingService;
+        this.imageService = imageService;
+        this.skillService = skillService;
+        this.toolContext = toolContext;
+        this.accessGuard = accessGuard;
+    }
+
+    /**
+     * 兼容构造器（供不注入技能服务的既有单元测试实例化）
+     *
+     * @param promptService  公共提示词模板服务
+     * @param workService    作品服务
+     * @param volumeService  分卷服务
+     * @param chapterService 章节服务
+     * @param loreService    设定库服务
+     * @param castingService 视觉定妆服务
+     * @param imageService   站内生图服务
+     * @param toolContext    MCP 公共上下文
+     * @param accessGuard    访问控制守卫
+     */
+    public ScribeMcpPromptResourceRegistry(ScribePromptService promptService,
+                                           ScribeWorkService workService,
+                                           ScribeVolumeService volumeService,
+                                           ScribeChapterService chapterService,
+                                           ScribeLoreService loreService,
+                                           ScribeCastingService castingService,
+                                           ScribeImageService imageService,
+                                           ScribeMcpToolContext toolContext,
+                                           ScribeMcpAccessGuard accessGuard) {
+        this(promptService, workService, volumeService, chapterService, loreService,
+                castingService, imageService, null, toolContext, accessGuard);
+    }
 
     /**
      * 构建全部同步 MCP 原生 Prompt 规范（从共享表 {@code ai_prompt} 与内置模板加载）
@@ -169,10 +253,21 @@ public class ScribeMcpPromptResourceRegistry {
                 .mimeType("application/json")
                 .build();
 
-        return List.of(
-                new SyncResourceSpecification(capabilitiesRes, (ctx, req) -> readCapabilitiesResource(req.uri())),
-                new SyncResourceSpecification(promptsRes, (ctx, req) -> readPromptsListResource(req.uri()))
-        );
+        List<SyncResourceSpecification> list = new ArrayList<>();
+        list.add(new SyncResourceSpecification(capabilitiesRes, (ctx, req) -> readCapabilitiesResource(req.uri())));
+        list.add(new SyncResourceSpecification(promptsRes, (ctx, req) -> readPromptsListResource(req.uri())));
+
+        if (skillService != null) {
+            McpSchema.Resource skillsRes = McpSchema.Resource.builder()
+                    .uri(URI_SKILLS)
+                    .name("scribe-skills")
+                    .title("短剧制片规范技能目录（ai_skill）")
+                    .description("实时读取与后台 Manager 共用的 ai_skill 表中已启用的短剧制片规范技能（含 G1~G4 质量闸门与绑定 MCP 工具）。")
+                    .mimeType("application/json")
+                    .build();
+            list.add(new SyncResourceSpecification(skillsRes, (ctx, req) -> readSkillsListResource(req.uri())));
+        }
+        return List.copyOf(list);
     }
 
     /**
@@ -197,10 +292,21 @@ public class ScribeMcpPromptResourceRegistry {
                 .mimeType("application/json")
                 .build();
 
-        return List.of(
-                new SyncResourceTemplateSpecification(promptDetailTpl, (ctx, req) -> readPromptDetailResource(req.uri())),
-                new SyncResourceTemplateSpecification(workBibleTpl, (ctx, req) -> readWorkBibleResource(req.uri()))
-        );
+        List<SyncResourceTemplateSpecification> list = new ArrayList<>();
+        list.add(new SyncResourceTemplateSpecification(promptDetailTpl, (ctx, req) -> readPromptDetailResource(req.uri())));
+        list.add(new SyncResourceTemplateSpecification(workBibleTpl, (ctx, req) -> readWorkBibleResource(req.uri())));
+
+        if (skillService != null) {
+            McpSchema.ResourceTemplate skillDetailTpl = McpSchema.ResourceTemplate.builder()
+                    .uriTemplate(URI_TEMPLATE_SKILL_DETAIL)
+                    .name("scribe-skill-detail")
+                    .title("读取单条制片技能标准 SKILL.md 正文")
+                    .description("按 skillCode 或短名实时读取共享表 ai_skill 中的制片规范全文，例如 scribe://skills/SCRIBE_DRAMA_PIPELINE 或 scribe://skills/scribe-i2v-motion-director。")
+                    .mimeType("text/markdown")
+                    .build();
+            list.add(new SyncResourceTemplateSpecification(skillDetailTpl, (ctx, req) -> readSkillDetailResource(req.uri())));
+        }
+        return List.copyOf(list);
     }
 
     /**
@@ -272,6 +378,22 @@ public class ScribeMcpPromptResourceRegistry {
                 "按 workId 读取当前作者名下作品元信息、目录、画风圣经、固定设定与角色音色。",
                 "application/json",
                 true));
+        if (skillService != null) {
+            items.add(resourceMeta(
+                    URI_SKILLS,
+                    "scribe-skills",
+                    "短剧制片规范技能目录（ai_skill）",
+                    "实时返回与后台 Manager 共用的 ai_skill 中已启用的短剧制片规范技能列表。",
+                    "application/json",
+                    false));
+            items.add(resourceMeta(
+                    URI_TEMPLATE_SKILL_DETAIL,
+                    "scribe-skill-detail",
+                    "单条制片技能标准 SKILL.md 正文",
+                    "按 skillCode 或短名实时读取制片规范全文（如 scribe://skills/scribe-i2v-motion-director）。",
+                    "text/markdown",
+                    true));
+        }
         return items;
     }
 
@@ -415,6 +537,40 @@ public class ScribeMcpPromptResourceRegistry {
 
         log.info("MCP resources/read 作品圣经完成, uri={}, workId={}", uri, workId);
         return jsonResource(uri, bible);
+    }
+
+    /**
+     * 读取静态只读资源 {@code scribe://skills}
+     *
+     * @param uri 请求 URI
+     * @return JSON 格式的制片技能目录
+     */
+    private McpSchema.ReadResourceResult readSkillsListResource(String uri) {
+        ensureReadAccess("resource:" + URI_SKILLS);
+        List<ScribeSkillVO> skills = skillService.listEnabledScribeSkills();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("count", skills.size());
+        payload.put("skills", skills);
+        return jsonResource(uri, payload);
+    }
+
+    /**
+     * 读取动态只读资源 {@code scribe://skills/{skillCode}}
+     *
+     * @param uri 请求 URI
+     * @return Markdown 格式的标准 SKILL.md 正文
+     */
+    private McpSchema.ReadResourceResult readSkillDetailResource(String uri) {
+        ensureReadAccess("resource:" + URI_TEMPLATE_SKILL_DETAIL);
+        Matcher matcher = SKILL_DETAIL_URI_PATTERN.matcher(uri != null ? uri.trim() : "");
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("无效的技能资源 URI，预期格式 scribe://skills/{skillCode}");
+        }
+        String skillCode = URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8);
+        String md = skillService.exportSkillMd(skillCode);
+        log.info("MCP resources/read 制片技能全文完成, uri={}, skillCode={}", uri, skillCode);
+        return new McpSchema.ReadResourceResult(List.of(
+                new McpSchema.TextResourceContents(uri, "text/markdown", md)));
     }
 
     /**

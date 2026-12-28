@@ -45,6 +45,8 @@ nebula:
         - /space/public/**
         # 写作台 MCP 能力目录与说明页：供前台说明页展示，不涉用户私有数据
         - /scribe/mcp/catalog
+        # 写作台公开制片技能 SKILL.md 直出：供外部 AI 客户端一键拉取公共规范
+        - /scribe/skills/public/**
         # 写作台定妆参考图二进制直链：由下游 ScribeMediaController 强校验 HMAC-SHA256 签名
         - /scribe/media/casting/**
         - /actuator/**

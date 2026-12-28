@@ -105,6 +105,12 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'skills',
+          name: 'skills',
+          component: () => import('../views/skills/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'discover',
           name: 'discover',
           component: () => import('../views/discover/index.vue'),
