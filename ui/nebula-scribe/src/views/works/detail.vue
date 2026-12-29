@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
   ElButton,
+  ElCheckbox,
+  ElCheckboxGroup,
   ElForm,
   ElFormItem,
   ElInput,
@@ -22,11 +24,19 @@ import StateBlock from '../../components/StateBlock.vue'
 import ChapterToc from './components/ChapterToc.vue'
 import { formatCount, formatRelative } from '../../utils/format'
 import {
+  DEFAULT_WORK_MODULES,
+  resolveWorkModules,
+  resolveWorkType,
   WORK_AUDIENCE_LABEL,
+  WORK_MODULE_LABEL,
   WORK_STATUS_LABEL,
+  WORK_TYPE_LABEL,
+  WORK_TYPE_SHORT_LABEL,
   type WorkAudience,
   type WorkDetail,
+  type WorkModule,
   type WorkStatus,
+  type WorkType,
   type WorkUpdateRequest,
 } from '../../types/work'
 
@@ -43,6 +53,8 @@ const activeTab = ref<'toc' | 'settings'>('toc')
 /** 表单用纯字符串承载，数组字段以逗号分隔编辑，提交时再拆 */
 interface FormState {
   title: string
+  workType: WorkType
+  enabledModules: WorkModule[]
   status: WorkStatus
   summary: string
   logline: string
@@ -56,6 +68,8 @@ interface FormState {
 
 const form = reactive<FormState>({
   title: '',
+  workType: 'novel',
+  enabledModules: [...DEFAULT_WORK_MODULES.novel],
   status: 'draft',
   summary: '',
   logline: '',
@@ -80,6 +94,16 @@ const deleteError = ref('')
 
 const statusOptions = Object.entries(WORK_STATUS_LABEL) as Array<[WorkStatus, string]>
 const audienceOptions = Object.entries(WORK_AUDIENCE_LABEL) as Array<[WorkAudience, string]>
+const workTypeOptions = Object.entries(WORK_TYPE_LABEL) as Array<[WorkType, string]>
+const moduleOptions = Object.entries(WORK_MODULE_LABEL) as Array<[WorkModule, string]>
+
+const currentWorkType = computed(() => resolveWorkType(work.value))
+const currentModules = computed(() => resolveWorkModules(work.value))
+const hasModule = (mod: WorkModule) => currentModules.value.includes(mod)
+
+const onWorkTypeChange = (nextType: WorkType) => {
+  form.enabledModules = [...DEFAULT_WORK_MODULES[nextType]]
+}
 
 const titleMissing = computed(() => submitted.value && !form.title.trim())
 const dirty = computed(() => JSON.stringify(form) !== snapshot.value)
@@ -112,6 +136,8 @@ const splitList = (value: string) =>
 
 const fillForm = (detail: WorkDetail) => {
   form.title = detail.title
+  form.workType = resolveWorkType(detail)
+  form.enabledModules = [...resolveWorkModules(detail)]
   form.status = detail.status
   form.summary = detail.summary ?? ''
   form.logline = detail.logline ?? ''
@@ -144,6 +170,8 @@ watch(workId, load, { immediate: true })
 
 const buildRequest = (): WorkUpdateRequest => ({
   title: form.title.trim(),
+  workType: form.workType,
+  enabledModules: form.enabledModules.length ? [...form.enabledModules] : undefined,
   status: form.status,
   summary: form.summary.trim() || undefined,
   logline: form.logline.trim() || undefined,
@@ -228,6 +256,9 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
         <div class="book-head__main">
           <div class="book-head__title-row">
             <h1 class="page-title">{{ work.title }}</h1>
+            <ElTag type="warning" size="small" effect="plain">
+              {{ WORK_TYPE_SHORT_LABEL[currentWorkType] }}
+            </ElTag>
             <ElTag :type="statusTagType" size="small" effect="plain">
               {{ WORK_STATUS_LABEL[work.status] }}
             </ElTag>
@@ -250,19 +281,27 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
         </div>
 
         <div class="book-head__actions">
-          <ElButton type="primary" @click="router.push(`/editor/${workId}`)">
+          <ElButton v-if="hasModule('editor')" type="primary" @click="router.push(`/editor/${workId}`)">
             <Icon icon="lucide:pen-line" class="btn-icon" />
-            继续写作
+            {{ currentWorkType === 'short_drama' || currentWorkType === 'script' ? '进入剧本台' : '继续写作' }}
+          </ElButton>
+          <ElButton v-if="hasModule('casting')" @click="router.push({ path: '/casting', query: { workId } })">
+            <Icon icon="lucide:clapperboard" class="btn-icon" />
+            视觉定妆
+          </ElButton>
+          <ElButton v-if="hasModule('storyboard')" @click="router.push({ path: '/storyboard', query: { workId } })">
+            <Icon icon="lucide:film" class="btn-icon" />
+            分镜台
           </ElButton>
           <ElButton @click="router.push({ path: '/characters', query: { workId } })">
             <Icon icon="lucide:users" class="btn-icon" />
             人物
           </ElButton>
-          <ElButton @click="router.push({ path: '/lore', query: { workId } })">
+          <ElButton v-if="hasModule('lore')" @click="router.push({ path: '/lore', query: { workId } })">
             <Icon icon="lucide:book-marked" class="btn-icon" />
             设定库
           </ElButton>
-          <ElButton @click="router.push({ path: '/timeline', query: { workId } })">
+          <ElButton v-if="hasModule('timeline')" @click="router.push({ path: '/timeline', query: { workId } })">
             <Icon icon="lucide:clock-3" class="btn-icon" />
             时间线
           </ElButton>
@@ -287,33 +326,47 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
                 </ElFormItem>
 
                 <div class="grid-2">
+                  <ElFormItem label="作品形态">
+                    <ElSelect v-model="form.workType" style="width: 100%" @change="onWorkTypeChange">
+                      <ElOption v-for="[value, label] in workTypeOptions" :key="value" :label="label" :value="value" />
+                    </ElSelect>
+                  </ElFormItem>
                   <ElFormItem label="连载状态">
                     <ElSelect v-model="form.status" style="width: 100%">
                       <ElOption v-for="[value, label] in statusOptions" :key="value" :label="label" :value="value" />
                     </ElSelect>
                   </ElFormItem>
+                </div>
+
+                <ElFormItem label="启用的工作台能力模块">
+                  <ElCheckboxGroup v-model="form.enabledModules">
+                    <ElCheckbox v-for="[value, label] in moduleOptions" :key="value" :value="value">
+                      {{ label }}
+                    </ElCheckbox>
+                  </ElCheckboxGroup>
+                </ElFormItem>
+
+                <div class="grid-2">
                   <ElFormItem label="目标读者">
                     <ElSelect v-model="form.audience" placeholder="暂不设定" clearable style="width: 100%">
                       <ElOption v-for="[value, label] in audienceOptions" :key="value" :label="label" :value="value" />
                     </ElSelect>
                   </ElFormItem>
-                </div>
-
-                <div class="grid-2">
                   <ElFormItem label="题材">
                     <ElInput v-model="form.genre" maxlength="32" placeholder="如：古代悬疑 / 东方玄幻" />
                   </ElFormItem>
-                  <ElFormItem label="目标字数">
-                    <ElInputNumber
-                      v-model="form.targetWordCount"
-                      :min="0"
-                      :step="10000"
-                      controls-position="right"
-                      placeholder="留空表示暂不设定"
-                      style="width: 100%"
-                    />
-                  </ElFormItem>
                 </div>
+
+                <ElFormItem label="目标字数">
+                  <ElInputNumber
+                    v-model="form.targetWordCount"
+                    :min="0"
+                    :step="10000"
+                    controls-position="right"
+                    placeholder="留空表示暂不设定"
+                    style="width: 100%"
+                  />
+                </ElFormItem>
 
                 <ElFormItem label="一句话简介">
                   <ElInput v-model="form.summary" maxlength="200" placeholder="展示在作品列表与顶部" />

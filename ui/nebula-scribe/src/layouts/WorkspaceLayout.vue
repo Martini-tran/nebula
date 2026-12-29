@@ -1,20 +1,27 @@
 <script setup lang="ts">
 /**
  * 工具工作区外壳（登录后业务页使用）：
- * 左侧固定导航栏（支持折叠为图标栏，窄屏切 ElDrawer）+ 右侧独立滚动内容区，无页脚干扰。
+ * 左侧可折叠分组导航栏（顶部固定品牌 + 中间独立滚动分组菜单/最近作品 + 底部固定系统设置与账号），
+ * 窄屏自动切 ElDrawer；聚焦具体作品时按 enabledModules 动态精简菜单并整组隐藏无关分组。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElDrawer, ElPopover, ElSegmented, ElTooltip } from 'element-plus'
+import { ElDrawer, ElPopover, ElSegmented, ElTag, ElTooltip } from 'element-plus'
 import BrandMark from '../components/BrandMark.vue'
 import MockToggle from '../components/MockToggle.vue'
-import { fetchWorks } from '../api/work'
+import { fetchWorkDetail, fetchWorks } from '../api/work'
 import { logout as logoutApi } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
 import { THEME_PRESETS, type ThemeMode } from '../utils/theme'
-import type { WorkListItem } from '../types/work'
+import {
+  resolveWorkModules,
+  resolveWorkType,
+  WORK_TYPE_SHORT_LABEL,
+  type WorkListItem,
+  type WorkModule,
+} from '../types/work'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +29,7 @@ const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
 const COLLAPSE_KEY = 'nebula-scribe:sidebar-collapsed'
+const GROUPS_KEY = 'nebula-scribe:sidebar-groups'
 
 const readCollapsed = () => {
   try {
@@ -31,9 +39,32 @@ const readCollapsed = () => {
   }
 }
 
+type GroupKey = 'story' | 'drama' | 'studio'
+
+const readGroupOpen = (): Record<GroupKey, boolean> => {
+  const defaults: Record<GroupKey, boolean> = {
+    story: true,
+    drama: true,
+    studio: false,
+  }
+  try {
+    const raw = localStorage.getItem(GROUPS_KEY)
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Partial<Record<GroupKey, boolean>>
+    return {
+      story: parsed.story ?? defaults.story,
+      drama: parsed.drama ?? defaults.drama,
+      studio: parsed.studio ?? defaults.studio,
+    }
+  } catch {
+    return defaults
+  }
+}
+
 const collapsed = ref(readCollapsed())
 const mobileDrawerOpen = ref(false)
 const userMenuOpen = ref(false)
+const groupOpen = reactive<Record<GroupKey, boolean>>(readGroupOpen())
 
 watch(collapsed, (val) => {
   try {
@@ -43,22 +74,72 @@ watch(collapsed, (val) => {
   }
 })
 
-const workspaceNav = [
-  { label: '我的作品', href: '/works', icon: 'lucide:library' },
-  { label: '人物', href: '/characters', icon: 'lucide:users' },
-  { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard' },
-  { label: '分镜台', href: '/storyboard', icon: 'lucide:film' },
-  { label: '视频画布', href: '/canvas', icon: 'lucide:workflow' },
-  { label: '剧集发行', href: '/episodes', icon: 'lucide:tv' },
-  { label: '设定库', href: '/lore', icon: 'lucide:book-marked' },
-  { label: '时间线', href: '/timeline', icon: 'lucide:clock-3' },
-  { label: '作品记忆', href: '/memory', icon: 'lucide:brain' },
-  { label: '提示词工坊', href: '/prompts', icon: 'lucide:sparkles' },
-  { label: '制片技能', href: '/skills', icon: 'lucide:book-open-check' },
-  { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
-  { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
-  { label: '模型与存储', href: '/settings', icon: 'lucide:sliders-horizontal' },
-] as const
+const toggleGroup = (key: GroupKey) => {
+  groupOpen[key] = !groupOpen[key]
+  try {
+    localStorage.setItem(GROUPS_KEY, JSON.stringify(groupOpen))
+  } catch {
+    // ignore
+  }
+}
+
+interface WorkspaceNavItem {
+  label: string
+  href: string
+  icon: string
+  module?: WorkModule
+}
+
+interface WorkspaceNavGroup {
+  key: GroupKey
+  title: string
+  items: WorkspaceNavItem[]
+}
+
+const primaryNavItem: WorkspaceNavItem = {
+  label: '我的作品',
+  href: '/works',
+  icon: 'lucide:library',
+}
+
+const settingsNavItem: WorkspaceNavItem = {
+  label: '模型与存储',
+  href: '/settings',
+  icon: 'lucide:sliders-horizontal',
+}
+
+const navGroups: WorkspaceNavGroup[] = [
+  {
+    key: 'story',
+    title: '故事与设定',
+    items: [
+      { label: '人物', href: '/characters', icon: 'lucide:users' },
+      { label: '设定库', href: '/lore', icon: 'lucide:book-marked', module: 'lore' },
+      { label: '时间线', href: '/timeline', icon: 'lucide:clock-3', module: 'timeline' },
+      { label: '作品记忆', href: '/memory', icon: 'lucide:brain', module: 'memory' },
+    ],
+  },
+  {
+    key: 'drama',
+    title: '短剧制片',
+    items: [
+      { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', module: 'casting' },
+      { label: '分镜台', href: '/storyboard', icon: 'lucide:film', module: 'storyboard' },
+      { label: '视频画布', href: '/canvas', icon: 'lucide:workflow', module: 'canvas' },
+      { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', module: 'episodes' },
+    ],
+  },
+  {
+    key: 'studio',
+    title: 'AI 工坊',
+    items: [
+      { label: '提示词工坊', href: '/prompts', icon: 'lucide:sparkles' },
+      { label: '制片技能', href: '/skills', icon: 'lucide:book-open-check' },
+      { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
+      { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
+    ],
+  },
+]
 
 const themeOptions = THEME_PRESETS.map((item) => ({ label: item.label, value: item.id }))
 
@@ -71,9 +152,47 @@ const isActive = (href: string) => {
   return route.path === href || route.path.startsWith(`${href}/`)
 }
 
-// ----------------------------------------------------------------- 最近作品快捷入口
+// ----------------------------------------------------------------- 最近作品与当前聚焦作品
 
 const recentWorks = ref<WorkListItem[]>([])
+const activeWork = ref<WorkListItem | null>(null)
+
+const activeWorkId = computed<string | null>(() => {
+  const fromQuery = typeof route.query.workId === 'string' && route.query.workId ? route.query.workId : null
+  if (fromQuery) return fromQuery
+  if (route.path.startsWith('/works/') && typeof route.params.id === 'string' && route.params.id) {
+    return route.params.id
+  }
+  return null
+})
+
+const visibleNavGroups = computed<WorkspaceNavGroup[]>(() => {
+  if (!activeWork.value) return navGroups
+  const enabled = resolveWorkModules(activeWork.value)
+  return navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.module || enabled.includes(item.module)),
+    }))
+    .filter((group) => group.items.length > 0)
+})
+
+const syncActiveWork = async (id: string | null) => {
+  if (!id || !authStore.isLoggedIn) {
+    activeWork.value = null
+    return
+  }
+  const cached = recentWorks.value.find((w) => String(w.id) === id)
+  if (cached) {
+    activeWork.value = cached
+    return
+  }
+  try {
+    activeWork.value = await fetchWorkDetail(id)
+  } catch {
+    activeWork.value = null
+  }
+}
 
 const loadRecentWorks = async () => {
   if (!authStore.isLoggedIn) {
@@ -83,19 +202,35 @@ const loadRecentWorks = async () => {
   try {
     const page = await fetchWorks({ pageNum: 1, pageSize: 4, sort: 'recent' })
     recentWorks.value = page.records
+    void syncActiveWork(activeWorkId.value)
   } catch {
     // 侧栏快捷区静默降级，不阻断主页面
   }
 }
 
+/** 命中折叠分组下的路由时自动展开该分组，避免当前页高亮不可见 */
+const ensureActiveGroupExpanded = () => {
+  for (const group of navGroups) {
+    if (group.items.some((item) => isActive(item.href))) {
+      groupOpen[group.key] = true
+    }
+  }
+}
+
 onMounted(() => {
+  ensureActiveGroupExpanded()
   void loadRecentWorks()
+})
+
+watch(activeWorkId, (id) => {
+  void syncActiveWork(id)
 })
 
 watch(
   () => route.path,
   () => {
     mobileDrawerOpen.value = false
+    ensureActiveGroupExpanded()
   },
 )
 
@@ -103,6 +238,16 @@ const go = (path: string) => {
   mobileDrawerOpen.value = false
   userMenuOpen.value = false
   router.push(path)
+}
+
+const goNav = (item: WorkspaceNavItem) => {
+  mobileDrawerOpen.value = false
+  userMenuOpen.value = false
+  if (item.module && activeWorkId.value) {
+    router.push({ path: item.href, query: { workId: activeWorkId.value } })
+    return
+  }
+  router.push(item.href)
 }
 
 const onLogout = async () => {
@@ -142,69 +287,143 @@ const onLogout = async () => {
           </button>
         </header>
 
-        <nav class="aside__nav" aria-label="主导航">
-          <ElTooltip
-            v-for="item in workspaceNav"
-            :key="item.href"
-            :content="item.label"
-            placement="right"
-            :disabled="!collapsed"
-          >
-            <button
-              type="button"
-              :class="['nav-item', { 'nav-item--active': isActive(item.href) }]"
-              :aria-current="isActive(item.href) ? 'page' : undefined"
-              @click="go(item.href)"
-            >
-              <Icon :icon="item.icon" class="nav-item__icon" />
-              <span v-if="!collapsed" class="nav-item__label">{{ item.label }}</span>
-            </button>
-          </ElTooltip>
-        </nav>
+        <!-- 中间可滚动导航与最近作品区 -->
+        <div class="aside__body">
+          <!-- 顶级主入口 -->
+          <div class="aside__primary">
+            <ElTooltip :content="primaryNavItem.label" placement="right" :disabled="!collapsed">
+              <button
+                type="button"
+                :class="['nav-item', { 'nav-item--active': isActive(primaryNavItem.href) }]"
+                :aria-current="isActive(primaryNavItem.href) ? 'page' : undefined"
+                @click="go(primaryNavItem.href)"
+              >
+                <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
+                <span v-if="!collapsed" class="nav-item__label">{{ primaryNavItem.label }}</span>
+              </button>
+            </ElTooltip>
+          </div>
 
-        <section v-if="!collapsed && recentWorks.length" class="aside__recent" aria-label="最近作品">
-          <div class="aside__section-head">
-            <span>最近作品</span>
+          <!-- 当前聚焦作品提示条 -->
+          <div v-if="!collapsed && activeWork" class="aside__context">
+            <div class="aside__context-main" :title="`当前作品：${activeWork.title}`" @click="go(`/works/${activeWork.id}`)">
+              <span class="aside__context-title">{{ activeWork.title }}</span>
+              <ElTag size="small" effect="plain" type="info">
+                {{ WORK_TYPE_SHORT_LABEL[resolveWorkType(activeWork)] }}
+              </ElTag>
+            </div>
             <button
-              class="aside__section-more"
+              class="aside__context-clear"
               type="button"
-              title="全部作品"
+              title="返回全部作品"
+              aria-label="返回全部作品"
               @click="go('/works')"
             >
-              全部
+              <Icon icon="lucide:x" />
             </button>
           </div>
-          <ul class="recent-list">
-            <li
-              v-for="work in recentWorks"
-              :key="String(work.id)"
-              :class="['recent-item', { 'recent-item--active': route.path === `/works/${work.id}` }]"
+
+          <!-- 分组折叠导航 -->
+          <nav class="aside__groups" aria-label="主导航">
+            <section
+              v-for="group in visibleNavGroups"
+              :key="group.key"
+              class="nav-group"
             >
               <button
-                class="recent-item__main"
+                v-if="!collapsed"
                 type="button"
-                :title="work.title"
-                @click="go(`/works/${work.id}`)"
+                class="nav-group__head"
+                :aria-expanded="groupOpen[group.key]"
+                @click="toggleGroup(group.key)"
               >
-                <span class="recent-item__dot" aria-hidden="true" />
-                <span class="recent-item__title">{{ work.title }}</span>
+                <span>{{ group.title }}</span>
+                <Icon
+                  :icon="groupOpen[group.key] ? 'lucide:chevron-down' : 'lucide:chevron-right'"
+                  class="nav-group__chevron"
+                />
               </button>
+              <div v-else class="nav-group__divider" aria-hidden="true" />
+
+              <div v-show="collapsed || groupOpen[group.key]" class="nav-group__list">
+                <ElTooltip
+                  v-for="item in group.items"
+                  :key="item.href"
+                  :content="item.label"
+                  placement="right"
+                  :disabled="!collapsed"
+                >
+                  <button
+                    type="button"
+                    :class="['nav-item', { 'nav-item--active': isActive(item.href) }]"
+                    :aria-current="isActive(item.href) ? 'page' : undefined"
+                    @click="goNav(item)"
+                  >
+                    <Icon :icon="item.icon" class="nav-item__icon" />
+                    <span v-if="!collapsed" class="nav-item__label">{{ item.label }}</span>
+                  </button>
+                </ElTooltip>
+              </div>
+            </section>
+          </nav>
+
+          <!-- 最近作品快捷区 -->
+          <section v-if="!collapsed && recentWorks.length" class="aside__recent" aria-label="最近作品">
+            <div class="aside__section-head">
+              <span>最近作品</span>
               <button
-                class="recent-item__edit"
+                class="aside__section-more"
                 type="button"
-                :title="`进入《${work.title}》写作台`"
-                :aria-label="`进入《${work.title}》写作台`"
-                @click.stop="go(`/editor/${work.id}`)"
+                title="全部作品"
+                @click="go('/works')"
               >
-                <Icon icon="lucide:pen-line" />
+                全部
               </button>
-            </li>
-          </ul>
-        </section>
+            </div>
+            <ul class="recent-list">
+              <li
+                v-for="work in recentWorks"
+                :key="String(work.id)"
+                :class="['recent-item', { 'recent-item--active': route.path === `/works/${work.id}` }]"
+              >
+                <button
+                  class="recent-item__main"
+                  type="button"
+                  :title="`${work.title}（${WORK_TYPE_SHORT_LABEL[resolveWorkType(work)]}）`"
+                  @click="go(`/works/${work.id}`)"
+                >
+                  <span class="recent-item__dot" aria-hidden="true" />
+                  <span class="recent-item__title">{{ work.title }}</span>
+                  <span class="recent-item__type">{{ WORK_TYPE_SHORT_LABEL[resolveWorkType(work)] }}</span>
+                </button>
+                <button
+                  class="recent-item__edit"
+                  type="button"
+                  :title="`进入《${work.title}》写作台`"
+                  :aria-label="`进入《${work.title}》写作台`"
+                  @click.stop="go(`/editor/${work.id}`)"
+                >
+                  <Icon icon="lucide:pen-line" />
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
 
-        <div class="aside__spacer" />
-
+        <!-- 底部固定系统设置与账号区 -->
         <footer class="aside__foot">
+          <ElTooltip :content="settingsNavItem.label" placement="right" :disabled="!collapsed">
+            <button
+              type="button"
+              :class="['nav-item nav-item--foot', { 'nav-item--active': isActive(settingsNavItem.href) }]"
+              :aria-current="isActive(settingsNavItem.href) ? 'page' : undefined"
+              @click="go(settingsNavItem.href)"
+            >
+              <Icon :icon="settingsNavItem.icon" class="nav-item__icon" />
+              <span v-if="!collapsed" class="nav-item__label">{{ settingsNavItem.label }}</span>
+            </button>
+          </ElTooltip>
+
           <ElPopover
             v-if="authStore.isLoggedIn"
             v-model:visible="userMenuOpen"
@@ -327,43 +546,78 @@ const onLogout = async () => {
           </button>
         </header>
 
-        <nav class="aside__nav" aria-label="移动端工作区导航">
-          <button
-            v-for="item in workspaceNav"
-            :key="item.href"
-            type="button"
-            :class="['nav-item', { 'nav-item--active': isActive(item.href) }]"
-            @click="go(item.href)"
-          >
-            <Icon :icon="item.icon" class="nav-item__icon" />
-            <span class="nav-item__label">{{ item.label }}</span>
-          </button>
-        </nav>
-
-        <section v-if="recentWorks.length" class="aside__recent">
-          <div class="aside__section-head">
-            <span>最近作品</span>
+        <div class="aside__body">
+          <div class="aside__primary">
+            <button
+              type="button"
+              :class="['nav-item', { 'nav-item--active': isActive(primaryNavItem.href) }]"
+              @click="go(primaryNavItem.href)"
+            >
+              <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
+              <span class="nav-item__label">{{ primaryNavItem.label }}</span>
+            </button>
           </div>
-          <ul class="recent-list">
-            <li v-for="work in recentWorks" :key="String(work.id)" class="recent-item">
-              <button class="recent-item__main" type="button" @click="go(`/works/${work.id}`)">
-                <span class="recent-item__dot" aria-hidden="true" />
-                <span class="recent-item__title">{{ work.title }}</span>
-              </button>
-              <button
-                class="recent-item__edit recent-item__edit--always"
-                type="button"
-                @click.stop="go(`/editor/${work.id}`)"
-              >
-                <Icon icon="lucide:pen-line" />
-              </button>
-            </li>
-          </ul>
-        </section>
 
-        <div class="aside__spacer" />
+          <nav class="aside__groups" aria-label="移动端工作区导航">
+            <section v-for="group in visibleNavGroups" :key="group.key" class="nav-group">
+              <button
+                type="button"
+                class="nav-group__head"
+                :aria-expanded="groupOpen[group.key]"
+                @click="toggleGroup(group.key)"
+              >
+                <span>{{ group.title }}</span>
+                <Icon
+                  :icon="groupOpen[group.key] ? 'lucide:chevron-down' : 'lucide:chevron-right'"
+                  class="nav-group__chevron"
+                />
+              </button>
+              <div v-show="groupOpen[group.key]" class="nav-group__list">
+                <button
+                  v-for="item in group.items"
+                  :key="item.href"
+                  type="button"
+                  :class="['nav-item', { 'nav-item--active': isActive(item.href) }]"
+                  @click="goNav(item)"
+                >
+                  <Icon :icon="item.icon" class="nav-item__icon" />
+                  <span class="nav-item__label">{{ item.label }}</span>
+                </button>
+              </div>
+            </section>
+          </nav>
+
+          <section v-if="recentWorks.length" class="aside__recent">
+            <div class="aside__section-head">
+              <span>最近作品</span>
+            </div>
+            <ul class="recent-list">
+              <li v-for="work in recentWorks" :key="String(work.id)" class="recent-item">
+                <button class="recent-item__main" type="button" @click="go(`/works/${work.id}`)">
+                  <span class="recent-item__dot" aria-hidden="true" />
+                  <span class="recent-item__title">{{ work.title }}</span>
+                </button>
+                <button
+                  class="recent-item__edit recent-item__edit--always"
+                  type="button"
+                  @click.stop="go(`/editor/${work.id}`)"
+                >
+                  <Icon icon="lucide:pen-line" />
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
 
         <div class="drawer-prefs">
+          <button
+            type="button"
+            :class="['nav-item', { 'nav-item--active': isActive(settingsNavItem.href) }]"
+            @click="go(settingsNavItem.href)"
+          >
+            <Icon :icon="settingsNavItem.icon" class="nav-item__icon" />
+            <span class="nav-item__label">{{ settingsNavItem.label }}</span>
+          </button>
           <ElSegmented
             :model-value="themeStore.currentTheme"
             :options="themeOptions"
@@ -426,7 +680,8 @@ const onLogout = async () => {
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem;
-  padding: 0.15rem 0.25rem 0.75rem;
+  padding: 0.15rem 0.25rem 0.65rem;
+  flex-shrink: 0;
 }
 
 .ws--collapsed .aside__brand {
@@ -454,10 +709,123 @@ const onLogout = async () => {
   letter-spacing: 0.02em;
 }
 
-.aside__nav {
+/* 中间独立滚动容器，防止菜单过多挤压底部账号区 */
+.aside__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
+.aside__primary {
+  margin-bottom: 0.5rem;
+}
+
+.aside__context {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.65rem;
+  padding: 0.32rem 0.35rem 0.32rem 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+}
+
+.aside__context-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.aside__context-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.aside__context-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.aside__context-clear:hover {
+  background: var(--color-bg-soft);
+  color: var(--color-text-primary);
+}
+
+.aside__context-clear svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+/* ── 分组导航 ── */
+.aside__groups {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.55rem;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.nav-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.22rem 0.55rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: color 0.14s var(--ease-soft);
+}
+
+.nav-group__head:hover {
+  color: var(--color-text-primary);
+}
+
+.nav-group__chevron {
+  width: 0.82rem;
+  height: 0.82rem;
+  opacity: 0.75;
+}
+
+.nav-group__divider {
+  height: 1px;
+  margin: 0.25rem 0.4rem;
+  background: var(--color-border);
+}
+
+.nav-group__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
 }
 
 .nav-item {
@@ -465,12 +833,12 @@ const onLogout = async () => {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  padding: 0.52rem 0.65rem;
+  padding: 0.46rem 0.65rem;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -479,9 +847,13 @@ const onLogout = async () => {
     color 0.15s var(--ease-soft);
 }
 
+.nav-item--foot {
+  margin-bottom: 0.25rem;
+}
+
 .ws--collapsed .nav-item {
   justify-content: center;
-  padding: 0.58rem;
+  padding: 0.54rem;
 }
 
 .nav-item:hover {
@@ -496,8 +868,8 @@ const onLogout = async () => {
 }
 
 .nav-item__icon {
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 1.02rem;
+  height: 1.02rem;
   flex-shrink: 0;
 }
 
@@ -509,8 +881,8 @@ const onLogout = async () => {
 
 /* ── 最近作品快捷区 ── */
 .aside__recent {
-  margin-top: 1.25rem;
-  padding-top: 0.9rem;
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--color-border);
 }
 
@@ -518,7 +890,7 @@ const onLogout = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.55rem 0.45rem;
+  padding: 0 0.55rem 0.4rem;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--color-text-secondary);
@@ -564,19 +936,19 @@ const onLogout = async () => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.42rem 0.55rem;
+  gap: 0.45rem;
+  padding: 0.38rem 0.5rem;
   border: 0;
   background: none;
   color: var(--color-text-primary);
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   text-align: left;
   cursor: pointer;
 }
 
 .recent-item__dot {
-  width: 0.36rem;
-  height: 0.36rem;
+  width: 0.34rem;
+  height: 0.34rem;
   border-radius: 999px;
   background: var(--color-border-strong);
   flex-shrink: 0;
@@ -587,17 +959,25 @@ const onLogout = async () => {
 }
 
 .recent-item__title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.recent-item__type {
+  font-size: 0.68rem;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
 .recent-item__edit {
   display: inline-grid;
   place-items: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  margin-right: 0.25rem;
+  width: 1.55rem;
+  height: 1.55rem;
+  margin-right: 0.2rem;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -627,13 +1007,11 @@ const onLogout = async () => {
   height: 0.85rem;
 }
 
-.aside__spacer {
-  flex: 1;
-}
-
-/* ── 底部账号区 ── */
+/* ── 底部固定区 ── */
 .aside__foot {
-  padding-top: 0.65rem;
+  flex-shrink: 0;
+  padding-top: 0.55rem;
+  margin-top: 0.4rem;
   border-top: 1px solid var(--color-border);
 }
 
@@ -798,6 +1176,7 @@ const onLogout = async () => {
 }
 
 .drawer-prefs {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

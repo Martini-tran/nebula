@@ -23,6 +23,20 @@ export const WORK_TYPE_LABEL: Record<WorkType, string> = {
   world_ip: 'IP 世界观圣经',
 }
 
+export const WORK_TYPE_SHORT_LABEL: Record<WorkType, string> = {
+  novel: '小说',
+  script: '剧本',
+  short_drama: '短剧',
+  world_ip: 'IP 设定',
+}
+
+export const WORK_TYPE_DESC: Record<WorkType, string> = {
+  novel: '长篇/中短篇散文叙事，按自然段切块检索，侧重文风与伏笔',
+  script: '标准剧本/口播视频脚本，按场次原子切块，侧重对白与音色',
+  short_drama: '竖屏短剧/漫剧全流程，内置视觉定妆、分镜台、画布与发行',
+  world_ip: '跨作品共享世界观资产，专注设定、关系、时间线与定妆',
+}
+
 /** 作品可选能力模块。 */
 export type WorkModule =
   | 'editor'
@@ -36,11 +50,41 @@ export type WorkModule =
   | 'canvas'
   | 'episodes'
 
+export const WORK_MODULE_LABEL: Record<WorkModule, string> = {
+  editor: '正文 / 剧本编辑',
+  memory: '4 层记忆与 RAG',
+  lore: '设定库',
+  timeline: '时间线',
+  relations: '人物关系',
+  casting: '视觉定妆',
+  voice: '角色音色',
+  storyboard: '分镜台',
+  canvas: '视频画布',
+  episodes: '剧集发行',
+}
+
 export const DEFAULT_WORK_MODULES: Record<WorkType, WorkModule[]> = {
   novel: ['editor', 'memory', 'lore', 'timeline', 'relations'],
   script: ['editor', 'memory', 'lore', 'timeline', 'voice'],
   short_drama: ['editor', 'memory', 'lore', 'timeline', 'relations', 'casting', 'voice', 'storyboard', 'canvas', 'episodes'],
   world_ip: ['lore', 'timeline', 'relations', 'casting', 'voice', 'memory'],
+}
+
+export function resolveWorkType(work?: { workType?: WorkType | null } | null): WorkType {
+  const t = work?.workType
+  if (t === 'novel' || t === 'script' || t === 'short_drama' || t === 'world_ip') {
+    return t
+  }
+  return 'novel'
+}
+
+export function resolveWorkModules(
+  work?: { workType?: WorkType | null; enabledModules?: WorkModule[] | null } | null,
+): WorkModule[] {
+  if (work?.enabledModules && work.enabledModules.length > 0) {
+    return work.enabledModules
+  }
+  return DEFAULT_WORK_MODULES[resolveWorkType(work)]
 }
 
 /** 作品状态。 */

@@ -2,8 +2,15 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElTag } from 'element-plus'
 import { formatCount, formatRelative } from '../../../utils/format'
-import { WORK_STATUS_LABEL, type WorkListItem } from '../../../types/work'
+import {
+  resolveWorkModules,
+  resolveWorkType,
+  WORK_STATUS_LABEL,
+  WORK_TYPE_SHORT_LABEL,
+  type WorkListItem,
+} from '../../../types/work'
 
 export interface WorkDramaStats {
   castingGroupCount: number
@@ -25,6 +32,26 @@ const progress = computed(() => {
   return Math.min(1, props.work.wordCount / target)
 })
 
+const workType = computed(() => resolveWorkType(props.work))
+const modules = computed(() => resolveWorkModules(props.work))
+const hasCasting = computed(() => modules.value.includes('casting'))
+const hasStoryboard = computed(() => modules.value.includes('storyboard'))
+const hasEpisodes = computed(() => modules.value.includes('episodes'))
+const hasEditor = computed(() => modules.value.includes('editor'))
+
+const typeTagEffect = computed<'primary' | 'success' | 'warning' | 'info'>(() => {
+  switch (workType.value) {
+    case 'short_drama':
+      return 'warning'
+    case 'script':
+      return 'success'
+    case 'world_ip':
+      return 'info'
+    default:
+      return 'primary'
+  }
+})
+
 const statusTone = computed(() => {
   switch (props.work.status) {
     case 'serializing':
@@ -41,7 +68,12 @@ const statusTone = computed(() => {
   <article class="work surface" @click="router.push(`/works/${work.id}`)">
     <header class="work__head">
       <h3 class="work__title">{{ work.title }}</h3>
-      <span class="tag" :class="statusTone">{{ WORK_STATUS_LABEL[work.status] }}</span>
+      <div class="work__badges">
+        <ElTag :type="typeTagEffect" size="small" effect="plain">
+          {{ WORK_TYPE_SHORT_LABEL[workType] }}
+        </ElTag>
+        <span class="tag" :class="statusTone">{{ WORK_STATUS_LABEL[work.status] }}</span>
+      </div>
     </header>
 
     <p class="work__summary">{{ work.summary || '还没有写简介。' }}</p>
@@ -58,8 +90,9 @@ const statusTone = computed(() => {
       <span class="work__progress-text">{{ Math.round(progress * 100) }}%</span>
     </div>
 
-    <div v-if="dramaStats" class="work__drama" aria-label="短剧制片进度">
+    <div v-if="dramaStats && (hasCasting || hasStoryboard || hasEpisodes)" class="work__drama" aria-label="制片进度">
       <button
+        v-if="hasCasting"
         type="button"
         class="drama-pill"
         @click.stop="router.push({ name: 'casting', query: { workId: String(work.id) } })"
@@ -68,6 +101,7 @@ const statusTone = computed(() => {
         定妆 {{ dramaStats.castingGroupCount }} 组
       </button>
       <button
+        v-if="hasStoryboard"
         type="button"
         class="drama-pill"
         @click.stop="router.push({ name: 'storyboard', query: { workId: String(work.id) } })"
@@ -76,6 +110,7 @@ const statusTone = computed(() => {
         分镜 {{ dramaStats.episodeCount }} 集·{{ dramaStats.shotCount }} 镜
       </button>
       <button
+        v-if="hasEpisodes"
         type="button"
         class="drama-pill drama-pill--pub"
         @click.stop="router.push({ name: 'episodes', query: { workId: String(work.id) } })"
@@ -87,17 +122,17 @@ const statusTone = computed(() => {
 
     <footer class="work__meta">
       <span><Icon icon="lucide:file-text" />{{ formatCount(work.wordCount) }} 字</span>
-      <span><Icon icon="lucide:list" />{{ work.chapterCount }} 章</span>
+      <span><Icon icon="lucide:list" />{{ work.chapterCount }} {{ workType === 'short_drama' ? '集' : '章' }}</span>
       <span><Icon icon="lucide:clock" />{{ formatRelative(work.updateTime) }}</span>
     </footer>
 
     <button
       class="btn btn--primary work__cta"
       type="button"
-      @click.stop="router.push(`/editor/${work.id}`)"
+      @click.stop="router.push(hasEditor ? `/editor/${work.id}` : `/works/${work.id}`)"
     >
-      <Icon icon="lucide:pen-line" />
-      继续写
+      <Icon :icon="hasEditor ? 'lucide:pen-line' : 'lucide:book-marked'" />
+      {{ hasEditor ? (workType === 'short_drama' || workType === 'script' ? '写剧本' : '继续写') : '管理设定' }}
     </button>
   </article>
 </template>
@@ -148,6 +183,13 @@ const statusTone = computed(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.work__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
 }
 
 .work__title {
