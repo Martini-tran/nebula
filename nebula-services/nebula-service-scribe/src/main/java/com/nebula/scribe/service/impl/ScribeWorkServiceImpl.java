@@ -16,12 +16,14 @@ import com.nebula.scribe.enums.WorkModule;
 import com.nebula.scribe.enums.WorkStatus;
 import com.nebula.scribe.enums.WorkType;
 import com.nebula.scribe.mapper.ScribeWorkMapper;
+import com.nebula.scribe.service.ScribeWorkGuard;
 import com.nebula.scribe.service.ScribeWorkService;
 import com.nebula.scribe.util.JsonLists;
 import com.nebula.scribe.vo.WorkDetailVO;
 import com.nebula.scribe.vo.WorkListVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -41,17 +43,21 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
 
     private final ScribeWorkMapper workMapper;
 
+    @Autowired(required = false)
+    private ScribeWorkGuard workGuard;
+
     @Override
     public PageResult<WorkListVO> page(WorkPageQuery query) {
         WorkPageQuery safe = query == null ? new WorkPageQuery() : query;
         Long userId = requireUserId();
+        boolean admin = workGuard != null && workGuard.isAdmin(userId);
         String keyword = StringUtils.hasText(safe.getKeyword()) ? safe.getKeyword().trim() : null;
         // 非法状态值按「不筛选」处理，与前端「全部」选项的空串语义一致
         String status = WorkStatus.isValid(safe.getStatus()) ? safe.getStatus() : null;
         String workType = WorkType.isValid(safe.getWorkType()) ? safe.getWorkType() : null;
 
         LambdaQueryWrapper<ScribeWork> wrapper = new LambdaQueryWrapper<ScribeWork>()
-                .eq(ScribeWork::getUserId, userId)
+                .eq(!admin, ScribeWork::getUserId, userId)
                 .eq(status != null, ScribeWork::getStatus, status)
                 .eq(workType != null, ScribeWork::getWorkType, workType)
                 .and(keyword != null, w -> w
@@ -173,9 +179,10 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
      */
     private ScribeWork requireOwned(Long id) {
         Long userId = requireUserId();
+        boolean admin = workGuard != null && workGuard.isAdmin(userId);
         ScribeWork work = id == null ? null : workMapper.selectOne(new LambdaQueryWrapper<ScribeWork>()
                 .eq(ScribeWork::getId, id)
-                .eq(ScribeWork::getUserId, userId));
+                .eq(!admin, ScribeWork::getUserId, userId));
         if (work == null) {
             throw new BizException(HttpStatus.NOT_FOUND, "作品不存在");
         }
