@@ -2,9 +2,9 @@
 /**
  * 工具工作区外壳（登录后业务页使用）：
  * 左侧可折叠分组导航栏（顶部固定品牌 + 中间独立滚动分组菜单/最近作品 + 底部固定系统设置与账号），
- * 窄屏自动切 ElDrawer；聚焦具体作品时按 enabledModules 动态精简菜单并整组隐藏无关分组。
+ * 窄屏自动切 ElDrawer；始终保留完整导航分组，聚焦具体作品时自动透传 workId。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { ElDrawer, ElPopover, ElSegmented, ElTag, ElTooltip } from 'element-plus'
@@ -16,11 +16,9 @@ import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
 import { THEME_PRESETS, type ThemeMode } from '../utils/theme'
 import {
-  resolveWorkModules,
   resolveWorkType,
   WORK_TYPE_SHORT_LABEL,
   type WorkListItem,
-  type WorkModule,
 } from '../types/work'
 
 const route = useRoute()
@@ -87,7 +85,8 @@ interface WorkspaceNavItem {
   label: string
   href: string
   icon: string
-  module?: WorkModule
+  /** 聚焦作品时自动透传 ?workId=... */
+  workScoped?: boolean
 }
 
 interface WorkspaceNavGroup {
@@ -113,20 +112,20 @@ const navGroups: WorkspaceNavGroup[] = [
     key: 'story',
     title: '故事与设定',
     items: [
-      { label: '人物', href: '/characters', icon: 'lucide:users' },
-      { label: '设定库', href: '/lore', icon: 'lucide:book-marked', module: 'lore' },
-      { label: '时间线', href: '/timeline', icon: 'lucide:clock-3', module: 'timeline' },
-      { label: '作品记忆', href: '/memory', icon: 'lucide:brain', module: 'memory' },
+      { label: '人物', href: '/characters', icon: 'lucide:users', workScoped: true },
+      { label: '设定库', href: '/lore', icon: 'lucide:book-marked', workScoped: true },
+      { label: '时间线', href: '/timeline', icon: 'lucide:clock-3', workScoped: true },
+      { label: '作品记忆', href: '/memory', icon: 'lucide:brain', workScoped: true },
     ],
   },
   {
     key: 'drama',
     title: '短剧制片',
     items: [
-      { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', module: 'casting' },
-      { label: '分镜台', href: '/storyboard', icon: 'lucide:film', module: 'storyboard' },
-      { label: '视频画布', href: '/canvas', icon: 'lucide:workflow', module: 'canvas' },
-      { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', module: 'episodes' },
+      { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', workScoped: true },
+      { label: '分镜台', href: '/storyboard', icon: 'lucide:film', workScoped: true },
+      { label: '视频画布', href: '/canvas', icon: 'lucide:workflow', workScoped: true },
+      { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', workScoped: true },
     ],
   },
   {
@@ -148,6 +147,8 @@ const avatarLetter = computed(() => {
   return name ? name.slice(0, 1).toUpperCase() : 'U'
 })
 
+const isPrimaryActive = computed(() => route.path === primaryNavItem.href)
+
 const isActive = (href: string) => {
   return route.path === href || route.path.startsWith(`${href}/`)
 }
@@ -166,17 +167,6 @@ const activeWorkId = computed<string | null>(() => {
   return null
 })
 
-const visibleNavGroups = computed<WorkspaceNavGroup[]>(() => {
-  if (!activeWork.value) return navGroups
-  const enabled = resolveWorkModules(activeWork.value)
-  return navGroups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => !item.module || enabled.includes(item.module)),
-    }))
-    .filter((group) => group.items.length > 0)
-})
-
 const syncActiveWork = async (id: string | null) => {
   if (!id || !authStore.isLoggedIn) {
     activeWork.value = null
@@ -192,6 +182,18 @@ const syncActiveWork = async (id: string | null) => {
   } catch {
     activeWork.value = null
   }
+}
+
+const onWorkUpdated = (event: Event) => {
+  const updated = (event as CustomEvent<WorkListItem>).detail
+  if (!updated) return
+  const updatedId = String(updated.id)
+  if (activeWork.value && String(activeWork.value.id) === updatedId) {
+    activeWork.value = { ...activeWork.value, ...updated }
+  }
+  recentWorks.value = recentWorks.value.map((item) =>
+    String(item.id) === updatedId ? { ...item, ...updated } : item,
+  )
 }
 
 const loadRecentWorks = async () => {
@@ -220,6 +222,11 @@ const ensureActiveGroupExpanded = () => {
 onMounted(() => {
   ensureActiveGroupExpanded()
   void loadRecentWorks()
+  window.addEventListener('scribe:work-updated', onWorkUpdated)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scribe:work-updated', onWorkUpdated)
 })
 
 watch(activeWorkId, (id) => {
@@ -243,7 +250,7 @@ const go = (path: string) => {
 const goNav = (item: WorkspaceNavItem) => {
   mobileDrawerOpen.value = false
   userMenuOpen.value = false
-  if (item.module && activeWorkId.value) {
+  if (item.workScoped && activeWorkId.value) {
     router.push({ path: item.href, query: { workId: activeWorkId.value } })
     return
   }
@@ -294,8 +301,8 @@ const onLogout = async () => {
             <ElTooltip :content="primaryNavItem.label" placement="right" :disabled="!collapsed">
               <button
                 type="button"
-                :class="['nav-item', { 'nav-item--active': isActive(primaryNavItem.href) }]"
-                :aria-current="isActive(primaryNavItem.href) ? 'page' : undefined"
+                :class="['nav-item', { 'nav-item--active': isPrimaryActive }]"
+                :aria-current="isPrimaryActive ? 'page' : undefined"
                 @click="go(primaryNavItem.href)"
               >
                 <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
@@ -326,7 +333,7 @@ const onLogout = async () => {
           <!-- 分组折叠导航 -->
           <nav class="aside__groups" aria-label="主导航">
             <section
-              v-for="group in visibleNavGroups"
+              v-for="group in navGroups"
               :key="group.key"
               class="nav-group"
             >
@@ -550,7 +557,7 @@ const onLogout = async () => {
           <div class="aside__primary">
             <button
               type="button"
-              :class="['nav-item', { 'nav-item--active': isActive(primaryNavItem.href) }]"
+              :class="['nav-item', { 'nav-item--active': isPrimaryActive }]"
               @click="go(primaryNavItem.href)"
             >
               <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
@@ -559,7 +566,7 @@ const onLogout = async () => {
           </div>
 
           <nav class="aside__groups" aria-label="移动端工作区导航">
-            <section v-for="group in visibleNavGroups" :key="group.key" class="nav-group">
+            <section v-for="group in navGroups" :key="group.key" class="nav-group">
               <button
                 type="button"
                 class="nav-group__head"

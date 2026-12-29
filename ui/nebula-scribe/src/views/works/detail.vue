@@ -193,6 +193,7 @@ const save = async () => {
     const updated = await updateWork(workId.value, buildRequest())
     work.value = updated
     fillForm(updated)
+    window.dispatchEvent(new CustomEvent('scribe:work-updated', { detail: updated }))
     submitted.value = false
     savedHint.value = true
     clearTimeout(savedTimer)
@@ -454,13 +455,13 @@ onBeforeUnmount(() => clearTimeout(savedTimer))
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1.25rem;
+  gap: 1rem 1.25rem;
   margin-bottom: 1.25rem;
 }
 
 .book-head__main {
-  flex: 1;
-  min-width: 16rem;
+  flex: 1 1 26rem;
+  min-width: min(100%, 26rem);
 }
 
 .book-head__title-row {
