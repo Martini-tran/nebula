@@ -472,6 +472,30 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
     }
 
     /**
+     * 绑定或清除单集整集成片 MP4 直链
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public StoryboardEpisodeVO saveFinalVideo(Long workId, Long episodeId, String finalVideoUrl, Integer durationSec) {
+        ScribeStoryboardEpisode episode = requireOwnedEpisode(workId, episodeId);
+        String cleanUrl = StringUtils.hasText(finalVideoUrl) ? finalVideoUrl.trim() : null;
+        Integer safeDuration = (durationSec != null && durationSec > 0) ? durationSec : null;
+        LocalDateTime now = LocalDateTime.now();
+
+        episodeMapper.update(new ScribeStoryboardEpisode(), new LambdaUpdateWrapper<ScribeStoryboardEpisode>()
+                .eq(ScribeStoryboardEpisode::getId, episode.getId())
+                .eq(ScribeStoryboardEpisode::getWorkId, episode.getWorkId())
+                .set(ScribeStoryboardEpisode::getFinalVideoUrl, cleanUrl)
+                .set(ScribeStoryboardEpisode::getFinalVideoDurationSec, cleanUrl != null ? safeDuration : null)
+                .set(ScribeStoryboardEpisode::getFinalVideoUpdatedAt, cleanUrl != null ? now : null)
+                .set(ScribeStoryboardEpisode::getUpdateTime, now));
+
+        log.info("单集整集成片地址已更新, episodeId={}, workId={}, hasFinalVideo={}",
+                episode.getId(), episode.getWorkId(), cleanUrl != null);
+        return loadEpisodeVO(episode.getWorkId(), episode.getId());
+    }
+
+    /**
      * 将单镜请求项校验并规范化为持久化实体，同时把站内签名直链还原为原存库地址
      *
      * @param workId             作品ID
@@ -924,6 +948,9 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
         vo.setHook(ep.getHook());
         vo.setClimax(ep.getClimax());
         vo.setCliffhanger(ep.getCliffhanger());
+        vo.setFinalVideoUrl(ep.getFinalVideoUrl());
+        vo.setFinalVideoDurationSec(ep.getFinalVideoDurationSec());
+        vo.setFinalVideoUpdatedAt(ep.getFinalVideoUpdatedAt());
         vo.setUpdateTime(ep.getUpdateTime());
         return vo;
     }

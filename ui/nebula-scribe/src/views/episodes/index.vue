@@ -47,6 +47,7 @@ import PlatformReleaseDrawer from './components/PlatformReleaseDrawer.vue'
 import BatchPlanEpisodesDialog from './components/BatchPlanEpisodesDialog.vue'
 import DistributionAnalytics from './components/DistributionAnalytics.vue'
 import CoverStudioDialog from './components/CoverStudioDialog.vue'
+import EpisodeVideoPlayerDialog from './components/EpisodeVideoPlayerDialog.vue'
 import type { ChapterListItem, WorkListItem } from '../../types/work'
 import type { TimelineEvent } from '../../types/timeline'
 import type { EpisodeSaveRequest, StoryboardEpisode } from '../../types/storyboard'
@@ -162,6 +163,7 @@ interface CombinedEpisodeRow {
   meta: EpisodeDistributionMeta
   shotCount: number
   approvedCount: number
+  videoCount: number
   durationSec: number
 }
 
@@ -171,6 +173,7 @@ const combinedRows = computed<CombinedEpisodeRow[]>(() =>
     meta: metaOf(ep),
     shotCount: ep.shots.length,
     approvedCount: ep.shots.filter((s) => s.status === 'approved' || s.status === 'video_ready').length,
+    videoCount: ep.shots.filter((s) => (s.takes ?? []).some((t) => Boolean(t.videoUrl))).length,
     durationSec: ep.shots.reduce((sum, s) => sum + s.durationSec, 0),
   })),
 )
@@ -524,6 +527,26 @@ const RELEASE_TAG_TYPE: Record<PlatformReleaseStatus, 'info' | 'warning' | 'prim
 
 const rowsByStage = (stage: EpisodeStage) =>
   filteredRows.value.filter((row) => row.meta.stage === stage)
+
+// ----------------------------------------------------------------- 整集视频播放与成片管理
+
+const playerOpen = ref(false)
+const activePlayerEpisode = ref<StoryboardEpisode | null>(null)
+
+const openEpisodePlayer = (ep: StoryboardEpisode) => {
+  activePlayerEpisode.value = ep
+  playerOpen.value = true
+}
+
+const onPlayerEpisodeUpdated = (updated: StoryboardEpisode) => {
+  episodes.value = episodes.value.map((item) => (item.id === updated.id ? updated : item))
+  activePlayerEpisode.value = updated
+}
+
+const openInCanvas = (episodeId: string) => {
+  playerOpen.value = false
+  router.push({ path: '/canvas', query: { workId: workId.value, episodeId } })
+}
 </script>
 
 <template>
@@ -738,13 +761,22 @@ const rowsByStage = (stage: EpisodeStage) =>
             </template>
           </ElTableColumn>
 
-          <ElTableColumn label="分镜与时长" width="96">
+          <ElTableColumn label="分镜与成片" width="128">
             <template #default="{ row }">
               <div class="shot-cell">
                 <strong>{{ (row as CombinedEpisodeRow).shotCount }} 镜 · {{ (row as CombinedEpisodeRow).durationSec }}s</strong>
                 <small>
-                  成片 {{ (row as CombinedEpisodeRow).approvedCount }}/{{ (row as CombinedEpisodeRow).shotCount }}
+                  视频 {{ (row as CombinedEpisodeRow).videoCount }}/{{ (row as CombinedEpisodeRow).shotCount }}
                 </small>
+                <ElTag
+                  v-if="(row as CombinedEpisodeRow).episode.finalVideoUrl"
+                  size="small"
+                  type="success"
+                  effect="plain"
+                  style="width: fit-content; margin-top: 2px"
+                >
+                  已传整片
+                </ElTag>
               </div>
             </template>
           </ElTableColumn>
@@ -794,12 +826,19 @@ const rowsByStage = (stage: EpisodeStage) =>
             </template>
           </ElTableColumn>
 
-          <ElTableColumn label="操作" width="136">
+          <ElTableColumn label="操作" width="176">
             <template #default="{ row }">
               <div class="row-ops">
                 <ElButton
                   size="small"
                   type="primary"
+                  link
+                  @click="openEpisodePlayer((row as CombinedEpisodeRow).episode)"
+                >
+                  播放
+                </ElButton>
+                <ElButton
+                  size="small"
                   link
                   @click="openInStoryboard((row as CombinedEpisodeRow).episode.id)"
                 >
@@ -816,6 +855,9 @@ const rowsByStage = (stage: EpisodeStage) =>
                   <ElButton size="small" link>更多</ElButton>
                   <template #dropdown>
                     <ElDropdownMenu>
+                      <ElDropdownItem @click="openEpisodePlayer((row as CombinedEpisodeRow).episode)">
+                        整集播放 / 上传成片
+                      </ElDropdownItem>
                       <ElDropdownItem @click="openCoverStudio((row as CombinedEpisodeRow).episode)">
                         竖版封面与安全区
                       </ElDropdownItem>
@@ -884,11 +926,14 @@ const rowsByStage = (stage: EpisodeStage) =>
               </div>
 
               <footer class="k-card__foot">
-                <ElButton size="small" text type="primary" @click="openInStoryboard(row.episode.id)">
-                  去分镜
+                <ElButton size="small" text type="primary" @click="openEpisodePlayer(row.episode)">
+                  播放整集
+                </ElButton>
+                <ElButton size="small" text @click="openInStoryboard(row.episode.id)">
+                  分镜
                 </ElButton>
                 <ElButton size="small" text @click="openReleaseDrawer(row.episode)">
-                  管发行
+                  发行
                 </ElButton>
                 <ElButton
                   v-if="stage !== 'published'"
@@ -951,6 +996,15 @@ const rowsByStage = (stage: EpisodeStage) =>
       :episode="activeCoverEpisode"
       :meta="activeCoverMeta"
       @save="submitCover"
+    />
+
+    <!-- 整集视频播放与成片 MP4 上传 -->
+    <EpisodeVideoPlayerDialog
+      v-model:open="playerOpen"
+      :work-id="workId"
+      :episode="activePlayerEpisode"
+      @updated="onPlayerEpisodeUpdated"
+      @open-canvas="openInCanvas"
     />
 
     <!-- 新建 / 编辑剧集骨架（复用分镜台弹窗） -->

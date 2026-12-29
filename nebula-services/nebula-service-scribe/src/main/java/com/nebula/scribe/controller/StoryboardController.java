@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 作者端短剧分镜台控制器
@@ -125,5 +126,25 @@ public class StoryboardController {
                                                    @PathVariable Long episodeId,
                                                    @RequestBody @Valid StoryboardShotsSaveRequest req) {
         return R.success(storyboardService.saveEpisodeShots(workId, episodeId, req));
+    }
+
+    /**
+     * 绑定或清除单集整集成片 MP4 直链（上传成片后回写或外部剪辑直链绑定）
+     *
+     * @param workId    作品ID
+     * @param episodeId 分镜集ID
+     * @param body      包含 finalVideoUrl 与可选 durationSec 的请求体
+     * @return 更新后的分镜集视图
+     */
+    @PutMapping("/{episodeId}/final-video")
+    public R<StoryboardEpisodeVO> saveFinalVideo(@PathVariable Long workId,
+                                                 @PathVariable Long episodeId,
+                                                 @RequestBody(required = false) Map<String, Object> body) {
+        String url = body != null && body.get("finalVideoUrl") != null ? String.valueOf(body.get("finalVideoUrl")) : null;
+        Integer durationSec = null;
+        if (body != null && body.get("durationSec") instanceof Number n) {
+            durationSec = n.intValue();
+        }
+        return R.success(storyboardService.saveFinalVideo(workId, episodeId, url, durationSec));
     }
 }

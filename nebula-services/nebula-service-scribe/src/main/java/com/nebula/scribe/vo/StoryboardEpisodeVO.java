@@ -72,6 +72,21 @@ public class StoryboardEpisodeVO {
     private String cliffhanger;
 
     /**
+     * FFmpeg 合成的整集成片 MP4 直链
+     */
+    private String finalVideoUrl;
+
+    /**
+     * 整集成片总时长（秒）
+     */
+    private Integer finalVideoDurationSec;
+
+    /**
+     * 整集成片最近合成时间
+     */
+    private LocalDateTime finalVideoUpdatedAt;
+
+    /**
      * 本集有序分镜镜头列表
      */
     private List<StoryboardShotVO> shots;

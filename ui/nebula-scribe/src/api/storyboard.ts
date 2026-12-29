@@ -265,6 +265,28 @@ export const saveEpisodeShots = async (
   })
 }
 
+/** 绑定或清除单集整集成片 MP4 直链 */
+export const saveEpisodeFinalVideo = async (
+  workId: EntityId,
+  episodeId: string,
+  finalVideoUrl: string | null,
+  durationSec?: number,
+): Promise<StoryboardEpisode> => {
+  if (isStoryboardMock()) {
+    const ep = findMockEpisode(workId, episodeId)
+    ep.finalVideoUrl = finalVideoUrl
+    ep.finalVideoDurationSec = finalVideoUrl ? (durationSec ?? null) : null
+    ep.finalVideoUpdatedAt = finalVideoUrl ? new Date().toISOString() : null
+    ep.updateTime = new Date().toISOString()
+    persistStore()
+    return delay(cloneEpisode(ep), 80)
+  }
+  return put<StoryboardEpisode>(`${BASE}/works/${workId}/storyboard/episodes/${episodeId}/final-video`, {
+    finalVideoUrl,
+    durationSec,
+  })
+}
+
 // ----------------------------------------------------------------- 资深 AI 编导纯函数工具集
 
 /** 镜头序号格式化：0 -> S01 */

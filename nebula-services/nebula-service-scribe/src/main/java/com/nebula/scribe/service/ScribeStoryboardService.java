@@ -80,4 +80,17 @@ public interface ScribeStoryboardService {
      * @return 保存后的完整分镜集视图
      */
     StoryboardEpisodeVO saveEpisodeShots(Long workId, Long episodeId, StoryboardShotsSaveRequest req);
+
+    /**
+     * 绑定或清除单集整集成片 MP4 地址（支持网页上传或外部剪辑成片直链回写，无需服务端 FFmpeg 转码）
+     *
+     * @param workId        作品ID
+     * @param episodeId     分镜集ID
+     * @param finalVideoUrl 整集成片 MP4 直链（为空时清除）
+     * @param durationSec   可选整集总时长（秒）
+     * @return 更新后的分镜集视图
+     */
+    default StoryboardEpisodeVO saveFinalVideo(Long workId, Long episodeId, String finalVideoUrl, Integer durationSec) {
+        return getEpisode(workId, episodeId);
+    }
 }

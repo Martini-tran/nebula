@@ -40,6 +40,8 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -323,6 +325,79 @@ public class ScribeMediaStorageService {
             log.error("写作台流式上传媒体到 MinIO 失败, userId={}, workId={}, kind={}, sizeBytes={}",
                     userId, workId, mediaKind, size, e);
             throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "媒体上传对象存储失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 将服务端本地合成的整集 MP4 文件流式上传至对象存储（优先作者自定义存储，否则走系统 MinIO）
+     *
+     * @param mp4File  本地 MP4 文件路径
+     * @param fileName 目标文件名
+     * @param userId   当前作者用户ID
+     * @param workId   作品ID
+     * @param category 业务分类（默认 video）
+     * @return 上传结果视图
+     */
+    public ScribeMediaUploadVO uploadLocalVideoFile(Path mp4File,
+                                                    String fileName,
+                                                    Long userId,
+                                                    Long workId,
+                                                    String category) {
+        if (mp4File == null || !Files.isRegularFile(mp4File)) {
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "合成视频文件不存在");
+        }
+        String safeCategory = normalizeCategory(category);
+        String mimeType = "video/mp4";
+        long size;
+        try {
+            size = Files.size(mp4File);
+        } catch (IOException e) {
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "读取合成视频大小失败");
+        }
+        if (size <= 0) {
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "合成视频文件为空");
+        }
+        String safeName = normalizeFileName(fileName, mimeType);
+
+        ResolvedStorageConfig customStorage = resolveCustomStorage(userId);
+        if (customStorage != null) {
+            String objectKey = buildObjectKey(customStorage.pathPrefix(), userId, workId, safeCategory, mimeType);
+            if ("s3".equals(customStorage.mode())) {
+                try (InputStream in = Files.newInputStream(mp4File)) {
+                    return uploadStreamToCustomS3(customStorage, in, size, objectKey, mimeType, "video", safeCategory, safeName, null, null);
+                } catch (BizException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "自定义 S3 上传整集成片失败: " + e.getMessage());
+                }
+            }
+            if ("qiniu".equals(customStorage.mode())) {
+                try {
+                    return uploadBytesToQiniu(customStorage, Files.readAllBytes(mp4File), objectKey, mimeType, "video", safeCategory, safeName, null, null);
+                } catch (BizException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "自定义七牛云上传整集成片失败: " + e.getMessage());
+                }
+            }
+        }
+
+        if (objectStorageService == null) {
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "当前节点未启用 MinIO 对象存储，请在「模型与存储」页面配置个人七牛云/S3 存储，或开启服务端 MinIO");
+        }
+        String objectKey = buildObjectKey("scribe", userId, workId, safeCategory, mimeType);
+        long start = System.currentTimeMillis();
+        try (InputStream in = Files.newInputStream(mp4File)) {
+            String url = objectStorageService.upload(publicBucket, in, objectKey, mimeType, size);
+            log.info("写作台整集成片上传 MinIO 成功, userId={}, workId={}, sizeBytes={}, costMs={}, key={}",
+                    userId, workId, size, System.currentTimeMillis() - start, objectKey);
+            return buildVo(url, objectKey, "video", safeCategory, mimeType, safeName, size, null, null, "minio");
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("写作台整集成片上传 MinIO 失败, userId={}, workId={}, sizeBytes={}", userId, workId, size, e);
+            throw new BizException(HttpStatus.INTERNAL_SERVER_ERROR, "整集成片上传对象存储失败，请稍后重试");
         }
     }
 

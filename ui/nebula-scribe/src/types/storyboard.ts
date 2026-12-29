@@ -193,6 +193,12 @@ export interface StoryboardEpisode {
   hook?: string | null
   climax?: string | null
   cliffhanger?: string | null
+  /** 已上传或绑定的整集成片 MP4 直链 */
+  finalVideoUrl?: string | null
+  /** 整集成片总时长（秒） */
+  finalVideoDurationSec?: number | null
+  /** 整集成片最近更新时间 */
+  finalVideoUpdatedAt?: string | null
   shots: StoryboardShot[]
   /** 本集镜头总数（精简首屏模式下未展开 shots 时也可展示统计） */
   shotCount?: number
