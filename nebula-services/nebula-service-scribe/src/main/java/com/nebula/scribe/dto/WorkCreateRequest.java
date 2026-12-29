@@ -22,6 +22,17 @@ public class WorkCreateRequest {
     private String title;
 
     /**
+     * 作品形态：novel（小说，默认）/ script（剧本与视频脚本）/ short_drama（短剧与漫剧）/ world_ip（IP 世界观圣经）
+     */
+    private String workType;
+
+    /**
+     * 启用的能力模块列表（为空时按 workType 自动填充默认组合）
+     */
+    @Size(max = 12, message = "能力模块数量不能超过12")
+    private List<@NotBlank @Size(max = 32, message = "模块编码过长") String> enabledModules;
+
+    /**
      * 一句话简介
      */
     @Size(max = 200, message = "一句话简介长度不能超过200")

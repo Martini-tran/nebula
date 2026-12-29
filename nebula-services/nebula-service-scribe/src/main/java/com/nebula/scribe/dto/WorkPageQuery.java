@@ -22,6 +22,11 @@ public class WorkPageQuery extends PageQuery {
     private String status;
 
     /**
+     * 作品形态筛选：novel/script/short_drama/world_ip
+     */
+    private String workType;
+
+    /**
      * 排序：recent 最近编辑（默认）/created 创建时间/words 字数/title 标题
      */
     private String sort;

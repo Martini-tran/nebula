@@ -12,7 +12,9 @@ import com.nebula.scribe.dto.WorkPageQuery;
 import com.nebula.scribe.dto.WorkUpdateRequest;
 import com.nebula.scribe.entity.ScribeWork;
 import com.nebula.scribe.enums.WorkAudience;
+import com.nebula.scribe.enums.WorkModule;
 import com.nebula.scribe.enums.WorkStatus;
+import com.nebula.scribe.enums.WorkType;
 import com.nebula.scribe.mapper.ScribeWorkMapper;
 import com.nebula.scribe.service.ScribeWorkService;
 import com.nebula.scribe.util.JsonLists;
@@ -46,10 +48,12 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
         String keyword = StringUtils.hasText(safe.getKeyword()) ? safe.getKeyword().trim() : null;
         // 非法状态值按「不筛选」处理，与前端「全部」选项的空串语义一致
         String status = WorkStatus.isValid(safe.getStatus()) ? safe.getStatus() : null;
+        String workType = WorkType.isValid(safe.getWorkType()) ? safe.getWorkType() : null;
 
         LambdaQueryWrapper<ScribeWork> wrapper = new LambdaQueryWrapper<ScribeWork>()
                 .eq(ScribeWork::getUserId, userId)
                 .eq(status != null, ScribeWork::getStatus, status)
+                .eq(workType != null, ScribeWork::getWorkType, workType)
                 .and(keyword != null, w -> w
                         .like(ScribeWork::getTitle, keyword)
                         .or().like(ScribeWork::getSummary, keyword));
@@ -64,9 +68,14 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
     public WorkListVO create(WorkCreateRequest req) {
         validateForm(req);
 
+        WorkType resolvedType = WorkType.ofOrDefault(req.getWorkType());
+        List<String> resolvedModules = WorkModule.resolveOrDefault(req.getEnabledModules(), resolvedType);
+
         ScribeWork work = new ScribeWork();
         work.setUserId(requireUserId());
         work.setTitle(req.getTitle().trim());
+        work.setWorkType(resolvedType.getCode());
+        work.setEnabledModules(JsonLists.write(resolvedModules));
         work.setSummary(trimToNull(req.getSummary()));
         work.setLogline(trimToNull(req.getLogline()));
         work.setIntro(trimToNull(req.getIntro()));
@@ -95,12 +104,22 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
             throw new BizException(HttpStatus.BAD_REQUEST, "作品状态取值不合法");
         }
         ScribeWork current = requireOwned(id);
+        WorkType resolvedType = StringUtils.hasText(req.getWorkType())
+                ? WorkType.ofOrDefault(req.getWorkType())
+                : WorkType.ofOrDefault(current.getWorkType());
+        String modulesJson = req.getEnabledModules() != null
+                ? JsonLists.write(WorkModule.resolveOrDefault(req.getEnabledModules(), resolvedType))
+                : (StringUtils.hasText(req.getWorkType()) && !resolvedType.getCode().equals(current.getWorkType())
+                        ? JsonLists.write(resolvedType.getDefaultModules())
+                        : current.getEnabledModules());
 
         // 用 set 显式写列：updateById 默认跳过 null，清空可选字段会静默失效
         LambdaUpdateWrapper<ScribeWork> wrapper = new LambdaUpdateWrapper<ScribeWork>()
                 .eq(ScribeWork::getId, current.getId())
                 .eq(ScribeWork::getUserId, current.getUserId())
                 .set(ScribeWork::getTitle, req.getTitle().trim())
+                .set(ScribeWork::getWorkType, resolvedType.getCode())
+                .set(ScribeWork::getEnabledModules, modulesJson)
                 .set(ScribeWork::getSummary, trimToNull(req.getSummary()))
                 .set(ScribeWork::getLogline, trimToNull(req.getLogline()))
                 .set(ScribeWork::getIntro, trimToNull(req.getIntro()))
@@ -136,6 +155,16 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
         }
         if (StringUtils.hasText(req.getAudience()) && !WorkAudience.isValid(req.getAudience())) {
             throw new BizException(HttpStatus.BAD_REQUEST, "目标读者取值不合法");
+        }
+        if (StringUtils.hasText(req.getWorkType()) && !WorkType.isValid(req.getWorkType())) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "作品形态取值不合法");
+        }
+        if (req.getEnabledModules() != null) {
+            for (String mod : req.getEnabledModules()) {
+                if (mod != null && !WorkModule.isValid(mod.trim())) {
+                    throw new BizException(HttpStatus.BAD_REQUEST, "作品能力模块取值不合法: " + mod);
+                }
+            }
         }
     }
 
@@ -188,8 +217,11 @@ public class ScribeWorkServiceImpl implements ScribeWorkService {
     }
 
     private <T extends WorkListVO> T fillListFields(ScribeWork work, T vo) {
+        WorkType resolvedType = WorkType.ofOrDefault(work.getWorkType());
         vo.setId(work.getId());
         vo.setTitle(work.getTitle());
+        vo.setWorkType(resolvedType.getCode());
+        vo.setEnabledModules(WorkModule.resolveOrDefault(JsonLists.read(work.getEnabledModules()), resolvedType));
         vo.setSummary(work.getSummary());
         vo.setAudience(work.getAudience());
         vo.setGenre(work.getGenre());

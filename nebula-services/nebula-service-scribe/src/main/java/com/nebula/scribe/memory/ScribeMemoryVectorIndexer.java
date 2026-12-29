@@ -4,20 +4,23 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.nebula.common.ai.rag.EmbeddingProvider;
 import com.nebula.common.ai.rag.VectorChunk;
 import com.nebula.common.ai.rag.VectorStore;
-import com.nebula.common.ai.rag.knowledge.TextChunker;
 import com.nebula.scribe.entity.ScribeChapter;
 import com.nebula.scribe.entity.ScribeChapterMemory;
 import com.nebula.scribe.entity.ScribeEntityState;
 import com.nebula.scribe.entity.ScribeForeshadowing;
 import com.nebula.scribe.entity.ScribeLoreEntry;
+import com.nebula.scribe.entity.ScribeWork;
+import com.nebula.scribe.enums.WorkType;
 import com.nebula.scribe.mapper.ScribeChapterMapper;
 import com.nebula.scribe.mapper.ScribeChapterMemoryMapper;
 import com.nebula.scribe.mapper.ScribeEntityStateMapper;
 import com.nebula.scribe.mapper.ScribeForeshadowingMapper;
 import com.nebula.scribe.mapper.ScribeLoreEntryMapper;
+import com.nebula.scribe.mapper.ScribeWorkMapper;
 import com.nebula.scribe.util.JsonLists;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -50,6 +53,9 @@ public class ScribeMemoryVectorIndexer {
     private final ScribeForeshadowingMapper foreshadowingMapper;
     private final ScribeEntityStateMapper entityStateMapper;
     private final ScribeChapterMapper chapterMapper;
+
+    @Autowired(required = false)
+    private ScribeWorkMapper workMapper;
 
     public ScribeMemoryVectorIndexer(ObjectProvider<EmbeddingProvider> embeddingProvider,
                                      ObjectProvider<VectorStore> vectorStore,
@@ -102,18 +108,29 @@ public class ScribeMemoryVectorIndexer {
     }
 
     /**
-     * 同步索引单章正文
+     * 同步索引单章正文（自动按作品形态选择散文窗口切块或剧本场次切块）
      */
     public int indexChapter(ScribeChapter chapter) {
         if (chapter == null || chapter.getWorkId() == null || chapter.getId() == null) {
             return 0;
         }
-        String title = "原文细节 · " + safe(chapter.getTitle());
+        return indexChapter(chapter, resolveWorkType(chapter.getWorkId()));
+    }
+
+    /**
+     * 按指定作品形态同步索引单章正文
+     */
+    public int indexChapter(ScribeChapter chapter, WorkType workType) {
+        if (chapter == null || chapter.getWorkId() == null || chapter.getId() == null) {
+            return 0;
+        }
+        String title = (workType != null && workType.isStructuredScript() ? "场次细节 · " : "原文细节 · ")
+                + safe(chapter.getTitle());
         if (!StringUtils.hasText(chapter.getContent())) {
             deleteDoc(chapter.getWorkId(), "chapter_excerpt", chapter.getId());
             return 0;
         }
-        return upsertDocument(chapter.getWorkId(), "chapter_excerpt", chapter.getId(), title, chapter.getContent());
+        return upsertDocument(chapter.getWorkId(), "chapter_excerpt", chapter.getId(), title, chapter.getContent(), workType);
     }
 
     /**
@@ -243,6 +260,7 @@ public class ScribeMemoryVectorIndexer {
             }
         }
 
+        WorkType workType = resolveWorkType(workId);
         List<ScribeChapter> chapters = chapterMapper.selectList(
                 new LambdaQueryWrapper<ScribeChapter>()
                         .eq(ScribeChapter::getWorkId, workId)
@@ -250,7 +268,7 @@ public class ScribeMemoryVectorIndexer {
         Map<Long, String> chapterTitles = new HashMap<>(chapters.size());
         for (ScribeChapter ch : chapters) {
             chapterTitles.put(ch.getId(), ch.getTitle());
-            int c = indexChapter(ch);
+            int c = indexChapter(ch, workType);
             if (c > 0) {
                 docs++;
                 chunks += c;
@@ -300,6 +318,18 @@ public class ScribeMemoryVectorIndexer {
      * 对单个来源文档先清理旧切片再切块向量化写入
      */
     private int upsertDocument(Long workId, String sourceType, Object sourceId, String title, String text) {
+        return upsertDocument(workId, sourceType, sourceId, title, text, WorkType.NOVEL);
+    }
+
+    /**
+     * 对单个来源文档先清理旧切片再按作品形态切块向量化写入
+     */
+    private int upsertDocument(Long workId,
+                               String sourceType,
+                               Object sourceId,
+                               String title,
+                               String text,
+                               WorkType workType) {
         if (!isAvailable() || workId == null || sourceId == null) {
             return 0;
         }
@@ -315,7 +345,8 @@ public class ScribeMemoryVectorIndexer {
             return 0;
         }
         try {
-            List<String> pieces = TextChunker.chunk(text.trim(), properties.getChunkWindow(), properties.getChunkOverlap());
+            List<String> pieces = ScribeChunkingStrategy.chunk(
+                    workType, text.trim(), properties.getChunkWindow(), properties.getChunkOverlap());
             if (pieces.isEmpty()) {
                 store.deleteByDoc(kb, doc);
                 return 0;
@@ -364,6 +395,18 @@ public class ScribeMemoryVectorIndexer {
             store.deleteByDoc(kb, doc);
         } catch (Exception e) {
             log.warn("写作台向量索引删除失败（已忽略）, workId={}, docId={}, err={}", workId, doc, e.getMessage());
+        }
+    }
+
+    private WorkType resolveWorkType(Long workId) {
+        if (workMapper == null || workId == null) {
+            return WorkType.NOVEL;
+        }
+        try {
+            ScribeWork work = workMapper.selectById(workId);
+            return work != null ? WorkType.ofOrDefault(work.getWorkType()) : WorkType.NOVEL;
+        } catch (Exception e) {
+            return WorkType.NOVEL;
         }
     }
 

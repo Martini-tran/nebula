@@ -26,6 +26,11 @@ public class WritingContextPackVO {
     private String workTitle;
 
     /**
+     * 作品形态：novel/script/short_drama/world_ip
+     */
+    private String workType;
+
+    /**
      * 当前生效的 L3 检索引擎标识（如 {@code keyword}，升级向量检索后为 {@code vector_rag}）
      */
     private String retrieverType;

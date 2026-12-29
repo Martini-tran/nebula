@@ -21,6 +21,16 @@ public class WorkListVO implements Serializable {
     private String title;
 
     /**
+     * 作品形态：novel/script/short_drama/world_ip
+     */
+    private String workType;
+
+    /**
+     * 当前启用的能力模块列表
+     */
+    private List<String> enabledModules;
+
+    /**
      * 一句话简介
      */
     private String summary;

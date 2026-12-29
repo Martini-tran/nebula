@@ -17,6 +17,7 @@ import com.nebula.scribe.entity.ScribeWork;
 import com.nebula.scribe.entity.ScribeWritingStyle;
 import com.nebula.scribe.enums.ForeshadowingPriority;
 import com.nebula.scribe.enums.ForeshadowingStatus;
+import com.nebula.scribe.enums.WorkType;
 import com.nebula.scribe.mapper.ScribeChapterMapper;
 import com.nebula.scribe.mapper.ScribeChapterMemoryMapper;
 import com.nebula.scribe.mapper.ScribeEntityStateMapper;
@@ -655,14 +656,16 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         // L3：按场景提示词与焦点设定召回历史细节
         List<MemoryRecallHitVO> recallHits = memoryRetriever.recall(work.getId(), sceneHint, focusLoreIds, recallLimit);
 
+        WorkType workType = WorkType.ofOrDefault(work.getWorkType());
+
         // 若指定了 tokenBudget，按 L0 > L2状态 > L2伏笔 > L1上章尾段 > L1近期记忆 > L3召回 优先级裁剪
         boolean trimmed = false;
-        String rendered = renderMarkdownPrompt(work.getTitle(), l0Style, l0Pinned, recentMemories,
+        String rendered = renderMarkdownPrompt(work.getTitle(), workType, l0Style, l0Pinned, recentMemories,
                 previousTail, openForeshadowings, entityStates, recallHits);
         if (safeBudget != null && estimateTokens(rendered) > safeBudget) {
             trimmed = true;
             BudgetTrimResult budgeted = applyTokenBudget(
-                    work.getTitle(), l0Style, l0Pinned, recentMemories,
+                    work.getTitle(), workType, l0Style, l0Pinned, recentMemories,
                     previousTail, openForeshadowings, entityStates, recallHits, safeBudget);
             recentMemories = budgeted.recentMemories;
             previousTail = budgeted.previousTail;
@@ -675,6 +678,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         WritingContextPackVO pack = new WritingContextPackVO();
         pack.setWorkId(work.getId());
         pack.setWorkTitle(work.getTitle());
+        pack.setWorkType(workType.getCode());
         pack.setRetrieverType(memoryRetriever.retrieverType());
         pack.setEstimatedTokens(estimateTokens(rendered));
         pack.setTokenBudget(safeBudget);
@@ -711,6 +715,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
      * 按优先级（L0 硬规则 > L2 实体状态 > L2 伏笔 > L1 上章尾段 > L1 近期摘要 > L3 召回）在 Token 预算内动态裁剪
      */
     private BudgetTrimResult applyTokenBudget(String workTitle,
+                                              WorkType workType,
                                               WritingStyleVO style,
                                               List<LoreEntryVO> pinnedLore,
                                               List<ChapterMemoryVO> recentMemories,
@@ -728,7 +733,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         // 1. L2 实体状态（焦点角色已排在前面）
         for (EntityStateVO st : entityStates) {
             keptStates.add(st);
-            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+            if (estimateTokens(renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                     keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
                 keptStates.removeLast();
                 break;
@@ -738,7 +743,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         // 2. L2 未回收伏笔（高优已排在前面）
         for (ForeshadowingVO fs : openForeshadowings) {
             keptShadows.add(fs);
-            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+            if (estimateTokens(renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                     keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
                 keptShadows.removeLast();
                 break;
@@ -747,7 +752,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
 
         // 3. L1 上一章末尾衔接（若整段超预算则从尾部反推可容纳字符）
         if (StringUtils.hasText(previousTail)) {
-            int baseTokens = estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+            int baseTokens = estimateTokens(renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                     null, keptShadows, keptStates, keptRecalls));
             int remainTokens = budget - baseTokens - 18;
             if (remainTokens > 40) {
@@ -764,7 +769,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         for (int i = recentMemories.size() - 1; i >= 0; i--) {
             ChapterMemoryVO candidate = recentMemories.get(i);
             keptMemories.addFirst(candidate);
-            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+            if (estimateTokens(renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                     keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
                 keptMemories.removeFirst();
                 break;
@@ -774,14 +779,14 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         // 5. L3 混合 RAG 召回片段（相关度高者优先）
         for (MemoryRecallHitVO hit : recallHits) {
             keptRecalls.add(hit);
-            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+            if (estimateTokens(renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                     keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
                 keptRecalls.removeLast();
                 break;
             }
         }
 
-        String finalPrompt = renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+        String finalPrompt = renderMarkdownPrompt(workTitle, workType, style, pinnedLore, keptMemories,
                 keptTail, keptShadows, keptStates, keptRecalls);
         return new BudgetTrimResult(keptMemories, keptTail, keptShadows, keptStates, keptRecalls, finalPrompt);
     }
@@ -810,6 +815,7 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
      * @return 结构化 Markdown 文本
      */
     private String renderMarkdownPrompt(String workTitle,
+                                        WorkType workType,
                                         WritingStyleVO style,
                                         List<LoreEntryVO> pinnedLore,
                                         List<ChapterMemoryVO> recentMemories,
@@ -817,10 +823,17 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                                         List<ForeshadowingVO> openForeshadowings,
                                         List<EntityStateVO> entityStates,
                                         List<MemoryRecallHitVO> recallHits) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("# 《").append(workTitle).append("》写作记忆上下文\n\n");
+        WorkType safeType = workType != null ? workType : WorkType.NOVEL;
+        boolean scriptMode = safeType.isStructuredScript();
 
-        sb.append("## [L0] 文风与常驻硬规则\n");
+        StringBuilder sb = new StringBuilder();
+        sb.append("# 《").append(workTitle).append("》")
+                .append(scriptMode ? "剧本/短剧创作记忆上下文" : "写作记忆上下文")
+                .append("（").append(safeType.getLabel()).append("）\n\n");
+
+        sb.append(scriptMode
+                ? "## [L0] 剧本/短剧节奏与台词红线\n"
+                : (safeType == WorkType.WORLD_IP ? "## [L0] IP 世界观硬规则与创作基调\n" : "## [L0] 文风与常驻硬规则\n"));
         if (StringUtils.hasText(style.getPov())) {
             sb.append("- 叙事视角：").append(style.getPov()).append('\n');
         }
@@ -875,19 +888,20 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         }
 
         if (!recentMemories.isEmpty()) {
-            sb.append("\n## [L1] 近期剧情摘要\n");
+            sb.append(scriptMode ? "\n## [L1] 近期分集/分场剧情摘要\n" : "\n## [L1] 近期剧情摘要\n");
             for (ChapterMemoryVO mem : recentMemories) {
                 sb.append("- **").append(mem.getChapterTitle() != null ? mem.getChapterTitle() : ("章节 #" + mem.getChapterId()))
                         .append("**：").append(mem.getSummary());
                 if (StringUtils.hasText(mem.getEndingHook())) {
-                    sb.append("（章尾钩子：").append(mem.getEndingHook()).append("）");
+                    sb.append(scriptMode ? "（集尾卡点：" : "（章尾钩子：").append(mem.getEndingHook()).append("）");
                 }
                 sb.append('\n');
             }
         }
 
         if (StringUtils.hasText(previousTail)) {
-            sb.append("\n## [L1] 上一章末尾原文衔接\n").append(previousTail).append('\n');
+            sb.append(scriptMode ? "\n## [L1] 上集/上一场结尾卡点衔接\n" : "\n## [L1] 上一章末尾原文衔接\n")
+                    .append(previousTail).append('\n');
         }
 
         if (!recallHits.isEmpty()) {

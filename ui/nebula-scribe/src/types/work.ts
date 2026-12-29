@@ -13,6 +13,36 @@ export interface PageResult<T> {
   pages: number
 }
 
+/** 作品创作形态。 */
+export type WorkType = 'novel' | 'script' | 'short_drama' | 'world_ip'
+
+export const WORK_TYPE_LABEL: Record<WorkType, string> = {
+  novel: '小说',
+  script: '剧本 / 视频脚本',
+  short_drama: '短剧 / 漫剧',
+  world_ip: 'IP 世界观圣经',
+}
+
+/** 作品可选能力模块。 */
+export type WorkModule =
+  | 'editor'
+  | 'memory'
+  | 'lore'
+  | 'timeline'
+  | 'relations'
+  | 'casting'
+  | 'voice'
+  | 'storyboard'
+  | 'canvas'
+  | 'episodes'
+
+export const DEFAULT_WORK_MODULES: Record<WorkType, WorkModule[]> = {
+  novel: ['editor', 'memory', 'lore', 'timeline', 'relations'],
+  script: ['editor', 'memory', 'lore', 'timeline', 'voice'],
+  short_drama: ['editor', 'memory', 'lore', 'timeline', 'relations', 'casting', 'voice', 'storyboard', 'canvas', 'episodes'],
+  world_ip: ['lore', 'timeline', 'relations', 'casting', 'voice', 'memory'],
+}
+
 /** 作品状态。 */
 export type WorkStatus = 'draft' | 'serializing' | 'paused' | 'finished'
 
@@ -52,6 +82,10 @@ export type EntityId = number | string
 export interface WorkListItem {
   id: EntityId
   title: string
+  /** 作品创作形态（默认 novel） */
+  workType?: WorkType | null
+  /** 启用的工作台能力模块列表 */
+  enabledModules?: WorkModule[] | null
   /** 一句话简介 */
   summary?: string | null
   coverUrl?: string | null
@@ -134,6 +168,7 @@ export interface WorkPageQuery {
   pageNum?: number
   pageSize?: number
   keyword?: string
+  workType?: WorkType
   status?: WorkStatus
   sort?: string
 }
@@ -141,6 +176,8 @@ export interface WorkPageQuery {
 /** 新建作品请求体。 */
 export interface WorkCreateRequest {
   title: string
+  workType?: WorkType
+  enabledModules?: WorkModule[]
   summary?: string
   logline?: string
   intro?: string

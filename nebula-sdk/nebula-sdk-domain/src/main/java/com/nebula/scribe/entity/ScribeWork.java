@@ -43,6 +43,16 @@ public class ScribeWork implements Serializable {
     private String title;
 
     /**
+     * 作品形态：novel（小说）/ script（剧本与视频脚本）/ short_drama（短剧与漫剧）/ world_ip（IP 世界观圣经）
+     */
+    private String workType;
+
+    /**
+     * 启用的工作台能力模块 JSON 数组（为空时按 workType 使用默认模块组合）
+     */
+    private String enabledModules;
+
+    /**
      * 一句话简介（列表卡片展示）
      */
     private String summary;

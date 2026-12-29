@@ -136,6 +136,8 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
                         null,
                         ScribeMcpInputSchema.object()
                                 .string("keyword", "关键词，匹配书名或一句话简介")
+                                .oneOf("workType", "作品形态过滤：novel 小说 / script 剧本与视频脚本 / short_drama 短剧与漫剧 / world_ip IP 世界观圣经",
+                                        "novel", "script", "short_drama", "world_ip")
                                 .oneOf("status", "作品状态过滤", "draft", "serializing", "paused", "finished")
                                 .oneOf("sort", "排序方式：recent 最近编辑 / created 创建时间 / words 字数 / title 标题",
                                         "recent", "created", "words", "title")
@@ -187,6 +189,9 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
                         null,
                         ScribeMcpInputSchema.object()
                                 .string("title", "作品标题（必填，最多 100 字）")
+                                .oneOf("workType", "作品形态（默认 novel）：novel 小说 / script 剧本与视频脚本 / short_drama 短剧与漫剧 / world_ip IP 世界观圣经",
+                                        "novel", "script", "short_drama", "world_ip")
+                                .strings("enabledModules", "可选能力模块列表（如 editor/memory/lore/timeline/relations/casting/voice/storyboard/canvas/episodes），留空按 workType 取默认组合")
                                 .string("summary", "一句话简介（最多 200 字）")
                                 .string("logline", "一句话立意或核心冲突（最多 300 字）")
                                 .string("intro", "作品详细简介")
@@ -209,6 +214,9 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .string("title", "作品标题")
+                                .oneOf("workType", "作品形态：novel / script / short_drama / world_ip",
+                                        "novel", "script", "short_drama", "world_ip")
+                                .strings("enabledModules", "启用的能力模块列表")
                                 .string("summary", "一句话简介")
                                 .string("logline", "一句话立意")
                                 .string("intro", "作品详细简介")
@@ -304,13 +312,23 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
                 .map(entry -> loreService.detail(workId, entry.getId()))
                 .toList();
 
+        List<String> enabledModules = work.getEnabledModules();
+        boolean includeCasting = enabledModules == null || enabledModules.contains("casting");
+        boolean includeVoice = enabledModules == null || enabledModules.contains("voice");
+
         Map<String, Object> bible = new LinkedHashMap<>();
         bible.put("work", work);
+        bible.put("workType", work.getWorkType());
+        bible.put("enabledModules", enabledModules);
         bible.put("volumes", volumeService.list(workId));
         bible.put("chapters", chapterService.list(workId));
-        bible.put("styleBible", castingService.getStyleBible(workId));
+        if (includeCasting) {
+            bible.put("styleBible", castingService.getStyleBible(workId));
+        }
         bible.put("pinnedLore", pinnedDetails);
-        bible.put("characterVoices", castingService.listVoices(workId));
+        if (includeVoice) {
+            bible.put("characterVoices", castingService.listVoices(workId));
+        }
         return bible;
     }
 
@@ -323,6 +341,7 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
     private Object listWorks(ScribeMcpToolArgs args) {
         WorkPageQuery query = new WorkPageQuery();
         query.setKeyword(args.string("keyword"));
+        query.setWorkType(args.string("workType"));
         query.setStatus(args.string("status"));
         query.setSort(args.string("sort"));
         Integer pageNum = args.optionalInt("pageNum");
@@ -349,6 +368,8 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
 
         WorkUpdateRequest req = new WorkUpdateRequest();
         req.setTitle(args.has("title") ? args.string("title") : existing.getTitle());
+        req.setWorkType(args.has("workType") ? args.string("workType") : existing.getWorkType());
+        req.setEnabledModules(args.has("enabledModules") ? args.stringList("enabledModules") : existing.getEnabledModules());
         req.setSummary(args.has("summary") ? args.string("summary") : existing.getSummary());
         req.setLogline(args.has("logline") ? args.string("logline") : existing.getLogline());
         req.setIntro(args.has("intro") ? args.string("intro") : existing.getIntro());
