@@ -4,10 +4,12 @@ import cn.dev33.satoken.apikey.annotation.SaCheckApiKey;
 import com.nebula.common.core.domain.R;
 import com.nebula.scribe.mcp.protocol.ScribeMcpConfig;
 import com.nebula.scribe.mcp.protocol.ScribeMcpPromptResourceRegistry;
+import com.nebula.scribe.mcp.protocol.ScribeMcpTelemetry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpToolRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTransport;
 import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,9 +18,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 写作台 MCP 端点与能力目录控制器
@@ -47,6 +51,12 @@ public class ScribeMcpController {
      * MCP 原生 Prompts 与只读 Resources 注册中心
      */
     private final ScribeMcpPromptResourceRegistry promptResourceRegistry;
+
+    /**
+     * MCP 调用观测与 Token 统计组件
+     */
+    @Autowired(required = false)
+    private ScribeMcpTelemetry telemetry;
 
     /**
      * 处理 MCP 客户端 JSON-RPC 请求与通知
@@ -90,5 +100,20 @@ public class ScribeMcpController {
         catalog.setResources(resources);
         catalog.setTotalResources(resources.size());
         return R.success(catalog);
+    }
+
+    /**
+     * 查询写作台 MCP 工具调用观测指标与最近调用轨迹（含耗时、失败率、返回估算 Token）
+     *
+     * @param recentLimit 返回最近轨迹条数，默认 20
+     * @return 指标快照
+     */
+    @GetMapping("/metrics")
+    @SaCheckApiKey
+    public R<Map<String, Object>> metrics(@RequestParam(defaultValue = "20") int recentLimit) {
+        if (telemetry == null) {
+            return R.success(Map.of("totalCalls", 0, "totalErrors", 0, "totalEstimatedTokens", 0));
+        }
+        return R.success(telemetry.snapshot(recentLimit));
     }
 }

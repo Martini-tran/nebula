@@ -90,13 +90,14 @@ public class MemoryMcpToolProvider implements ScribeMcpToolProvider {
                         ScribeMcpScopes.READ,
                         "写新章或续写前调一次即可自动拼装：L0 文风硬规则与固定设定 + L1 近期单章记忆卡与上章衔接尾段 + "
                                 + "L2 未回收伏笔与角色/实体最新状态快照 + L3 场景相关细节召回，并附带可直接注入的 Markdown 提示块。",
-                        "只读聚合接口，底层 L3 召回器默认使用零向量库关键词匹配，后续无缝升级向量 RAG。",
+                        "只读聚合接口，底层 L3 召回器支持 Milvus 混合 RAG（向量+关键词 RRF 融合）与零依赖关键词降级，并支持按 tokenBudget 动态裁剪。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("chapterId", "可选当前聚焦章节ID（精准截断前序记忆防剧透）")
                                 .string("sceneHint", "可选本场/本章剧情意图或关键词，驱动 L3 召回")
                                 .ids("focusLoreIds", "可选本场出场角色或关键物品设定ID列表")
                                 .integer("maxRecallHits", "L3 最多召回条数，默认 6", 1, 20)
+                                .integer("tokenBudget", "可选上下文最大 Token 预算（如 3000），超出时按 L0>L2>L1>L3 优先级裁剪", 400, 32000)
                                 .required("workId")
                                 .build(),
                         args -> memoryService.assembleWritingContext(
@@ -104,7 +105,8 @@ public class MemoryMcpToolProvider implements ScribeMcpToolProvider {
                                 args.optionalId("chapterId"),
                                 args.string("sceneHint"),
                                 args.idList("focusLoreIds"),
-                                args.optionalInt("maxRecallHits"))),
+                                args.optionalInt("maxRecallHits"),
+                                args.optionalInt("tokenBudget"))),
 
                 new ScribeMcpToolSpec(
                         "search_work_memory",
@@ -229,7 +231,20 @@ public class MemoryMcpToolProvider implements ScribeMcpToolProvider {
                             req.setSecretKnowledge(args.string("secretKnowledge"));
                             ctx.validate(req);
                             return memoryService.saveEntityState(args.id("workId"), args.id("loreEntryId"), req);
-                        })
+                        }),
+
+                new ScribeMcpToolSpec(
+                        "reindex_work_memory",
+                        "全量重建作品 L3 向量索引",
+                        ScribeMcpToolKind.CHANGE,
+                        ScribeMcpScopes.LORE_WRITE,
+                        "将该作品下全部章节正文、单章记忆卡、设定条目、伏笔账本与实体状态快照重新切块并向量化写入 Milvus，用于存量作品回填或切换 Embedding 模型后重建。",
+                        "需启用 nebula.ai.embedding 与 nebula.ai.milvus；未启用时返回 available=false 并继续使用 keyword 降级模式。",
+                        ScribeMcpInputSchema.object()
+                                .id("workId", "作品ID")
+                                .required("workId")
+                                .build(),
+                        args -> memoryService.reindexWorkMemory(args.id("workId")))
         );
     }
 

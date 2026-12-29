@@ -12,6 +12,7 @@ import com.nebula.scribe.vo.WritingContextPackVO;
 import com.nebula.scribe.vo.WritingStyleVO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 长篇小说 4 层记忆业务服务接口
@@ -146,4 +147,34 @@ public interface ScribeMemoryService {
                                                 String sceneHint,
                                                 List<Long> focusLoreIds,
                                                 Integer maxRecallHits);
+
+    /**
+     * 按可选 Token 预算优先级装配 L0+L1+L2+L3 写作上下文包
+     *
+     * @param workId        作品ID
+     * @param chapterId     可选当前聚焦章节ID
+     * @param sceneHint     可选本场/本章剧情提示词
+     * @param focusLoreIds  可选本场出场角色/道具设定ID列表
+     * @param maxRecallHits 可选 L3 最多召回条数
+     * @param tokenBudget   可选最大输出 Token 预算（大于 0 时按 L0 &gt; L2 &gt; L1 &gt; L3 优先级动态裁剪）
+     * @return 完整写作上下文包
+     */
+    default WritingContextPackVO assembleWritingContext(Long workId,
+                                                        Long chapterId,
+                                                        String sceneHint,
+                                                        List<Long> focusLoreIds,
+                                                        Integer maxRecallHits,
+                                                        Integer tokenBudget) {
+        return assembleWritingContext(workId, chapterId, sceneHint, focusLoreIds, maxRecallHits);
+    }
+
+    /**
+     * 全量重建作品的 L3 向量索引（用于存量作品回填或切换 Embedding 模型后重建）
+     *
+     * @param workId 作品ID
+     * @return 重建统计信息
+     */
+    default Map<String, Object> reindexWorkMemory(Long workId) {
+        return Map.of("workId", workId, "available", false, "indexedDocs", 0, "indexedChunks", 0);
+    }
 }

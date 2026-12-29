@@ -9,12 +9,14 @@ import com.nebula.scribe.entity.ScribeLoreEntry;
 import com.nebula.scribe.entity.ScribeWork;
 import com.nebula.scribe.enums.LoreKind;
 import com.nebula.scribe.mapper.ScribeLoreEntryMapper;
+import com.nebula.scribe.memory.ScribeMemoryVectorIndexer;
 import com.nebula.scribe.service.ScribeLoreService;
 import com.nebula.scribe.service.ScribeWorkGuard;
 import com.nebula.scribe.util.JsonLists;
 import com.nebula.scribe.vo.LoreEntryVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -34,6 +36,9 @@ public class ScribeLoreServiceImpl implements ScribeLoreService {
 
     private final ScribeLoreEntryMapper loreMapper;
     private final ScribeWorkGuard workGuard;
+
+    @Autowired(required = false)
+    private ScribeMemoryVectorIndexer vectorIndexer;
 
     @Override
     public List<LoreEntryVO> list(Long workId, String kind) {
@@ -74,6 +79,9 @@ public class ScribeLoreServiceImpl implements ScribeLoreService {
         entry.setTags(JsonLists.write(req.getTags()));
         entry.setPinned(Boolean.TRUE.equals(req.getPinned()));
         loreMapper.insert(entry);
+        if (vectorIndexer != null) {
+            vectorIndexer.indexLore(entry);
+        }
         log.info("设定已创建, entryId={}, workId={}, kind={}", entry.getId(), work.getId(), entry.getKind());
         return toVO(entry);
     }
@@ -99,8 +107,12 @@ public class ScribeLoreServiceImpl implements ScribeLoreService {
                 .set(ScribeLoreEntry::getPinned, Boolean.TRUE.equals(req.getPinned()));
         // 传空实体以触发 update_by/update_time 自动填充
         loreMapper.update(new ScribeLoreEntry(), wrapper);
+        ScribeLoreEntry updated = loreMapper.selectById(current.getId());
+        if (vectorIndexer != null) {
+            vectorIndexer.indexLore(updated);
+        }
         log.info("设定已修改, entryId={}, workId={}", current.getId(), current.getWorkId());
-        return toVO(loreMapper.selectById(current.getId()));
+        return toVO(updated);
     }
 
     @Override
@@ -112,6 +124,9 @@ public class ScribeLoreServiceImpl implements ScribeLoreService {
         patch.setDeleteTime(LocalDateTime.now());
         loreMapper.updateById(patch);
         loreMapper.deleteById(current.getId());
+        if (vectorIndexer != null) {
+            vectorIndexer.deleteLore(current.getWorkId(), current.getId());
+        }
         log.info("设定已移入回收站, entryId={}, workId={}", current.getId(), current.getWorkId());
     }
 

@@ -36,6 +36,16 @@ public class WritingContextPackVO {
     private Integer estimatedTokens;
 
     /**
+     * 本次装配指定的 Token 预算上限（未传时为 null）
+     */
+    private Integer tokenBudget;
+
+    /**
+     * 本次装配是否触发了按优先级预算裁剪
+     */
+    private Boolean trimmedByBudget;
+
+    /**
      * L0：作品文风与硬规则记忆
      */
     private WritingStyleVO l0Style;

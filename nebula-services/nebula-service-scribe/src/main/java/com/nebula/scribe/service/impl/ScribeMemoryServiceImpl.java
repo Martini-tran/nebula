@@ -24,6 +24,7 @@ import com.nebula.scribe.mapper.ScribeForeshadowingMapper;
 import com.nebula.scribe.mapper.ScribeLoreEntryMapper;
 import com.nebula.scribe.mapper.ScribeWritingStyleMapper;
 import com.nebula.scribe.memory.ScribeMemoryRetriever;
+import com.nebula.scribe.memory.ScribeMemoryVectorIndexer;
 import com.nebula.scribe.service.ScribeLoreService;
 import com.nebula.scribe.service.ScribeMemoryService;
 import com.nebula.scribe.service.ScribeWorkGuard;
@@ -37,6 +38,7 @@ import com.nebula.scribe.vo.WritingContextPackVO;
 import com.nebula.scribe.vo.WritingStyleVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -45,9 +47,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 长篇小说 4 层记忆业务服务实现
@@ -116,6 +120,12 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
      * 可插拔 L3 记忆检索引擎（默认关键词实现，后续可无缝切向量 RAG）
      */
     private final ScribeMemoryRetriever memoryRetriever;
+
+    /**
+     * 可选向量索引同步器（接入 nebula-sdk-ai-rag 时自动注入；单测不注入时静默跳过）
+     */
+    @Autowired(required = false)
+    private ScribeMemoryVectorIndexer vectorIndexer;
 
     /**
      * 作品归属守卫
@@ -253,6 +263,9 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
             created.setEndingHook(trimToNull(req.getEndingHook()));
             created.setSourceRevision(revision);
             chapterMemoryMapper.insert(created);
+            if (vectorIndexer != null) {
+                vectorIndexer.indexChapterMemory(created, chapter.getTitle());
+            }
             log.info("单章 L1 记忆卡已创建, workId={}, chapterId={}, revision={}", work.getId(), chapter.getId(), revision);
             return toChapterMemoryVO(created, chapter);
         }
@@ -266,7 +279,11 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                 .set(ScribeChapterMemory::getSourceRevision, revision));
         log.info("单章 L1 记忆卡已更新, workId={}, chapterId={}, revision={}", work.getId(), chapter.getId(), revision);
         ScribeChapterMemory refreshed = chapterMemoryMapper.selectById(existing.getId());
-        return toChapterMemoryVO(refreshed != null ? refreshed : existing, chapter);
+        ScribeChapterMemory target = refreshed != null ? refreshed : existing;
+        if (vectorIndexer != null) {
+            vectorIndexer.indexChapterMemory(target, chapter.getTitle());
+        }
+        return toChapterMemoryVO(target, chapter);
     }
 
     /**
@@ -329,6 +346,9 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         entity.setPayoffHint(trimToNull(req.getPayoffHint()));
         entity.setRelatedLoreIds(JsonLists.writeLongs(relatedLoreIds));
         foreshadowingMapper.insert(entity);
+        if (vectorIndexer != null) {
+            vectorIndexer.indexForeshadowing(entity);
+        }
 
         log.info("L2 伏笔已登记, foreshadowingId={}, workId={}, status={}, priority={}",
                 entity.getId(), work.getId(), entity.getStatus(), entity.getPriority());
@@ -375,7 +395,11 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                 .set(ScribeForeshadowing::getRelatedLoreIds, JsonLists.writeLongs(relatedLoreIds)));
         log.info("L2 伏笔已更新, foreshadowingId={}, workId={}, status={}", current.getId(), work.getId(), status);
         ScribeForeshadowing refreshed = foreshadowingMapper.selectById(current.getId());
-        return toForeshadowingVO(refreshed != null ? refreshed : current);
+        ScribeForeshadowing target = refreshed != null ? refreshed : current;
+        if (vectorIndexer != null) {
+            vectorIndexer.indexForeshadowing(target);
+        }
+        return toForeshadowingVO(target);
     }
 
     /**
@@ -394,6 +418,9 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         patch.setDeleteTime(LocalDateTime.now());
         foreshadowingMapper.updateById(patch);
         foreshadowingMapper.deleteById(current.getId());
+        if (vectorIndexer != null) {
+            vectorIndexer.deleteForeshadowing(work.getId(), current.getId());
+        }
         log.info("L2 伏笔已删除, foreshadowingId={}, workId={}", current.getId(), work.getId());
     }
 
@@ -465,6 +492,9 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
             created.setActiveGoals(trimToNull(req.getActiveGoals()));
             created.setSecretKnowledge(trimToNull(req.getSecretKnowledge()));
             entityStateMapper.insert(created);
+            if (vectorIndexer != null) {
+                vectorIndexer.indexEntityState(created, lore.getName());
+            }
             log.info("L2 实体状态快照已创建, workId={}, loreEntryId={}", work.getId(), lore.getId());
             return toEntityStateVO(created, lore);
         }
@@ -479,7 +509,11 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                 .set(ScribeEntityState::getSecretKnowledge, trimToNull(req.getSecretKnowledge())));
         log.info("L2 实体状态快照已更新, workId={}, loreEntryId={}", work.getId(), lore.getId());
         ScribeEntityState refreshed = entityStateMapper.selectById(existing.getId());
-        return toEntityStateVO(refreshed != null ? refreshed : existing, lore);
+        ScribeEntityState target = refreshed != null ? refreshed : existing;
+        if (vectorIndexer != null) {
+            vectorIndexer.indexEntityState(target, lore.getName());
+        }
+        return toEntityStateVO(target, lore);
     }
 
     /**
@@ -504,6 +538,9 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         patch.setDeleteTime(LocalDateTime.now());
         entityStateMapper.updateById(patch);
         entityStateMapper.deleteById(existing.getId());
+        if (vectorIndexer != null) {
+            vectorIndexer.deleteEntityState(work.getId(), loreEntryId);
+        }
         log.info("L2 实体状态快照已删除, workId={}, loreEntryId={}", work.getId(), loreEntryId);
     }
 
@@ -538,8 +575,22 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                                                        String sceneHint,
                                                        List<Long> focusLoreIds,
                                                        Integer maxRecallHits) {
+        return assembleWritingContext(workId, chapterId, sceneHint, focusLoreIds, maxRecallHits, null);
+    }
+
+    /**
+     * 按可选 Token 预算优先级装配 L0 + L1 + L2 + L3 写作上下文包
+     */
+    @Override
+    public WritingContextPackVO assembleWritingContext(Long workId,
+                                                       Long chapterId,
+                                                       String sceneHint,
+                                                       List<Long> focusLoreIds,
+                                                       Integer maxRecallHits,
+                                                       Integer tokenBudget) {
         ScribeWork work = workGuard.requireOwnedWork(workId);
         int recallLimit = maxRecallHits != null ? Math.max(1, Math.min(maxRecallHits, 20)) : DEFAULT_RECALL_HITS;
+        Integer safeBudget = (tokenBudget != null && tokenBudget > 0) ? Math.max(400, tokenBudget) : null;
 
         // L0：文风规则 + 已固定核心设定
         WritingStyleVO l0Style = getWritingStyle(work.getId());
@@ -591,21 +642,43 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
                     recentMemories.subList(recentMemories.size() - MAX_RECENT_CHAPTER_MEMORIES, recentMemories.size()));
         }
 
-        // L2：未回收伏笔 + 实体最新状态快照
+        // L2：未回收伏笔 + 实体最新状态快照（焦点出场角色优先）
         List<ForeshadowingVO> openForeshadowings = listForeshadowings(work.getId(), ForeshadowingStatus.OPEN.getCode());
         List<EntityStateVO> entityStates = listEntityStates(work.getId());
+        Set<Long> focusSet = new HashSet<>(JsonLists.cleanLongs(focusLoreIds));
+        if (!focusSet.isEmpty() && entityStates.size() > 1) {
+            entityStates = entityStates.stream()
+                    .sorted(Comparator.comparingInt(st -> focusSet.contains(st.getLoreEntryId()) ? 0 : 1))
+                    .toList();
+        }
 
         // L3：按场景提示词与焦点设定召回历史细节
         List<MemoryRecallHitVO> recallHits = memoryRetriever.recall(work.getId(), sceneHint, focusLoreIds, recallLimit);
 
+        // 若指定了 tokenBudget，按 L0 > L2状态 > L2伏笔 > L1上章尾段 > L1近期记忆 > L3召回 优先级裁剪
+        boolean trimmed = false;
         String rendered = renderMarkdownPrompt(work.getTitle(), l0Style, l0Pinned, recentMemories,
                 previousTail, openForeshadowings, entityStates, recallHits);
+        if (safeBudget != null && estimateTokens(rendered) > safeBudget) {
+            trimmed = true;
+            BudgetTrimResult budgeted = applyTokenBudget(
+                    work.getTitle(), l0Style, l0Pinned, recentMemories,
+                    previousTail, openForeshadowings, entityStates, recallHits, safeBudget);
+            recentMemories = budgeted.recentMemories;
+            previousTail = budgeted.previousTail;
+            openForeshadowings = budgeted.openForeshadowings;
+            entityStates = budgeted.entityStates;
+            recallHits = budgeted.recallHits;
+            rendered = budgeted.renderedPrompt;
+        }
 
         WritingContextPackVO pack = new WritingContextPackVO();
         pack.setWorkId(work.getId());
         pack.setWorkTitle(work.getTitle());
         pack.setRetrieverType(memoryRetriever.retrieverType());
         pack.setEstimatedTokens(estimateTokens(rendered));
+        pack.setTokenBudget(safeBudget);
+        pack.setTrimmedByBudget(trimmed);
         pack.setL0Style(l0Style);
         pack.setL0PinnedLore(l0Pinned);
         pack.setL1RecentMemories(recentMemories);
@@ -616,10 +689,111 @@ public class ScribeMemoryServiceImpl implements ScribeMemoryService {
         pack.setL3RecallHits(recallHits);
         pack.setRenderedPrompt(rendered);
 
-        log.info("写作上下文记忆包已装配, workId={}, retriever={}, memories={}, openForeshadow={}, states={}, recalls={}, estTokens={}",
+        log.info("写作上下文记忆包已装配, workId={}, retriever={}, memories={}, openForeshadow={}, states={}, recalls={}, estTokens={}, budget={}, trimmed={}",
                 work.getId(), pack.getRetrieverType(), recentMemories.size(), openForeshadowings.size(),
-                entityStates.size(), recallHits.size(), pack.getEstimatedTokens());
+                entityStates.size(), recallHits.size(), pack.getEstimatedTokens(), safeBudget, trimmed);
         return pack;
+    }
+
+    /**
+     * 全量重建指定作品的 L3 向量索引
+     */
+    @Override
+    public Map<String, Object> reindexWorkMemory(Long workId) {
+        ScribeWork work = workGuard.requireOwnedWork(workId);
+        if (vectorIndexer == null) {
+            return Map.of("workId", work.getId(), "available", false, "indexedDocs", 0, "indexedChunks", 0);
+        }
+        return vectorIndexer.reindexWork(work.getId());
+    }
+
+    /**
+     * 按优先级（L0 硬规则 > L2 实体状态 > L2 伏笔 > L1 上章尾段 > L1 近期摘要 > L3 召回）在 Token 预算内动态裁剪
+     */
+    private BudgetTrimResult applyTokenBudget(String workTitle,
+                                              WritingStyleVO style,
+                                              List<LoreEntryVO> pinnedLore,
+                                              List<ChapterMemoryVO> recentMemories,
+                                              String previousTail,
+                                              List<ForeshadowingVO> openForeshadowings,
+                                              List<EntityStateVO> entityStates,
+                                              List<MemoryRecallHitVO> recallHits,
+                                              int budget) {
+        List<EntityStateVO> keptStates = new ArrayList<>();
+        List<ForeshadowingVO> keptShadows = new ArrayList<>();
+        String keptTail = null;
+        List<ChapterMemoryVO> keptMemories = new ArrayList<>();
+        List<MemoryRecallHitVO> keptRecalls = new ArrayList<>();
+
+        // 1. L2 实体状态（焦点角色已排在前面）
+        for (EntityStateVO st : entityStates) {
+            keptStates.add(st);
+            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                    keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
+                keptStates.removeLast();
+                break;
+            }
+        }
+
+        // 2. L2 未回收伏笔（高优已排在前面）
+        for (ForeshadowingVO fs : openForeshadowings) {
+            keptShadows.add(fs);
+            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                    keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
+                keptShadows.removeLast();
+                break;
+            }
+        }
+
+        // 3. L1 上一章末尾衔接（若整段超预算则从尾部反推可容纳字符）
+        if (StringUtils.hasText(previousTail)) {
+            int baseTokens = estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                    null, keptShadows, keptStates, keptRecalls));
+            int remainTokens = budget - baseTokens - 18;
+            if (remainTokens > 40) {
+                int maxChars = (int) Math.floor(remainTokens * 1.3);
+                if (previousTail.length() <= maxChars) {
+                    keptTail = previousTail;
+                } else {
+                    keptTail = "……" + previousTail.substring(previousTail.length() - maxChars);
+                }
+            }
+        }
+
+        // 4. L1 近期单章记忆卡（优先保留最新章节，保持原有先后顺序）
+        for (int i = recentMemories.size() - 1; i >= 0; i--) {
+            ChapterMemoryVO candidate = recentMemories.get(i);
+            keptMemories.addFirst(candidate);
+            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                    keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
+                keptMemories.removeFirst();
+                break;
+            }
+        }
+
+        // 5. L3 混合 RAG 召回片段（相关度高者优先）
+        for (MemoryRecallHitVO hit : recallHits) {
+            keptRecalls.add(hit);
+            if (estimateTokens(renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                    keptTail, keptShadows, keptStates, keptRecalls)) > budget) {
+                keptRecalls.removeLast();
+                break;
+            }
+        }
+
+        String finalPrompt = renderMarkdownPrompt(workTitle, style, pinnedLore, keptMemories,
+                keptTail, keptShadows, keptStates, keptRecalls);
+        return new BudgetTrimResult(keptMemories, keptTail, keptShadows, keptStates, keptRecalls, finalPrompt);
+    }
+
+    private record BudgetTrimResult(
+            List<ChapterMemoryVO> recentMemories,
+            String previousTail,
+            List<ForeshadowingVO> openForeshadowings,
+            List<EntityStateVO> entityStates,
+            List<MemoryRecallHitVO> recallHits,
+            String renderedPrompt
+    ) {
     }
 
     /**

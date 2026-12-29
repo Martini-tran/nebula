@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 作者端长篇小说 4 层记忆控制器
@@ -204,9 +205,21 @@ public class MemoryController {
                                                    @RequestParam(required = false) Long chapterId,
                                                    @RequestParam(required = false) String sceneHint,
                                                    @RequestParam(required = false) List<Long> focusLoreIds,
-                                                   @RequestParam(required = false) Integer maxRecallHits) {
+                                                   @RequestParam(required = false) Integer maxRecallHits,
+                                                   @RequestParam(required = false) Integer tokenBudget) {
         return R.success(memoryService.assembleWritingContext(
-                workId, chapterId, sceneHint, focusLoreIds, maxRecallHits));
+                workId, chapterId, sceneHint, focusLoreIds, maxRecallHits, tokenBudget));
+    }
+
+    /**
+     * 全量重建指定作品的 L3 向量索引（用于存量作品回填或切换 Embedding 模型后重建）
+     *
+     * @param workId 作品ID
+     * @return 重建统计结果
+     */
+    @PostMapping("/reindex")
+    public R<Map<String, Object>> reindex(@PathVariable Long workId) {
+        return R.success(memoryService.reindexWorkMemory(workId));
     }
 
     /**

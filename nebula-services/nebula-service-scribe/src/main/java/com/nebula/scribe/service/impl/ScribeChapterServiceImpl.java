@@ -13,6 +13,7 @@ import com.nebula.scribe.enums.ChapterStatus;
 import com.nebula.scribe.mapper.ScribeChapterMapper;
 import com.nebula.scribe.mapper.ScribeVolumeMapper;
 import com.nebula.scribe.mapper.ScribeWorkMapper;
+import com.nebula.scribe.memory.ScribeMemoryVectorIndexer;
 import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeWorkGuard;
 import com.nebula.scribe.util.WordCounter;
@@ -20,6 +21,7 @@ import com.nebula.scribe.vo.ChapterDetailVO;
 import com.nebula.scribe.vo.ChapterListVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -49,6 +51,9 @@ public class ScribeChapterServiceImpl implements ScribeChapterService {
     private final ScribeVolumeMapper volumeMapper;
     private final ScribeWorkMapper workMapper;
     private final ScribeWorkGuard workGuard;
+
+    @Autowired(required = false)
+    private ScribeMemoryVectorIndexer vectorIndexer;
 
     @Override
     public List<ChapterListVO> list(Long workId) {
@@ -143,7 +148,11 @@ public class ScribeChapterServiceImpl implements ScribeChapterService {
 
         int delta = words - safe(current.getWordCount());
         adjustWorkCounters(current.getWorkId(), 0, delta);
-        return ScribeConverters.toChapterDetailVO(chapterMapper.selectById(current.getId()));
+        ScribeChapter updated = chapterMapper.selectById(current.getId());
+        if (vectorIndexer != null && (contentChanged || req.getTitle() != null)) {
+            vectorIndexer.indexChapter(updated);
+        }
+        return ScribeConverters.toChapterDetailVO(updated);
     }
 
     @Override
@@ -157,6 +166,9 @@ public class ScribeChapterServiceImpl implements ScribeChapterService {
         chapterMapper.deleteById(current.getId());
 
         adjustWorkCounters(current.getWorkId(), -1, -safe(current.getWordCount()));
+        if (vectorIndexer != null) {
+            vectorIndexer.deleteChapter(current.getWorkId(), current.getId());
+        }
         log.info("章节已移入回收站, chapterId={}, workId={}", current.getId(), current.getWorkId());
     }
 

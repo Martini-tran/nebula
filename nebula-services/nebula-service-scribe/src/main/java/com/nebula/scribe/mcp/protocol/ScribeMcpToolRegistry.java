@@ -12,6 +12,7 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecifi
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -51,6 +52,12 @@ public class ScribeMcpToolRegistry {
      * 缓存装配完成的分组目录结构
      */
     private final List<RegisteredGroup> registeredGroups;
+
+    /**
+     * 可选 MCP 调用观测统计器（非必须，单测不注入时自动跳过）
+     */
+    @Autowired(required = false)
+    private ScribeMcpTelemetry telemetry;
 
     /**
      * 构造注册中心并收集全部工具提供者
@@ -200,14 +207,18 @@ public class ScribeMcpToolRegistry {
      * @return 工具调用结果
      */
     private CallToolResult invoke(ScribeMcpToolSpec spec, McpSchema.CallToolRequest request) {
+        long startNs = System.nanoTime();
         if (!accessGuard.isGranted(spec.name(), spec.plannedScope())) {
-            return errorResult("当前凭证缺少授权范围 " + spec.plannedScope() + "，无权调用工具 " + spec.name());
+            String msg = "当前凭证缺少授权范围 " + spec.plannedScope() + "，无权调用工具 " + spec.name();
+            recordTelemetry(spec.name(), false, startNs, msg.length(), msg);
+            return errorResult(msg);
         }
         try {
             Object data = spec.handler().apply(new com.nebula.scribe.mcp.spi.ScribeMcpToolArgs(request.arguments()));
             if (data instanceof ScribeMcpRichToolResult rich) {
+                String json = toolContext.toJson(rich.data());
                 CallToolResult.Builder builder = CallToolResult.builder()
-                        .addTextContent(toolContext.toJson(rich.data()))
+                        .addTextContent(json)
                         .isError(false);
                 if (rich.images() != null) {
                     for (ScribeMcpRichToolResult.PreviewImage img : rich.images()) {
@@ -223,22 +234,46 @@ public class ScribeMcpToolRegistry {
                                 img.mimeType() != null ? img.mimeType() : "image/jpeg"));
                     }
                 }
+                recordTelemetry(spec.name(), true, startNs, json.length(), null);
                 return builder.build();
             }
+            String json = toolContext.toJson(data);
+            recordTelemetry(spec.name(), true, startNs, json.length(), null);
             return CallToolResult.builder()
-                    .addTextContent(toolContext.toJson(data))
+                    .addTextContent(json)
                     .isError(false)
                     .build();
         } catch (BizException e) {
             log.warn("写作台 MCP 工具业务校验未通过, tool={}, code={}, msg={}", spec.name(), e.getCode(), e.getMessage());
+            recordTelemetry(spec.name(), false, startNs, safeLen(e.getMessage()), e.getMessage());
             return errorResult(e.getMessage());
         } catch (IllegalArgumentException e) {
             log.warn("写作台 MCP 工具参数不合法, tool={}, msg={}", spec.name(), e.getMessage());
+            recordTelemetry(spec.name(), false, startNs, safeLen(e.getMessage()), e.getMessage());
             return errorResult(e.getMessage());
         } catch (Exception e) {
             log.error("写作台 MCP 工具执行异常, tool={}", spec.name(), e);
+            recordTelemetry(spec.name(), false, startNs, 12, e.getClass().getSimpleName());
             return errorResult("服务处理失败，请稍后重试");
         }
+    }
+
+    /**
+     * 注入观测统计器（便于单测手动装配）
+     */
+    public void setTelemetry(ScribeMcpTelemetry telemetry) {
+        this.telemetry = telemetry;
+    }
+
+    private void recordTelemetry(String toolName, boolean success, long startNs, int responseChars, String error) {
+        if (telemetry != null) {
+            long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+            telemetry.record(toolName, success, elapsedMs, responseChars, error);
+        }
+    }
+
+    private static int safeLen(String s) {
+        return s == null ? 0 : s.length();
     }
 
     /**
