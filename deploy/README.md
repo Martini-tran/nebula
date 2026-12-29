@@ -18,6 +18,13 @@
 - 每个前端域名下的 `/api/**` 同源转发到 Gateway，前端代码里的 `baseURL=/api` 原样可用，不需要 CORS。
 - 一次用户请求只跨一次首尔↔4c4g 链路。Gateway 查 Redis、服务查 MySQL 这些每请求多次的往返都在 4c4g 本机完成。
 
+## 发布环境节点信息（私有仓库）
+
+| 节点角色 | 公网 IP | WireGuard 内网 IP | 主机名 | SSH 账号 | SSH 密码 | 承载服务 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 国内后端节点（4c4g） | `49.233.77.29` | `10.100.0.2` | `VM-0-5-ubuntu` | `ubuntu` | `Hump@123` | MySQL / Redis / MinIO / Meilisearch / Gateway / `nebula-all` |
+| 首尔入口节点（2c4g） | `43.133.71.130` | `10.100.0.1` | `VM-0-13-ubuntu` | `ubuntu` | `Luxq@0801` | Nginx / HTTPS 证书 / 6 个前端静态站点 |
+
 ## 目录结构
 
 ```
