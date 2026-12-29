@@ -32,6 +32,17 @@ public interface ScribeApiKeyService {
     ScribeApiKeyCreatedVO createMine(ScribeApiKeyCreateRequest req);
 
     /**
+     * 为指定作者签发一把写作台 SK（供远程 MCP OAuth 2.0 换取 Bearer Access Token 内部调用）
+     *
+     * @param userId 作者用户ID
+     * @param req    创建请求体
+     * @return 包含一次性明文密钥的响应视图
+     */
+    default ScribeApiKeyCreatedVO createForUser(Long userId, ScribeApiKeyCreateRequest req) {
+        return createMine(req);
+    }
+
+    /**
      * 启用或禁用当前登录作者名下的指定 SK，并同步更新 Redis 缓存
      *
      * @param id     密钥ID

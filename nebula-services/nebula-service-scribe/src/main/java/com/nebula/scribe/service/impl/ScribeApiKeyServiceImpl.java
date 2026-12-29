@@ -126,12 +126,27 @@ public class ScribeApiKeyServiceImpl implements ScribeApiKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ScribeApiKeyCreatedVO createMine(ScribeApiKeyCreateRequest req) {
+        return createForUser(requireUserId(), req);
+    }
+
+    /**
+     * 为指定作者签发写作台 SK（同时供作者自助创建与远程 MCP OAuth 2.0 换取 Bearer Token 复用）
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ScribeApiKeyCreatedVO createForUser(Long userId, ScribeApiKeyCreateRequest req) {
         if (req == null || !StringUtils.hasText(req.getName())) {
             throw new BizException(HttpStatus.BAD_REQUEST, "密钥名称不能为空");
         }
-        Long userId = requireUserId();
+        if (userId == null) {
+            throw new BizException(HttpStatus.UNAUTHORIZED, "未获取到目标作者身份");
+        }
 
-        long existingCount = listMine().size();
+        long existingCount = apiKeyMapper.selectList(
+                        new LambdaQueryWrapper<SysApiKey>().eq(SysApiKey::getUserId, userId))
+                .stream()
+                .filter(this::isScribeKey)
+                .count();
         if (existingCount >= MAX_KEYS_PER_USER) {
             throw new BizException(HttpStatus.BAD_REQUEST, "单账号最多创建 " + MAX_KEYS_PER_USER + " 把写作台 SK，请先吊销不再使用的密钥");
         }

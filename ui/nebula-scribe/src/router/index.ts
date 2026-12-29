@@ -140,6 +140,13 @@ const router = createRouter({
       component: () => import('../views/login/index.vue'),
     },
     {
+      // 远程 MCP OAuth 2.0 授权确认页（供 Gemini/Claude/ChatGPT 网页版连接器跳转）
+      path: '/oauth/authorize',
+      name: 'oauth-authorize',
+      component: () => import('../views/mcp/oauth-authorize.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       // 创作对话同样独占全屏（设计文档 7.6）；dialogId 为空即「新对话」草稿
       path: '/chat/:dialogId?',
       name: 'chat',

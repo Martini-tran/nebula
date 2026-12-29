@@ -68,6 +68,25 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                 return chain.filter(stripInternalHeaders(exchange));
             }
 
+            // OAuth 2.0 Bearer Token 兼容（供 Gemini/Claude/ChatGPT 网页版远程 MCP 连接器调用）：
+            // 当 Authorization: Bearer <token> 对应一把有效的 Sa-Token API Key 时，透传为 apikey 请求头供下游 @SaCheckApiKey 校验
+            String bearerToken = extractBearerToken(exchange);
+            if (bearerToken != null && SaApiKeyUtil.getApiKey(bearerToken) != null) {
+                SaApiKeyUtil.checkApiKey(bearerToken);
+                ServerWebExchange apiKeyExchange = exchange.mutate()
+                        .request(builder -> builder.headers(headers -> {
+                            headers.remove(SecurityConstants.HEADER_USER_ID);
+                            headers.remove(SecurityConstants.HEADER_USER_NAME);
+                            headers.remove(SecurityConstants.HEADER_USER_ROLES);
+                            headers.remove(SecurityConstants.HEADER_USER_PERMS);
+                            headers.remove(SecurityConstants.HEADER_INNER_CALL);
+                            headers.remove("Authorization");
+                            headers.set("apikey", bearerToken);
+                        }))
+                        .build();
+                return chain.filter(apiKeyExchange);
+            }
+
             StpUtil.checkLogin();
             String userId = StpUtil.getLoginIdAsString();
             List<String> roles = loadSessionList(userId, SaSession.ROLE_LIST);
@@ -199,6 +218,23 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         ServerHttpResponse response = exchange.getResponse();
         response.setStatusCode(HttpStatus.UNAUTHORIZED);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        // 远程 MCP 端点按 RFC 9728 附带 WWW-Authenticate 发现头，引导 Gemini/Claude 网页版自动发起 OAuth 2.0 授权
+        String path = exchange.getRequest().getURI().getRawPath();
+        if (path != null && path.startsWith("/scribe/mcp")) {
+            String proto = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
+            if (proto == null || proto.isBlank()) {
+                proto = exchange.getRequest().getURI().getScheme();
+            }
+            String host = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Host");
+            if (host == null || host.isBlank()) {
+                host = exchange.getRequest().getHeaders().getFirst("Host");
+            }
+            if (host != null && !host.isBlank()) {
+                response.getHeaders().set(
+                        "WWW-Authenticate",
+                        "Bearer resource_metadata=\"" + proto + "://" + host + "/.well-known/oauth-protected-resource\"");
+            }
+        }
         String json = "{\"code\":" + code
                 + ",\"message\":\"" + message
                 + "\",\"data\":null}";
@@ -206,5 +242,17 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         DataBuffer buffer = factory.wrap(json.getBytes(StandardCharsets.UTF_8));
         response.getHeaders().setContentLength(buffer.readableByteCount());
         return response.writeWith(Mono.just(buffer));
+    }
+
+    private String extractBearerToken(ServerWebExchange exchange) {
+        String auth = exchange.getRequest().getHeaders().getFirst("Authorization");
+        if (auth == null || auth.length() <= 7) {
+            return null;
+        }
+        if (auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            String token = auth.substring(7).trim();
+            return token.isEmpty() ? null : token;
+        }
+        return null;
     }
 }
