@@ -50,6 +50,7 @@ description: >-
 ### 2.1 平台过审策略选择门（Ask-First Gate）
 
 在首次为某集设计或批量改写 `videoPrompt` 之前，**若用户尚未明确指定平台过审策略或“不使用策略”**，请先列出 `list_prompt_templates(prefix="scribe.video.policy.")`（或 `get_episode_pack` 返回的 `availableVideoPolicies`）供用户选择：
+- `scribe.video.policy.google_veo` — 谷歌 Veo / Gemini 视频防拒审策略（专防 Google Safety Filter 误杀、未成年人词/双关词拦截）
 - `scribe.video.policy.general` — 视频生成通用防拒审策略（Veo / 可灵 / Seedance 通用防拦截）
 - `scribe.video.policy.douyin` — 抖音 / 红果短剧过审策略
 - `scribe.video.policy.wechat` — 微信视频号过审策略

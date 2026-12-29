@@ -131,4 +131,12 @@ INSERT IGNORE INTO `ai_prompt` (`prompt_code`, `name`, `role`, `content`, `varia
   '请将下方原始视频提示词按「出海短剧过审策略（TikTok / ReelShort PG-13 尺度）」进行合规改写：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【改写规则】\n1. PG-13 动作与情感尺度：打斗与冲突保持电影级戏剧张力，但避免真实感血腥创伤、枪械直指镜头特写与露骨亲密画面。\n2. 版权与肖像规避：严禁提及好莱坞明星、知名 IP 角色名或受版权保护的品牌标志。\n3. 跨文化敏感规避：避免宗教符号冒犯、种族刻板印象、未成年人涉险及任何仇恨暗示表达。\n4. 输出建议：保持简洁清晰的电影英文/中英双语动作描述，确保无画面文字与平台水印。',
   '[{"name":"raw_prompt","type":"string","required":true,"description":"待改写的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词"}]',
   '适配 TikTok / ReelShort 等海外短剧渠道的 PG-13 尺度与跨文化合规策略'
+),
+(
+  'scribe.video.policy.google_veo',
+  '谷歌 Veo / Gemini 视频防拒审策略',
+  'user',
+  '请将下方原始视频提示词按「Google Veo / Gemini 视频生成严格防拒审策略」进行合规改写，最大程度避免触发 Google Safety Filter 误杀，同时保留电影级戏剧张力：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【Google Veo 专项避坑规则】\n1. 严格明确成年人设（防未成年人误杀）：严禁出现少女、少年、小孩、儿童、学生、校园、baby face、young girl/boy 等词；所有出场角色必须明确写为成年人（如 adult woman in her mid-20s、adult man in his late 20s）。\n2. 禁用高敏暴力与颜色双关词：严禁出现 blood / bleeding / bloody / stab / kill / murder / corpse / gun / shoot / choke / wound / suicide / torture / execute / explode；连「血红（blood red）」也要改为「深红/绯红（crimson / deep scarlet）」，「拍摄（shoot）」改为「film / capture」，打斗冲突改为「tense cinematic standoff、sweeping robe、dramatic glint of light、shattering teacup、wide-eyed reaction」。\n3. 零真人肖像与零版权 IP：严禁提及真实明星、公众人物、政治人物姓名或“长得像某人”，严禁出现受版权保护的角色、商标或真实警徽军徽；全部改用原创外貌与服饰材质描述。\n4. 克制情感与着装安全：严禁出现 naked / nude / sexy / lingerie / seductive / undress / cleavage / passionate kiss 等擦边词；情感戏统一改为「warm eye contact、gentle hand touch、modest cinematic wardrobe、soft backlit silhouette」。\n5. 规避违禁品与敏感符号：严禁出现针管/药片/毒品暗示、自伤、纵火、宗教/种族/政治敏感标识。\n6. 输出格式：优先输出精准安全的英文 Veo 提示词（减少中译英意外引入触发词），并附中文对照说明；末尾保持干净电影质感，无画面文字与水印。',
+  '[{"name":"raw_prompt","type":"string","required":true,"description":"待改写的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词，用于联合排查 Google 审核高敏词"}]',
+  '专为 Google Veo / Gemini 网页版视频生成设计的防 Safety Filter 拦截改写策略，重点防未成年人误杀、双关触发词与肖像版权拦截'
 );
