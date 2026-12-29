@@ -50,6 +50,7 @@ public class ScribeMcpConfig {
                - 批量推送多章正文用 batch_upload_chapters，重推修订版可带 updateByTitle=true。
             3. 短剧分镜、多模态亲眼审图与生视频回写：
                - 拆镜或出图前先调 get_episode_pack 获取该集分镜、关联原文段落、时间线、定妆参考图组与画风圣经；
+               - 视频提示词过审策略确认门（重要）：在首次为某集设计或批量改写 videoPrompt 前，若用户尚未明确指定平台审核策略或“不使用策略”，请先展示 get_episode_pack 返回的 availableVideoPolicies（或调用 list_prompt_templates(prefix="scribe.video.policy.")）请用户选择要套用的平台过审策略（支持多选，或选择「不使用合规模板」），待用户确认后再结合所选策略与 scribe.video.i2v.* 运镜模板生成最终 videoPrompt；
                - 多模态审图选主图闭环：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 或 list_casting_groups(workId, groupId, includePreview=true) 可直接以 MCP ImageContent 返回低体积 JPEG 缩略图，供多模态 AI 亲眼对比构图、人物一致性与手指细节，随后直接调 select_shot_take 或 set_casting_primary_image 切换主图；
                - 短剧遵循「前 3 秒黄金钩子、避免连续 3 镜低张力、集尾强卡点、按角色语速控台词字数」；
                - save_episode_shots 在该集已有镜头时默认拒绝静默覆盖，需合并后显式传 overwrite=true；

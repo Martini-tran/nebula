@@ -133,8 +133,9 @@ class ScribePromptWorkshopServiceImplTest {
 
         Map<String, Object> videoOnly = service.listWorkshop("video", null, null, null, null);
         List<PromptWorkshopItemVO> videoItems = (List<PromptWorkshopItemVO>) videoOnly.get("items");
-        assertEquals(3, videoItems.size());
+        assertEquals(7, videoItems.size());
         assertTrue(videoItems.stream().allMatch(i -> "video".equals(i.getStage())));
+        assertEquals(4, videoItems.stream().filter(i -> i.getPromptCode().startsWith("scribe.video.policy.")).count());
     }
 
     /**

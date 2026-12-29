@@ -99,4 +99,36 @@ INSERT IGNORE INTO `ai_prompt` (`prompt_code`, `name`, `role`, `content`, `varia
   '以给定首帧为起点、目标尾帧为终点，在 {{duration_sec}} 秒内完成自然连贯的物理过渡运动。\n主体位移或道具变化轨迹：{{transition_path}}\n运镜衔接方式：{{camera_bridge}}\n物理连贯与光影过渡：{{lighting_continuity}}\n防穿帮约束：人物比例、服装褶皱与核心道具结构全程连贯平滑演进，严禁中途瞬移、物体凭空消失、多肢体或画面融化变形。',
   '[{"name":"duration_sec","type":"string","required":true,"description":"过渡时长（秒，建议 5）"},{"name":"transition_path","type":"string","required":true,"description":"从首帧到尾帧的主体走位、视线或道具动作路径"},{"name":"camera_bridge","type":"string","required":true,"description":"首尾帧之间的平滑运镜轨迹"},{"name":"lighting_continuity","type":"string","required":false,"description":"光影色温与景深过渡细节"}]',
   '供 carry_tail 首尾帧接力或大幅度走位/道具切换镜头使用，降低视频幻觉'
+),
+(
+  'scribe.video.policy.general',
+  '视频生成通用防拒审策略',
+  'user',
+  '请将下方原始视频提示词按「视频模型通用防拒审策略（适用于 Veo / 可灵 / Seedance 等）」进行合规改写，确保既保留电影张力又不触发安全拦截：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【改写规则】\n1. 暴力血腥借位：严禁出现鲜血喷溅、刀剑入体、割喉、血肉模糊、尸体特写、窒息掐脖等直白描述；改用电影化借位手法（寒光一闪、衣摆飘落、人物骤缩瞳孔特写、剪影后退、器物落地碎裂）。\n2. 危险动作与自残规避：严禁描绘自伤、跳楼、纵火细节或危险化学品操作；改用远景剪影、象征性空镜或动作结果留白。\n3. 人物与版权安全：严禁出现真实明星姓名、真实政治人物、未成年人受伤害画面或敏感服装暴露描述。\n4. 负向安全护栏：在输出末尾保留「画面克制电影质感，无血腥、无暴力特写、无低俗暴露、无水印文字」。',
+  '[{"name":"raw_prompt","type":"string","required":true,"description":"待合规改写的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词，用于联合排查语义风险"}]',
+  '视频模型通用防拒审策略（Veo / Kling / Seedance），用影视借位手法替代高危画面描述'
+),
+(
+  'scribe.video.policy.douyin',
+  '抖音 / 红果短剧过审策略',
+  'user',
+  '请将下方原始视频提示词按「抖音 / 红果竖屏短剧平台过审策略」进行合规优化：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【改写规则】\n1. 强爽点不过线：保留短剧高冲突与反转张力，但所有肢体冲突须转为克制推搡、兵器格挡、气场对峙或眼神压迫，禁止殴打流血、极端霸凌与以暴制暴特写。\n2. 服化道与低俗红线：避免衣衫不整、过度暴露、亲密床戏或性暗示动作；情感戏优先用眼神拉丝、手部轻触、逆光剪影表达。\n3. 价值观与敏感元素：避免宣扬极端拜金、歧视、迷信封建仪式特写或抹黑公职/医护/军警职业形象。\n4. 字幕与台词清洁：对高危台词词眼做合理化柔化，画面保持干净无违规文字与医疗/金融诱导信息。',
+  '[{"name":"raw_prompt","type":"string","required":true,"description":"待优化的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词"}]',
+  '适配抖音短剧与红果短剧的审核红线，在保留强冲突爽点的同时降低平台驳回率'
+),
+(
+  'scribe.video.policy.wechat',
+  '微信视频号过审策略',
+  'user',
+  '请将下方原始视频提示词按「微信视频号稳健过审策略」进行合规改写：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【改写规则】\n1. 情绪与节奏更克制：减少歇斯底里嘶吼、恶意羞辱、家庭极端对立与惊悚吓人跳脸特写，改用冷峻克制的表演和细腻微表情推进冲突。\n2. 惊悚恐怖降级：避免鬼魅特写、阴森灵异仪式、血色光影与令人不适的畸形画面；悬疑氛围改用冷暖光影对比、雨夜窗影、空镜悬念营造。\n3. 画面端庄合规：确保人物着装得体、镜头角度端正，无低俗擦边与夸张猎奇引导。',
+  '[{"name":"raw_prompt","type":"string","required":true,"description":"待改写的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词"}]',
+  '适配微信视频号相对稳健克制的审核标准，规避惊悚特写与极端情绪煽动'
+),
+(
+  'scribe.video.policy.overseas',
+  '出海短剧过审策略（TikTok / ReelShort）',
+  'user',
+  '请将下方原始视频提示词按「出海短剧过审策略（TikTok / ReelShort PG-13 尺度）」进行合规改写：\n原始视频提示词：{{raw_prompt}}\n关联台词（可选）：{{dialogue}}\n\n【改写规则】\n1. PG-13 动作与情感尺度：打斗与冲突保持电影级戏剧张力，但避免真实感血腥创伤、枪械直指镜头特写与露骨亲密画面。\n2. 版权与肖像规避：严禁提及好莱坞明星、知名 IP 角色名或受版权保护的品牌标志。\n3. 跨文化敏感规避：避免宗教符号冒犯、种族刻板印象、未成年人涉险及任何仇恨暗示表达。\n4. 输出建议：保持简洁清晰的电影英文/中英双语动作描述，确保无画面文字与平台水印。',
+  '[{"name":"raw_prompt","type":"string","required":true,"description":"待改写的原始视频提示词"},{"name":"dialogue","type":"string","required":false,"description":"可选镜头台词"}]',
+  '适配 TikTok / ReelShort 等海外短剧渠道的 PG-13 尺度与跨文化合规策略'
 );

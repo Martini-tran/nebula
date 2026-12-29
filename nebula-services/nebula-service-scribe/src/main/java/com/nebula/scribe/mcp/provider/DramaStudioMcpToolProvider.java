@@ -29,6 +29,7 @@ import com.nebula.scribe.media.ScribeMediaStorageService;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeDistributionService;
+import com.nebula.scribe.service.ScribePromptService;
 import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.vo.CastingGroupVO;
@@ -91,6 +92,12 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
      * 剧集生命周期与多平台发行服务
      */
     private final ScribeDistributionService distributionService;
+
+    /**
+     * 可选提示词模板服务（用于向 get_episode_pack 动态注入最新 scribe.video.policy.* 过审策略选项）
+     */
+    @Autowired(required = false)
+    private ScribePromptService promptService;
 
     /**
      * 章节服务（组装单集制片包中的来源章节正文）
@@ -826,6 +833,20 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         pack.put("castingGroups", referencedCasting);
         pack.put("styleBible", castingService.getStyleBible(workId));
         pack.put("characterVoices", castingService.listVoices(workId));
+        if (promptService != null) {
+            List<Map<String, Object>> policies = promptService.listTemplates("scribe.video.policy.", null).stream()
+                    .map(t -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("promptCode", t.get("promptCode"));
+                        item.put("name", t.get("name"));
+                        item.put("remark", t.get("remark"));
+                        return item;
+                    })
+                    .toList();
+            pack.put("availableVideoPolicies", policies);
+            pack.put("policySelectionReminder",
+                    "生成或批量改写 videoPrompt 前，如用户尚未指定平台过审策略或明确表示不使用，请先列出 availableVideoPolicies 请用户选择要套用的过审策略模板（可多选或选择不使用），待用户确认后再结合对应模板生成最终提示词。");
+        }
 
         if (!args.bool("includePreview", false)) {
             return pack;

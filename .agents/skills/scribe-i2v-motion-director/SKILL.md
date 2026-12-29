@@ -47,6 +47,17 @@ description: >-
 | **实拍对口型（`lipsync`）** | `scribe.video.i2v.dialogue` | **强约束**：景别 `closeup/medium_close`，机位 `static` 或极缓 `push_in`，主体仅限自然说话口型、眨眼、微点头与细微手势；**严禁大转身、大挥手、大幅度运镜** |
 | 大幅度走位 / 道具变形 / 镜间无缝接力 | `scribe.video.i2v.transition` | 优先走 **首尾帧模式（First-Last Frame）**：先用首帧和目标尾帧锁定起止画面，提示词只描述中间过渡轨迹与平滑变速 |
 
+### 2.1 平台过审策略选择门（Ask-First Gate）
+
+在首次为某集设计或批量改写 `videoPrompt` 之前，**若用户尚未明确指定平台过审策略或“不使用策略”**，请先列出 `list_prompt_templates(prefix="scribe.video.policy.")`（或 `get_episode_pack` 返回的 `availableVideoPolicies`）供用户选择：
+- `scribe.video.policy.general` — 视频生成通用防拒审策略（Veo / 可灵 / Seedance 通用防拦截）
+- `scribe.video.policy.douyin` — 抖音 / 红果短剧过审策略
+- `scribe.video.policy.wechat` — 微信视频号过审策略
+- `scribe.video.policy.overseas` — 出海短剧过审策略（TikTok / ReelShort）
+- 或「不使用合规模板（保持原剧本风格）」
+
+待用户确认后，再将所选策略模板叠加到 `scribe.video.i2v.*` 运镜模板中生成最终提示词。
+
 ---
 
 ## 3. 主流视频模型提示词适配速查
