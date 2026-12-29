@@ -50,6 +50,7 @@ import type {
   RefineExtraReference,
 } from '../../components/ImageRefineDialog.vue'
 import type { BatchKeyframeGeneratedEvent } from './components/BatchGenerateKeyframesDialog.vue'
+import type { OverviewDensity } from './components/StoryboardOverviewGrid.vue'
 import { fetchWorkDistributionConfig } from '../../api/episode'
 import type { ChapterDetail, ChapterListItem, EntityId, WorkListItem } from '../../types/work'
 import type { LoreEntry } from '../../types/lore'
@@ -77,6 +78,7 @@ import {
 // 异步按需拆分重型图表、抽屉、弹窗与次视图，缩小分镜台首屏 JS 体积
 const PlotArcChart = defineAsyncComponent(() => import('./components/PlotArcChart.vue'))
 const NovelSourcePanel = defineAsyncComponent(() => import('./components/NovelSourcePanel.vue'))
+const StoryboardOverviewGrid = defineAsyncComponent(() => import('./components/StoryboardOverviewGrid.vue'))
 const StoryboardTableView = defineAsyncComponent(() => import('./components/StoryboardTableView.vue'))
 const AnimaticPlayer = defineAsyncComponent(() => import('./components/AnimaticPlayer.vue'))
 const ShotInspectorDrawer = defineAsyncComponent(() => import('./components/ShotInspectorDrawer.vue'))
@@ -188,11 +190,88 @@ const selectedEpisodeId = ref('')
 const selectedShotId = ref('')
 let lastLoadedWorkId = ''
 
-const viewMode = ref<'board' | 'table' | 'animatic'>('board')
+type StoryboardViewMode = 'overview' | 'board' | 'table' | 'animatic'
+type ShotFilterMode =
+  | 'all'
+  | ShotStatus
+  | 'missing_image'
+  | 'overrun'
+
+const VIEW_MODE_KEY = 'nebula-scribe:storyboard-view-mode'
+const DENSITY_KEY = 'nebula-scribe:storyboard-overview-density'
+const HEADER_COLLAPSED_KEY = 'nebula-scribe:storyboard-header-collapsed'
+
+const readViewMode = (): StoryboardViewMode => {
+  if (typeof window === 'undefined') return 'board'
+  try {
+    const v = localStorage.getItem(VIEW_MODE_KEY)
+    if (v === 'overview' || v === 'board' || v === 'table' || v === 'animatic') return v
+  } catch {
+    // ignore
+  }
+  return 'board'
+}
+
+const readDensity = (): OverviewDensity => {
+  if (typeof window === 'undefined') return 'medium'
+  try {
+    const v = localStorage.getItem(DENSITY_KEY)
+    if (v === 'compact' || v === 'medium' || v === 'comfortable') return v
+  } catch {
+    // ignore
+  }
+  return 'medium'
+}
+
+const readHeaderCollapsed = () => {
+  if (typeof window === 'undefined') return false
+  try {
+    return localStorage.getItem(HEADER_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+const viewMode = ref<StoryboardViewMode>(readViewMode())
+const overviewDensity = ref<OverviewDensity>(readDensity())
+const headerCollapsed = ref(readHeaderCollapsed())
+const shotFilter = ref<ShotFilterMode>('all')
+
+watch(viewMode, (v) => {
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, v)
+  } catch {
+    // ignore
+  }
+})
+
+watch(overviewDensity, (v) => {
+  try {
+    localStorage.setItem(DENSITY_KEY, v)
+  } catch {
+    // ignore
+  }
+})
+
+watch(headerCollapsed, (v) => {
+  try {
+    localStorage.setItem(HEADER_COLLAPSED_KEY, v ? '1' : '0')
+  } catch {
+    // ignore
+  }
+})
+
 const viewModeOptions = [
+  { label: '全貌总览', value: 'overview' },
   { label: '故事板', value: 'board' },
   { label: '导演分镜表', value: 'table' },
   { label: '动态预演', value: 'animatic' },
+]
+
+const densityOptions: Array<{ label: string; value: OverviewDensity }> = [
+  { label: '紧凑', value: 'compact' },
+  { label: '适中', value: 'medium' },
+  { label: '舒适', value: 'comfortable' },
 ]
 
 const showNovelPanel = ref(typeof window !== 'undefined' ? window.innerWidth > 1180 : true)
@@ -256,6 +335,83 @@ const shotCardItems = computed(() =>
     speechCheck: estimateDialogueSeconds(shot, voices.value),
   })),
 )
+
+const shotStatusStats = computed(() => {
+  const counts = {
+    total: shotCardItems.value.length,
+    draft: 0,
+    keyframe_ready: 0,
+    video_ready: 0,
+    approved: 0,
+    missing_image: 0,
+    overrun: 0,
+  }
+  for (const item of shotCardItems.value) {
+    counts[item.shot.status] += 1
+    if (!item.selectedTake?.imageUrl) counts.missing_image += 1
+    if (item.speechCheck.isOverrun) counts.overrun += 1
+  }
+  return counts
+})
+
+const filteredShotCardItems = computed(() => {
+  const f = shotFilter.value
+  if (f === 'all') return shotCardItems.value
+  if (f === 'missing_image') return shotCardItems.value.filter((i) => !i.selectedTake?.imageUrl)
+  if (f === 'overrun') return shotCardItems.value.filter((i) => i.speechCheck.isOverrun)
+  return shotCardItems.value.filter((i) => i.shot.status === f)
+})
+
+const overviewEntries = computed(() =>
+  filteredShotCardItems.value.map((item) => ({
+    shot: item.shot,
+    originalIndex: item.idx,
+  })),
+)
+
+const filteredShots = computed(() => filteredShotCardItems.value.map((i) => i.shot))
+
+const shotCodeMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {}
+  for (const item of shotCardItems.value) {
+    map[item.shot.id] = item.code
+  }
+  return map
+})
+
+const filterChips = computed<Array<{ value: ShotFilterMode; label: string; count: number; tone?: string }>>(() => {
+  const s = shotStatusStats.value
+  const list: Array<{ value: ShotFilterMode; label: string; count: number; tone?: string }> = [
+    { value: 'all', label: '全部', count: s.total },
+    { value: 'draft', label: '草稿', count: s.draft, tone: 'muted' },
+    { value: 'keyframe_ready', label: '首帧就绪', count: s.keyframe_ready, tone: 'warning' },
+    { value: 'video_ready', label: '视频就绪', count: s.video_ready, tone: 'brand' },
+    { value: 'approved', label: '已定稿', count: s.approved, tone: 'success' },
+  ]
+  if (s.missing_image > 0) {
+    list.push({ value: 'missing_image', label: '待生图', count: s.missing_image, tone: 'muted' })
+  }
+  if (s.overrun > 0) {
+    list.push({ value: 'overrun', label: '语速超标', count: s.overrun, tone: 'danger' })
+  }
+  return list
+})
+
+const diagnosticSummary = computed(() => {
+  let ok = 0
+  let warn = 0
+  let error = 0
+  for (const d of diagnostics.value) {
+    if (d.level === 'ok') ok += 1
+    else if (d.level === 'error') error += 1
+    else warn += 1
+  }
+  return { ok, warn, error }
+})
+
+watch(selectedEpisodeId, () => {
+  shotFilter.value = 'all'
+})
 
 const diagnostics = computed(() =>
   activeEpisode.value && activeEpisode.value.shotsLoaded !== false
@@ -1014,7 +1170,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page storyboard-page">
     <header class="head">
       <div>
         <h1 class="page-title">分镜台</h1>
@@ -1126,55 +1282,92 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           </div>
         </div>
 
-        <!-- 本集骨架与关联锚点概览 -->
-        <section class="ep-meta surface" aria-label="本集短剧骨架与原著关联">
-          <div class="ep-meta__links">
-            <span class="meta-label">改编章节：</span>
-            <ElTag
-              v-for="cid in activeEpisode.chapterIds"
-              :key="String(cid)"
-              size="small"
-              type="primary"
-              effect="plain"
-              class="clickable-tag"
-              @click="activeChapterId = cid; showNovelPanel = true"
-            >
-              {{ chapterMap.get(String(cid))?.title ?? `章节#${cid}` }}
+        <!-- 折叠态极简顶部条（省出 ~400px 纵向空间以便看全貌） -->
+        <div
+          v-if="headerCollapsed"
+          class="ep-compact-bar surface"
+          role="region"
+          aria-label="本集概览摘要"
+        >
+          <div class="ep-compact-bar__main">
+            <ElTag v-if="activeEpisode.chapterIds.length" size="small" type="primary" effect="plain">
+              {{ chapterMap.get(String(activeEpisode.chapterIds[0]))?.title ?? `章节#${activeEpisode.chapterIds[0]}` }}
             </ElTag>
-            <span v-if="activeEpisode.chapterIds.length === 0" class="meta-muted">未绑定章节</span>
-
-            <span class="meta-sep">|</span>
-
-            <span class="meta-label">推进剧情：</span>
-            <ElTag
-              v-for="tid in activeEpisode.timelineEventIds"
-              :key="String(tid)"
-              size="small"
-              type="warning"
-              effect="plain"
-              class="clickable-tag"
-              @click="router.push({ name: 'timeline', query: { workId } })"
-            >
-              {{ timelineMap.get(String(tid))?.title ?? `事件#${tid}` }}
-            </ElTag>
-            <span v-if="activeEpisode.timelineEventIds.length === 0" class="meta-muted">未关联时间线</span>
+            <span class="ep-compact-bar__hook">
+              {{ activeEpisode.hook || activeEpisode.climax || '已收起本集骨架与张力曲线，专注全貌分镜视图' }}
+            </span>
           </div>
-
-          <div v-if="activeEpisode.hook || activeEpisode.climax || activeEpisode.cliffhanger" class="ep-beats">
-            <p v-if="activeEpisode.hook"><strong>黄金钩子：</strong>{{ activeEpisode.hook }}</p>
-            <p v-if="activeEpisode.climax"><strong>中段爆点：</strong>{{ activeEpisode.climax }}</p>
-            <p v-if="activeEpisode.cliffhanger"><strong>集尾卡点：</strong>{{ activeEpisode.cliffhanger }}</p>
+          <div class="ep-compact-bar__right">
+            <span v-if="diagnosticSummary.ok" class="mini-diag mini-diag--ok">
+              <Icon icon="lucide:check-circle-2" />
+              {{ diagnosticSummary.ok }}
+            </span>
+            <span v-if="diagnosticSummary.warn" class="mini-diag mini-diag--warn">
+              <Icon icon="lucide:alert-triangle" />
+              {{ diagnosticSummary.warn }}
+            </span>
+            <span v-if="diagnosticSummary.error" class="mini-diag mini-diag--error">
+              <Icon icon="lucide:alert-octagon" />
+              {{ diagnosticSummary.error }}
+            </span>
+            <ElButton size="small" text type="primary" @click="headerCollapsed = false">
+              <Icon icon="lucide:chevrons-down" class="btn-icon" />
+              展开骨架与曲线
+            </ElButton>
           </div>
-        </section>
+        </div>
 
-        <!-- 顶部：ECharts 剧情走势曲线 + AI 编导节奏体检 -->
-        <PlotArcChart
-          :shots="activeShots"
-          :selected-shot-id="selectedShotId"
-          :timeline-map="timelineMap"
-          :diagnostics="diagnostics"
-          @select-shot="(id) => openInspector(id)"
-        />
+        <template v-else>
+          <!-- 本集骨架与关联锚点概览 -->
+          <section class="ep-meta surface" aria-label="本集短剧骨架与原著关联">
+            <div class="ep-meta__links">
+              <span class="meta-label">改编章节：</span>
+              <ElTag
+                v-for="cid in activeEpisode.chapterIds"
+                :key="String(cid)"
+                size="small"
+                type="primary"
+                effect="plain"
+                class="clickable-tag"
+                @click="activeChapterId = cid; showNovelPanel = true"
+              >
+                {{ chapterMap.get(String(cid))?.title ?? `章节#${cid}` }}
+              </ElTag>
+              <span v-if="activeEpisode.chapterIds.length === 0" class="meta-muted">未绑定章节</span>
+
+              <span class="meta-sep">|</span>
+
+              <span class="meta-label">推进剧情：</span>
+              <ElTag
+                v-for="tid in activeEpisode.timelineEventIds"
+                :key="String(tid)"
+                size="small"
+                type="warning"
+                effect="plain"
+                class="clickable-tag"
+                @click="router.push({ name: 'timeline', query: { workId } })"
+              >
+                {{ timelineMap.get(String(tid))?.title ?? `事件#${tid}` }}
+              </ElTag>
+              <span v-if="activeEpisode.timelineEventIds.length === 0" class="meta-muted">未关联时间线</span>
+            </div>
+
+            <div v-if="activeEpisode.hook || activeEpisode.climax || activeEpisode.cliffhanger" class="ep-beats">
+              <p v-if="activeEpisode.hook"><strong>黄金钩子：</strong>{{ activeEpisode.hook }}</p>
+              <p v-if="activeEpisode.climax"><strong>中段爆点：</strong>{{ activeEpisode.climax }}</p>
+              <p v-if="activeEpisode.cliffhanger"><strong>集尾卡点：</strong>{{ activeEpisode.cliffhanger }}</p>
+            </div>
+          </section>
+
+          <!-- 顶部：ECharts 剧情走势曲线 + AI 编导节奏体检 -->
+          <PlotArcChart
+            :shots="activeShots"
+            :selected-shot-id="selectedShotId"
+            :timeline-map="timelineMap"
+            :diagnostics="diagnostics"
+            @select-shot="(id) => openInspector(id)"
+          />
+        </template>
 
         <!-- 视图切换与工具条 -->
         <div class="toolbar">
@@ -1188,7 +1381,23 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
               <Icon icon="lucide:book-open-text" class="btn-icon" />
               {{ showNovelPanel ? '收起原文对照' : '展开原文拆镜' }}
             </ElButton>
+            <ElButton
+              v-if="!headerCollapsed"
+              size="small"
+              plain
+              @click="headerCollapsed = true"
+            >
+              <Icon icon="lucide:chevrons-up" class="btn-icon" />
+              收起骨架曲线
+            </ElButton>
             <ElSegmented v-model="viewMode" :options="viewModeOptions" size="small" />
+            <ElSegmented
+              v-if="viewMode === 'overview'"
+              v-model="overviewDensity"
+              :options="densityOptions"
+              size="small"
+              aria-label="全貌卡片密度"
+            />
           </div>
 
           <div class="toolbar__right">
@@ -1216,6 +1425,55 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           </div>
         </div>
 
+        <!-- 镜头进度条与快速状态筛选（全貌 / 故事板 / 分镜表共用） -->
+        <div v-if="activeShots.length > 0 && viewMode !== 'animatic'" class="overview-strip surface">
+          <div class="filter-chips" role="group" aria-label="按镜头状态筛选">
+            <button
+              v-for="chip in filterChips"
+              :key="chip.value"
+              type="button"
+              :class="[
+                'filter-chip',
+                chip.tone ? `filter-chip--${chip.tone}` : '',
+                { 'filter-chip--active': shotFilter === chip.value },
+              ]"
+              @click="shotFilter = chip.value"
+            >
+              <span v-if="chip.tone" class="filter-chip__dot" aria-hidden="true" />
+              <span>{{ chip.label }}</span>
+              <strong>{{ chip.count }}</strong>
+            </button>
+          </div>
+
+          <div class="progress-stack" aria-label="本集镜头完成进度">
+            <ElTooltip
+              :content="`已定稿 ${shotStatusStats.approved} · 视频 ${shotStatusStats.video_ready} · 首帧 ${shotStatusStats.keyframe_ready} · 草稿 ${shotStatusStats.draft}`"
+              placement="top"
+            >
+              <div class="progress-bar">
+                <span
+                  v-if="shotStatusStats.approved"
+                  class="progress-bar__seg progress-bar__seg--approved"
+                  :style="{ width: `${(shotStatusStats.approved / shotStatusStats.total) * 100}%` }"
+                />
+                <span
+                  v-if="shotStatusStats.video_ready"
+                  class="progress-bar__seg progress-bar__seg--video"
+                  :style="{ width: `${(shotStatusStats.video_ready / shotStatusStats.total) * 100}%` }"
+                />
+                <span
+                  v-if="shotStatusStats.keyframe_ready"
+                  class="progress-bar__seg progress-bar__seg--keyframe"
+                  :style="{ width: `${(shotStatusStats.keyframe_ready / shotStatusStats.total) * 100}%` }"
+                />
+              </div>
+            </ElTooltip>
+            <span class="progress-stack__pct">
+              出图 {{ shotStatusStats.total - shotStatusStats.missing_image }}/{{ shotStatusStats.total }}
+            </span>
+          </div>
+        </div>
+
         <!-- 主体工作区：左原文对照（可折叠）+ 右三视图 -->
         <div :class="['workspace', { 'workspace--split': showNovelPanel && viewMode !== 'animatic' }]">
           <NovelSourcePanel
@@ -1236,6 +1494,38 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
           <div class="stage">
             <StateBlock v-if="episodeLoading" state="loading" />
 
+            <!-- 视图 0：全貌总览灯箱墙 -->
+            <template v-else-if="viewMode === 'overview'">
+              <StateBlock
+                v-if="activeShots.length === 0"
+                state="empty"
+                title="本集还没有镜头"
+                description="在左侧原文勾选段落点「转为镜头」，或点「全章拆镜」快速生成本集初始分镜。"
+                action-label="手动新增第一个镜头"
+                @action="addBlankShot"
+              />
+              <StateBlock
+                v-else-if="overviewEntries.length === 0"
+                state="empty"
+                title="当前筛选条件下没有镜头"
+                description="切换状态筛选或回到「全部」查看本集所有分镜。"
+                action-label="查看全部镜头"
+                @action="shotFilter = 'all'"
+              />
+              <StoryboardOverviewGrid
+                v-else
+                :entries="overviewEntries"
+                :selected-shot-id="selectedShotId"
+                :aspect-ratio="activeEpisode.aspectRatio"
+                :density="overviewDensity"
+                :voices="voices"
+                @select="(id) => (selectedShotId = id)"
+                @open-inspector="openInspector"
+                @preview-image="openShotImagePreview"
+                @refine-image="openShotRefine"
+              />
+            </template>
+
             <!-- 视图 1：故事板卡片墙 -->
             <template v-else-if="viewMode === 'board'">
               <StateBlock
@@ -1246,10 +1536,18 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                 action-label="手动新增第一个镜头"
                 @action="addBlankShot"
               />
+              <StateBlock
+                v-else-if="filteredShotCardItems.length === 0"
+                state="empty"
+                title="当前筛选条件下没有镜头"
+                description="切换状态筛选或回到「全部」查看本集所有分镜。"
+                action-label="查看全部镜头"
+                @action="shotFilter = 'all'"
+              />
 
               <div v-else class="shot-grid">
                 <article
-                  v-for="{ shot, idx, code, selectedTake, speechCheck } in shotCardItems"
+                  v-for="{ shot, idx, code, selectedTake, speechCheck } in filteredShotCardItems"
                   :key="shot.id"
                   :class="['shot-card surface', { 'shot-card--active': shot.id === selectedShotId }]"
                   @click="selectedShotId = shot.id"
@@ -1392,8 +1690,8 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                           class="compact-btn"
                           size="small"
                           text
-                          :disabled="idx === 0"
-                          title="前移"
+                          :disabled="shotFilter !== 'all' || idx === 0"
+                          :title="shotFilter !== 'all' ? '切换到「全部」后可调序' : '前移'"
                           @click.stop="moveShot(idx, -1)"
                         >
                           <Icon icon="lucide:arrow-left" />
@@ -1402,8 +1700,8 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
                           class="compact-btn"
                           size="small"
                           text
-                          :disabled="idx === activeShots.length - 1"
-                          title="后移"
+                          :disabled="shotFilter !== 'all' || idx === activeShots.length - 1"
+                          :title="shotFilter !== 'all' ? '切换到「全部」后可调序' : '后移'"
                           @click.stop="moveShot(idx, 1)"
                         >
                           <Icon icon="lucide:arrow-right" />
@@ -1437,8 +1735,9 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
             <!-- 视图 2：导演分镜表（异步懒加载） -->
             <StoryboardTableView
               v-else-if="viewMode === 'table'"
-              :shots="activeShots"
+              :shots="filteredShots"
               :voices="voices"
+              :code-map="shotCodeMap"
               @preview-image="openShotImagePreview"
               @open-inspector="openInspector"
             />
@@ -1547,6 +1846,10 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 </template>
 
 <style scoped lang="scss">
+.storyboard-page {
+  max-width: 112rem;
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -1591,11 +1894,16 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
 .ep-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 2px;
 }
 
 .ep-tab {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1680,6 +1988,188 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
 
 .ep-beats strong {
   color: var(--color-text-primary);
+}
+
+/* ── 折叠态极简顶部条 ── */
+.ep-compact-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+  padding: 0.5rem 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.ep-compact-bar__main {
+  flex: 1;
+  min-width: 14rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+}
+
+.ep-compact-bar__hook {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.ep-compact-bar__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.mini-diag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-diag svg {
+  width: 0.78rem;
+  height: 0.78rem;
+}
+
+.mini-diag--ok {
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+  color: var(--color-success);
+}
+
+.mini-diag--warn {
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  color: var(--color-warning);
+}
+
+.mini-diag--error {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+}
+
+/* ── 状态筛选与完成进度条 ── */
+.overview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.5rem 0.8rem;
+  margin-bottom: 0.85rem;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.22rem 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.14s var(--ease-soft),
+    background-color 0.14s var(--ease-soft),
+    color 0.14s var(--ease-soft);
+}
+
+.filter-chip strong {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-chip:hover {
+  border-color: var(--color-brand);
+  color: var(--color-text-primary);
+}
+
+.filter-chip--active {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.filter-chip__dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: var(--color-text-secondary);
+}
+
+.filter-chip--warning .filter-chip__dot {
+  background: var(--color-warning);
+}
+
+.filter-chip--brand .filter-chip__dot {
+  background: var(--color-brand);
+}
+
+.filter-chip--success .filter-chip__dot {
+  background: var(--color-success);
+}
+
+.filter-chip--danger .filter-chip__dot {
+  background: var(--color-danger);
+}
+
+.progress-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.progress-bar {
+  display: flex;
+  width: 8.5rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-bg-soft);
+}
+
+.progress-bar__seg {
+  height: 100%;
+  transition: width 0.24s var(--ease-soft);
+}
+
+.progress-bar__seg--approved {
+  background: var(--color-success);
+}
+
+.progress-bar__seg--video {
+  background: var(--color-brand);
+}
+
+.progress-bar__seg--keyframe {
+  background: var(--color-warning);
+}
+
+.progress-stack__pct {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── 工具条 ── */

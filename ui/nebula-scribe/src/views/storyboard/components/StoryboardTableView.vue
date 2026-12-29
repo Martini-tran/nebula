@@ -21,6 +21,7 @@ import {
 const props = defineProps<{
   shots: StoryboardShot[]
   voices: CharacterVoiceProfile[]
+  codeMap?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
@@ -51,8 +52,8 @@ const speechCheckOf = (shot: StoryboardShot) => estimateDialogueSeconds(shot, pr
   <div class="table-wrap surface">
     <ElTable :data="shots" row-key="id" style="width: 100%">
       <ElTableColumn label="镜号" width="60">
-        <template #default="{ $index }">
-          <strong>{{ formatShotCode($index) }}</strong>
+        <template #default="{ row, $index }">
+          <strong>{{ codeMap?.[(row as StoryboardShot).id] ?? formatShotCode($index) }}</strong>
         </template>
       </ElTableColumn>
       <ElTableColumn label="首帧" width="70">
