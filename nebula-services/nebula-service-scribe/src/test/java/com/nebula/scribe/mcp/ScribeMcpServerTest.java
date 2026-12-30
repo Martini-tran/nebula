@@ -134,7 +134,7 @@ class ScribeMcpServerTest {
         ScribeMcpToolContext ctx = new ScribeMcpToolContext(mapper, validator, openGuard);
 
         List<ScribeMcpToolProvider> providers = List.of(
-                new WorkChapterMcpToolProvider(workService, volumeService, chapterService, loreService, castingService),
+                new WorkChapterMcpToolProvider(workService, volumeService, chapterService, loreService, castingService, plotService),
                 new PlotUploadMcpToolProvider(plotService),
                 new LoreTimelineMcpToolProvider(loreService, relationService, timelineService),
                 new DramaStudioMcpToolProvider(
@@ -182,12 +182,12 @@ class ScribeMcpServerTest {
                 """);
         assertEquals(HttpStatus.OK, listResp.getStatusCode());
         JsonNode tools = mapper.readTree(listResp.getBody()).at("/result/tools");
-        assertEquals(35, tools.size());
+        assertEquals(14, tools.size());
 
         ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME, ScribeMcpConfig.SERVER_VERSION,
                 ScribeMcpConfig.ENDPOINT_PATH, ScribeMcpConfig.INSTRUCTIONS);
-        assertEquals(35, catalog.getTotalTools());
+        assertEquals(14, catalog.getTotalTools());
         assertFalse(catalog.isScopeEnforced());
         assertEquals(4, catalog.getGroups().size());
     }
@@ -289,7 +289,7 @@ class ScribeMcpServerTest {
 
         ResponseEntity<String> resp = transport.handle("""
                 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
-                  "name":"save_episode_shots",
+                  "name":"save_episode",
                   "arguments":{
                     "workId":"7",
                     "episodeId":"201",
@@ -343,12 +343,13 @@ class ScribeMcpServerTest {
 
         ResponseEntity<String> resp = transport.handle("""
                 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
-                  "name":"append_shot_take",
+                  "name":"save_shot_media",
                   "arguments":{
                     "workId":"7",
                     "episodeId":"201",
                     "shotId":"301",
                     "kind":"video",
+                    "persistToStorage":false,
                     "imageUrl":"https://cdn.example.com/frame.png",
                     "videoUrl":"https://cdn.example.com/clip.mp4",
                     "model":"Kling 1.6"
@@ -413,7 +414,7 @@ class ScribeMcpServerTest {
 
         ResponseEntity<String> resp = transport.handle("""
                 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
-                  "name":"upload_storyboard_media",
+                  "name":"save_shot_media",
                   "arguments":{
                     "workId":"7",
                     "episodeId":"201",
@@ -551,8 +552,8 @@ class ScribeMcpServerTest {
 
         ResponseEntity<String> takeResp = transport.handle("""
                 {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{
-                  "name":"select_shot_take",
-                  "arguments":{"workId":"6","episodeId":"10","shotId":"501","takeIndex":2,"nextStatus":"approved"}
+                  "name":"save_shot_media",
+                  "arguments":{"workId":"6","episodeId":"10","shotId":"501","action":"select_take","takeIndex":2,"nextStatus":"approved"}
                 }}
                 """);
         JsonNode takeResult = mapper.readTree(takeResp.getBody()).at("/result");
@@ -581,8 +582,8 @@ class ScribeMcpServerTest {
 
         ResponseEntity<String> primaryResp = transport.handle("""
                 {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{
-                  "name":"set_casting_primary_image",
-                  "arguments":{"workId":"6","groupId":"70","imageIndex":2,"label":"全身定妆主图"}
+                  "name":"save_casting",
+                  "arguments":{"workId":"6","action":"set_primary_image","groupId":"70","imageIndex":2,"label":"全身定妆主图"}
                 }}
                 """);
         JsonNode primaryResult = mapper.readTree(primaryResp.getBody()).at("/result");

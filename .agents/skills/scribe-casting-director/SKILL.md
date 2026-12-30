@@ -10,7 +10,7 @@ description: >-
 
 ## 1. 第一步：锁定「全剧画风圣经（Style Bible）」
 
-在生成任何一张图片之前，必须先调用 `save_style_bible` 确立全剧视觉宪法：
+在生成任何一张图片之前，必须先调用 `save_casting(action="style_bible")` 确立全剧视觉宪法：
 
 - **`aspectRatio`**：竖屏微短剧统一 `9:16`（横屏漫剧/解说用 `16:9`）。
 - **`stylePrompt`（正向画风基调，40~80 字精炼词）**：明确写清「媒介质感 + 摄影风格 + 色彩影调 + 皮肤/材质细节」，例如：
@@ -25,8 +25,8 @@ description: >-
 严禁把同一角色的正面、全身、侧颜各自独立文生图（100% 跑脸换人！）。必须严格执行两阶段法：
 
 ### Step A：生成正面锚点图（Front Anchor）
-1. 从提示词工坊读取 `scribe.image.casting.character`（`get_prompt_template` 或 MCP 原生 Prompt）。
-2. 为角色创建图集组：`save_casting_group(workId, characterId, name="造型名·如黑衣常服", aspectRatio="9:16", visualPrompt=..., negativePrompt=...)`。
+1. 从提示词工坊读取 `scribe.image.casting.character`（`get_prompt_templates` 或 MCP 原生 Prompt）。
+2. 为角色创建图集组：`save_casting(action="group", workId, characterId, name="造型名·如黑衣常服", aspectRatio="9:16", visualPrompt=..., negativePrompt=...)`。
 3. 调用 `generate_casting_image` 生成第 1 张 **正面近景/特写锚点图**：
    - `role: "front"`
    - `isPrimary: true`
@@ -38,7 +38,7 @@ description: >-
   > 严格保持参考图人物的五官比例、眉眼间距、发型与面部轮廓完全一致，仅调整机位景别/姿态/视角。
 
 ### Step C：配置角色音色卡（Voice Casting）
-- 同步调用 `save_character_voice` 设定 `voiceTone`、`speakingRate`（中文短剧常规 4.2~5.0 字/秒，冷峻慢语速 3.6~4.0，急促争吵 5.2~5.8）与 `emotionStyle`，供阶段 1 分镜台自动校验台词是否超速。
+- 同步调用 `save_casting(action="voice")` 设定 `voiceTone`、`speakingRate`（中文短剧常规 4.2~5.0 字/秒，冷峻慢语速 3.6~4.0，急促争吵 5.2~5.8）与 `emotionStyle`，供阶段 1 分镜台自动校验台词是否超速。
 
 ---
 
@@ -64,5 +64,5 @@ description: >-
    - [ ] 若露手：严格五指自然，无融化粘连
    - [ ] 服装材质、领口/配饰细节跨视角统一
    - [ ] 场景定妆完全无人且光影色温符合全剧画风圣经
-3. 选出最稳的一张调用 `set_casting_primary_image(workId, groupId, imageId)` 设为主参考图。
-4. 全部合格后调用 `save_casting_group(workId, groupId, status="locked")` 锁定该组；若发现明显模板缺陷，调 `record_prompt_feedback(promptCode="scribe.image.casting.character", feedbackType="refine_issue", feedbackText=...)` 回流提示词工坊。
+3. 选出最稳的一张调用 `save_casting(action="set_primary_image", workId, groupId, imageId)` 设为主参考图。
+4. 全部合格后调用 `save_casting(action="group", workId, groupId, status="locked")` 锁定该组；若发现明显模板缺陷，调 `manage_prompt_template(action="feedback", promptCode="scribe.image.casting.character", feedbackType="refine_issue", feedbackText=...)` 回流提示词工坊。

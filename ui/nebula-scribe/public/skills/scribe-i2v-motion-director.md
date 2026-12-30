@@ -1,7 +1,7 @@
 ---
 name: scribe-i2v-motion-director
 description: >-
-  Nebula Scribe 图生视频（I2V）运镜提示词与防崩坏专家 Skill（阶段 3~4 · 闸门 G4）。核心落地「动静分离」提示词公式、对口型镜头安全运镜规范、主流视频模型（Kling / Seedance / Gemini Omni）语法速查、首尾帧过渡控制、常见崩坏阶梯修复矩阵，以及通过 upload_storyboard_media / 流式上传永久归档至 MinIO。触发词：图生视频、生成视频、运镜提示词、视频崩坏修复、首尾帧、i2v、kling、seedance、video prompt。
+  Nebula Scribe 图生视频（I2V）运镜提示词与防崩坏专家 Skill（阶段 3~4 · 闸门 G4）。核心落地「动静分离」提示词公式、对口型镜头安全运镜规范、主流视频模型（Kling / Seedance / Gemini Omni）语法速查、首尾帧过渡控制、常见崩坏阶梯修复矩阵，以及通过 save_shot_media / 流式上传永久归档至 MinIO。触发词：图生视频、生成视频、运镜提示词、视频崩坏修复、首尾帧、i2v、kling、seedance、video prompt。
 ---
 
 # Nebula Scribe · 图生视频运镜与防崩坏专家（I2V Motion Director · Stage 3~4 / Gate G4）
@@ -39,7 +39,7 @@ description: >-
 
 ## 2. 场景化模板路由（优先复用提示词工坊）
 
-可直接调用 `get_prompt_template` 或 MCP 原生 Prompt 渲染对应视频模板：
+可直接调用 `get_prompt_templates` 或 MCP 原生 Prompt 渲染对应视频模板：
 
 | 镜头类型 | 选用模板编码 | 安全运镜与幅度规范 |
 | :--- | :--- | :--- |
@@ -77,7 +77,7 @@ description: >-
 
 可灵、即梦、Runway 等外部生成的视频直链通常在数小时~数天内过期。生成合格视频后，**必须立即永久归档至站内 MinIO 并写入镜头 Take**：
 
-1. **≤ 15MB 短视频或外部临时直链**：直接调用 MCP 工具 `upload_storyboard_media`：
+1. **≤ 15MB 短视频或外部临时直链**：直接调用 MCP 工具 `save_shot_media`：
    ```json
    {
      "workId": "<作品ID>",
@@ -101,4 +101,4 @@ description: >-
      -F "model=Kling 2.1" \
      -F "select=true"
    ```
-3. **缺陷回流**：若某类视频模板反复出现同样动效问题，调用 `record_prompt_feedback(promptCode="scribe.video.i2v.cinematic", feedbackType="refine_issue", feedbackText=...)` 沉淀到「提示词工坊」。
+3. **缺陷回流**：若某类视频模板反复出现同样动效问题，调用 `manage_prompt_template(action="feedback", promptCode="scribe.video.i2v.cinematic", feedbackType="refine_issue", feedbackText=...)` 沉淀到「提示词工坊」。

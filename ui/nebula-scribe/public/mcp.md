@@ -32,7 +32,7 @@ When a user asks you to connect to **Nebula Scribe MCP**:
 2. **Write the client-specific MCP configuration** (see Section 3 below for your exact client format).
 3. **Verify the connection**:
    - Reload/reconnect MCP servers or run the `curl` handshake check in Section 4.
-   - Confirm `tools/list` returns **53 tools across 7 groups** and `list_works` succeeds with the user's account.
+   - Confirm `tools/list` returns **24 intent-level tools across 7 groups** and `list_works` succeeds with the user's account.
 4. **Follow the Recommended Creative Workflow** (Section 5) when creating novels, casting images, storyboards, or short-drama episodes.
 
 ---
@@ -123,7 +123,7 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"auto-connect-check","version":"1.0.0"}}}'
 ```
 
-### 4.3 List Available MCP Tools (Expect 53 Tools)
+### 4.3 List Available MCP Tools (Expect 24 Intent-Level Tools)
 
 ```bash
 curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
@@ -135,24 +135,24 @@ curl -sS -X POST https://scribe.orccode.com/api/scribe/mcp \
 
 ---
 
-## 5. Capability Overview (7 Groups · 53 Tools)
+## 5. Capability Overview (7 Groups · 24 Intent-Level Tools)
 
 For exact JSON Schemas of every tool parameter, query `GET https://scribe.orccode.com/api/scribe/mcp/catalog`.
 
-1. **作品与章节写作 (`writing`)**
-   - `list_works`, `get_work_bible`, `get_toc`, `get_chapter`, `create_work`, `update_work`, `save_volume`, `create_chapter`, `save_chapter` (optimistic locking via `expectedRevision`)
-2. **剧情一键上传 (`plot_upload`)**
-   - `upload_plot_package` (create/update full work + volumes + chapters + lore + relations + timeline in one call), `batch_upload_chapters`
-3. **设定、人物关系与时间线 (`lore_timeline`)**
-   - `list_lore`, `get_lore`, `save_lore`, `list_relations`, `create_relation`, `list_timeline`, `save_timeline_event`
-4. **视觉定妆、分镜与剧集发行 (`drama_studio`)**
-   - `list_casting_groups` (supports **`includePreview=true`** multimodal JPEG thumbnails), `save_casting_group`, `add_casting_images`, **`set_casting_primary_image`**, `save_style_bible`, `save_character_voice`, `list_episodes`, `get_episode_pack` (supports **`includePreview=true`**, `shotId`, `allTakes`), `save_episode`, `save_episode_shots`, `append_shot_take`, **`select_shot_take`**, **`upload_storyboard_media`**, `get_distribution`, `save_distribution_config`, `save_episode_distribution`
-5. **四层小说记忆系统 (`memory`)**
-   - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states), `search_work_memory`, `save_writing_style`, `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`
-6. **提示词库与站内 AI 生图 (`image_prompt`)**
-   - `get_image_generation_capability`, `list_prompt_templates` (supports `stage`/`style`/`modelFamily` filtering), `get_prompt_template`, `save_prompt_template` (auto-versioned + `saveAsDraft`), **`record_prompt_feedback`**, **`optimize_prompt_template`**, `generate_image`, `generate_casting_image`, `generate_storyboard_keyframe`
-7. **制片技能管理 (`skills` · 共享表 `ai_skill`)**
-   - **`list_skills`**, **`get_skill`** (supports `includeSkillMd=true`), **`save_skill`** (create/partial-update `SCRIBE_*` skills), **`delete_skill`** (scoped strictly to `SCRIBE_*` prefix)
+1. **作品与章节写作 (`writing` · 5 Tools)**
+   - `list_works`, `get_work_bible` (supports `sections` filtering, e.g. `["toc"]`), `get_chapter` (1-indexed `paragraphs` + optimistic lock `revision`), `save_work` (create/update work & volumes), `save_chapter` (create single, optimistic-lock save, or batch upload `chapters[]`)
+2. **剧情一键上传 (`plot_upload` · 1 Tool)**
+   - `upload_plot_package` (create/update full work + volumes + chapters + lore + relations + timeline in one transaction)
+3. **四层小说记忆系统 (`memory` · 3 Tools)**
+   - `get_writing_context` (L0 style + L1 chapter summaries + L2 active foreshadowing & entity states + L3 recall), `search_work_memory` (supports `reindex=true` to rebuild Milvus vectors), `save_work_memory` (batch-save L0 `writingStyle`, L1 `chapterMemory`, L2 `foreshadowings` & `entityStates` in one call)
+4. **设定、人物关系与时间线 (`world` · 2 Tools)**
+   - `query_world_data` (`type`: `lore` / `relations` / `timeline`), `save_world_data` (`type`: `lore` / `relation` / `timeline_event`)
+5. **视觉定妆、分镜与剧集发行 (`drama` · 6 Tools)**
+   - `get_drama_context` (episodes + distribution overview when `episodeId` omitted; full episode pack + **`includePreview=true`** multimodal JPEG thumbnails when `episodeId` provided), `list_casting_groups` (supports **`includePreview=true`**), `save_casting` (`action`: `style_bible` / `voice` / `group` / `add_images` / `set_primary_image`), `save_episode` (episode skeleton, guarded full-episode `shots` with `overwrite=true`, or single-shot `imagePrompt`/`videoPrompt`/`videoConfig` update), **`save_shot_media`** (upload/archive MinIO media & append Take, or `action="select_take"` to switch main Take), `save_distribution` (work-level or episode-level distribution)
+6. **提示词库与站内 AI 生图 (`image_prompt` · 5 Tools)**
+   - `get_prompt_templates` (list/filter templates, render single `promptCode`, or `includeCapability=true`), `manage_prompt_template` (`action`: `save` / `feedback` / `optimize`), `generate_casting_image`, `generate_storyboard_keyframe`, `generate_image` (general images / 9:16 episode covers only)
+7. **制片技能管理 (`skills` · 2 Tools · 共享表 `ai_skill`)**
+   - **`get_skills`** (list or get single `skillCode` with optional `includeSkillMd=true`), **`manage_skill`** (`action`: `save` / `delete`, scoped strictly to `SCRIBE_*` prefix)
 
 ### 5.1 Native MCP Prompts (`prompts/list` & `prompts/get`, 12 Built-in + DB Overrides)
 
@@ -176,16 +176,16 @@ Shared `ai_prompt` (`scribe.*`) templates are automatically registered as native
 
 ### 5.3 Multimodal Visual Review Loop (`includePreview=true`)
 
-- **Inspect storyboard Takes**: Call `get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true)` to receive compressed JPEG thumbnails (`maxEdge=512`, up to 12 images) as native MCP `ImageContent` paired with caption `TextContent` (`shotId`, `takeId`, `takeIndex`, `selected`), then call `select_shot_take` to pick the best Take.
-- **Inspect casting images**: Call `list_casting_groups(workId, groupId, includePreview=true)` to visually inspect casting photos, then call `set_casting_primary_image` to set the best anchor photo.
+- **Inspect storyboard Takes**: Call `get_drama_context(workId, episodeId, shotId, includePreview=true, allTakes=true)` to receive compressed JPEG thumbnails (`maxEdge=512`, up to 12 images) as native MCP `ImageContent` paired with caption `TextContent` (`shotId`, `takeId`, `takeIndex`, `selected`), then call `save_shot_media(action="select_take", ...)` to pick the best Take.
+- **Inspect casting images**: Call `list_casting_groups(workId, groupId, includePreview=true)` to visually inspect casting photos, then call `save_casting(action="set_primary_image", ...)` to set the best anchor photo.
 
 ---
 
 ## 6. Uploading Storyboard Images & Videos via MCP
 
-Nebula Scribe supports **three** ways for AI agents to upload storyboard keyframes (JPEG/PNG/WebP/GIF) and generated video clips (MP4/WebM/MOV) into permanent MinIO object storage (`https://s3.orccode.com/public/scribe/...`):
+Nebula Scribe supports **two** streamlined ways for AI agents to upload storyboard keyframes (JPEG/PNG/WebP/GIF) and generated video clips (MP4/WebM/MOV) into permanent MinIO object storage (`https://s3.orccode.com/public/scribe/...`):
 
-1. **Via MCP Tool `upload_storyboard_media` (Images & Short Clips ≤ 15MB, or Archiving Expiring External URLs)**:
+1. **Via MCP Tool `save_shot_media` (Images & Short Clips ≤ 15MB, or Archiving Expiring External URLs)**:
    - Pass `imageBase64` or `videoBase64` (raw Base64 or DataURI, ≤ 15MB) directly in MCP arguments, **or** pass an expiring external `imageUrl` / `videoUrl` (e.g. from Kling / Runway / Jimeng / Seedance) with `persistToStorage: true` (default) to permanently archive it into MinIO.
    - When `episodeId` and `shotId` are provided, the uploaded media is automatically appended as the selected Take and advances the shot status (`keyframe_ready` or `video_ready`). If uploading a video without a separate `imageUrl`, the shot's existing keyframe is automatically inherited as the video poster.
 2. **Via HTTP Multipart Streaming Upload (Large Local Videos 15MB–100MB, Zero Context Overhead)**:
@@ -207,20 +207,18 @@ Nebula Scribe supports **three** ways for AI agents to upload storyboard keyfram
        -F "workId=<WORK_ID>" \
        -F "category=video"
      ```
-3. **Via `append_shot_take`**:
-   - Accepts permanent URLs, optional `imageBase64` / `videoBase64`, or `persistToStorage: true` to archive external links.
 
 ---
 
 ## 7. Recommended Novel-to-Short-Drama Workflow
 
 1. **Before writing**: Call `get_work_bible` + `get_writing_context` to load world-building, style bible, and recent L1/L2 memory.
-2. **Drafting / Importing**: Use `upload_plot_package` for bulk import, or `create_work` → `save_volume` → `create_chapter` / `save_chapter`, then persist L1/L2 memory with `save_chapter_memory`, `save_foreshadowing`, `save_entity_state`.
+2. **Drafting / Importing**: Use `upload_plot_package` for bulk import, or `save_work` → `save_chapter`, then persist L0/L1/L2 memory in a single call with `save_work_memory`.
 3. **Visual Casting (Consistency Anchor)**:
-   - Call `get_image_generation_capability` and `get_prompt_template` (`scribe.image.casting.character` / `location` / `item`).
-   - Call `save_style_bible` + `save_casting_group`, then `generate_casting_image` (generate `front` primary anchor first, then `side`/`full_body` referencing the primary image for facial/costume consistency).
+   - Call `get_prompt_templates(includeCapability=true)` (`scribe.image.casting.character` / `location` / `item`).
+   - Call `save_casting(action="style_bible")` + `save_casting(action="group")`, then `generate_casting_image` (generate `front` primary anchor first, then `side`/`full_body` referencing the primary image for facial/costume consistency).
 4. **Storyboard & Keyframes**:
-   - Call `save_episode` + `save_episode_shots` (bind `characterBindings` and `locationGroupId` to casting groups).
+   - Call `save_episode` (skeleton + `shots`, binding `characterBindings` and `locationGroupId` to casting groups).
    - Call `generate_storyboard_keyframe` sequentially per shot (`useBoundReferences: true` automatically pulls up to 3 bound casting primary images for `i2i` consistency and writes the result directly into `takes`).
    - Avoid firing multiple concurrent `generate_storyboard_keyframe` calls simultaneously to prevent upstream rate/connection resets.
 

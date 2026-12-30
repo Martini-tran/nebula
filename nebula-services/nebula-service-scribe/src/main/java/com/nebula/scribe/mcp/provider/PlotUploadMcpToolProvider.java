@@ -72,7 +72,7 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
     }
 
     /**
-     * 注册剧情上传域全部 MCP 工具
+     * 注册剧情上传域 MCP 工具（仅保留整包事务导入；纯章节批量上传已收敛至 save_chapter）
      *
      * @param ctx MCP 公共上下文
      * @return 工具规范列表
@@ -156,7 +156,7 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
                         ScribeMcpScopes.CHAPTER_WRITE,
                         "单次调用即可把本地 AI 生成的整套剧情内容上传到平台：可选新建作品或追加到已有 workId，一次写入分卷、章节正文、"
                                 + "人物/地点/物品设定、关系网、时间线事件、画风圣经与角色音色。关系网与时间线直接传中文名称/章节标题，"
-                                + "服务端自动解析真实 ID 并返回完整导入回执与平台预览路径。",
+                                + "服务端自动解析真实 ID 并返回完整导入回执与平台预览路径。仅批量推送章节正文时请优先用 save_chapter(chapters=...)。",
                         "整包运行在单一数据库事务内；向既有作品增量导入时，同名设定默认复用不覆盖（传 overwriteExisting=true 才覆盖）。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "目标作品ID（不传则根据 work 字段自动新建作品）")
@@ -170,23 +170,7 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
                                 .nestedObject("styleBible", "可选全剧画风圣经配置", styleBibleSchema)
                                 .arrayOfObjects("voices", "可选角色音色档案列表（按角色名称自动匹配）", voiceItemSchema)
                                 .build(),
-                        args -> uploadPlotPackage(args, ctx)),
-
-                new ScribeMcpToolSpec(
-                        "batch_upload_chapters",
-                        "批量上传多章正文",
-                        ScribeMcpToolKind.ADD,
-                        ScribeMcpScopes.CHAPTER_WRITE,
-                        "将本地 AI 批量生成的多个章节一次性上传到指定作品（可选指定分卷）。支持 updateByTitle=true 按章节标题增量更新已有草稿。",
-                        "默认仅追加新章节；开启 updateByTitle=true 时仅更新标题精确命中的既有章节。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "目标作品ID")
-                                .id("volumeId", "可选目标分卷ID")
-                                .bool("updateByTitle", "是否按章节标题更新已有章节，默认 false")
-                                .arrayOfObjects("chapters", "待上传章节列表（至少 1 章）", chapterItemSchema)
-                                .required("workId", "chapters")
-                                .build(),
-                        args -> batchUploadChapters(args, ctx))
+                        args -> uploadPlotPackage(args, ctx))
         );
     }
 
@@ -213,21 +197,5 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
             }
         }
         return plotService.uploadPlotPackage(req);
-    }
-
-    /**
-     * 解析参数并执行批量章节上传
-     *
-     * @param args 工具入参
-     * @param ctx  工具上下文
-     * @return 批量上传回执
-     */
-    private Object batchUploadChapters(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
-        PlotPackageUploadRequest holder = ctx.convert(args.raw(), PlotPackageUploadRequest.class);
-        return plotService.batchUploadChapters(
-                args.id("workId"),
-                args.optionalId("volumeId"),
-                holder.getChapters(),
-                args.bool("updateByTitle", false));
     }
 }

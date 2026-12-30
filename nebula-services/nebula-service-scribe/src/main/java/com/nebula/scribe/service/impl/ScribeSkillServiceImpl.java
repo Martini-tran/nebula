@@ -576,16 +576,16 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
 
                         ## 2. 启动前态势感知
                         1. 调用 `get_work_bible(workId)` 与 `get_writing_context(workId)` 读取全剧画风圣经与最新角色状态。
-                        2. 调用 `list_casting_groups(workId)` 与 `list_episodes(workId)` 定位最早未通过闸门的阶段并推进。
+                        2. 调用 `list_casting_groups(workId)` 与 `get_drama_context(workId)` 定位最早未通过闸门的阶段并推进。
 
                         ## 3. 成本控制与单集收官复盘
                         - 单镜首帧抽卡最多 3 次，单镜视频最多 2~3 次；连续 2 次同类缺陷必须先改提示词或参考图。
-                        - 成片完成后使用 `scribe.image.episode.cover` 生成 9:16 竖版封面（顶部 22% 留安全区），并调 `save_episode_distribution` 登记发行排期。
-                        - 若本集累计同类缺陷 ≥ 2 条，调 `optimize_prompt_template` 生成 `vNext` 草稿供人工在「提示词工坊」审阅发布。
+                        - 成片完成后使用 `scribe.image.episode.cover` 生成 9:16 竖版封面（顶部 22% 留安全区），并调 `save_distribution` 登记发行排期。
+                        - 若本集累计同类缺陷 ≥ 2 条，调 `manage_prompt_template(action="optimize")` 生成 `vNext` 草稿供人工在「提示词工坊」审阅发布。
                         """,
                 "AUTO",
-                List.of("get_work_bible", "get_writing_context", "list_casting_groups", "list_episodes",
-                        "generate_image", "save_episode_distribution", "optimize_prompt_template"),
+                List.of("get_work_bible", "get_writing_context", "list_casting_groups", "get_drama_context",
+                        "generate_image", "save_distribution", "manage_prompt_template"),
                 List.of("nebula-scribe"),
                 10,
                 "全流程入口 · 统筹 G1~G4 质量闸门"
@@ -601,23 +601,22 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
                         没有锁死定妆组，绝不进入分镜首帧制作。
 
                         ## 1. 锁定全剧画风圣经（Style Bible）
-                        - 先调 `save_style_bible` 确立 `aspectRatio`（竖屏短剧 `9:16`）、正向画风基调（介质感 + 摄影风格 + 色彩影调）与全局负向词（排除多余手指、文字水印、多格拼贴）。
+                        - 先调 `save_casting(action="style_bible")` 确立 `aspectRatio`（竖屏短剧 `9:16`）、正向画风基调（介质感 + 摄影风格 + 色彩影调）与全局负向词（排除多余手指、文字水印、多格拼贴）。
 
                         ## 2. 角色定妆铁律：先正脸锚点，再图生图扩视角
                         1. 先用 `scribe.image.casting.character` + `generate_casting_image(role="front", isPrimary=true)` 生成清晰正脸锚点图。
                         2. 生成全身立绘、三视图、侧颜、神态图时，**必须传 `referenceImageIds: [锚点图ID]`** 走图生图，确保同一张脸与服化道一致。
-                        3. 同步调用 `save_character_voice` 配置声线与基准语速（字/秒）。
+                        3. 同步调用 `save_casting(action="voice")` 配置声线与基准语速（字/秒）。
 
                         ## 3. 场景空镜与道具特写
                         - 场景定妆（`scribe.image.casting.location`）**严禁出现人物**，必须保持纯粹空镜，避免污染分镜角色。
                         - 核心道具（`scribe.image.casting.item`）出高精度特写明确材质纹理与磨损细节。
 
                         ## 4. 闸门 G1 亲眼审图与锁定
-                        - 调用 `list_casting_groups(workId, groupId, includePreview=true)` 逐张核查五官一致、五指自然、无文字水印、场景无人，调用 `set_casting_primary_image` 选主图并把定妆组 `status` 锁为 `locked`。
+                        - 调用 `list_casting_groups(workId, groupId, includePreview=true)` 逐张核查五官一致、五指自然、无文字水印、场景无人，调用 `save_casting(action="set_primary_image")` 选主图并把定妆组 `status` 锁为 `locked`。
                         """,
                 "MANUAL",
-                List.of("save_style_bible", "save_casting_group", "generate_casting_image",
-                        "save_character_voice", "list_casting_groups", "set_casting_primary_image"),
+                List.of("save_casting", "generate_casting_image", "list_casting_groups"),
                 List.of("nebula-scribe"),
                 20,
                 "阶段 0 · 视觉宪法与定妆锁脸"
@@ -639,10 +638,10 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
                         6. **100% 定妆绑定**：每镜填齐 `characterBindings`、`locationId`、`locationGroupId`、`sourceParagraphs` 与初始 `videoPrompt`。
 
                         ## 2. 闸门 G2 防覆盖与落库
-                        - 已有镜头时先调 `get_episode_pack` 合并确认后再带 `overwrite=true` 调用 `save_episode_shots`。
+                        - 已有镜头时先调 `get_drama_context(workId, episodeId)` 合并确认后再带 `overwrite=true` 调用 `save_episode`。
                         """,
                 "MANUAL",
-                List.of("get_chapter", "get_episode_pack", "save_episode", "save_episode_shots"),
+                List.of("get_chapter", "get_drama_context", "save_episode"),
                 List.of("nebula-scribe"),
                 30,
                 "阶段 1 · 黄金钩子与节奏体检"
@@ -651,18 +650,18 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
         register(map, new BuiltinSkill(
                 "SCRIBE_KEYFRAME_QC",
                 "首帧制作与多模态审图质检（阶段 2 · 闸门 G3）",
-                "规范分镜首帧生图提示词拼装、定妆参考图连贯控制、get_episode_pack(includePreview=true) 6 项硬指标亲眼审图、自动选 Take 及缺陷回流提示词工坊。",
+                "规范分镜首帧生图提示词拼装、定妆参考图连贯控制、get_drama_context(includePreview=true) 6 项硬指标亲眼审图、自动选 Take 及缺陷回流提示词工坊。",
                 """
                         # Nebula Scribe · 首帧制作与多模态审图质检（Stage 2 / Gate G3）
 
                         **首帧质量 = 图生视频质量的天花板。**
 
                         ## 1. 首帧生图规范
-                        - 调用 `get_prompt_template("scribe.image.storyboard.keyframe")` 获取当前生效模板；首帧提示词必须定格动作即将开始或情绪蓄势的瞬态，显式声明单幅完整、无多格、无字幕水印，9:16 底部 18% 留字幕安全区。
+                        - 调用 `get_prompt_templates(promptCode="scribe.image.storyboard.keyframe")` 获取当前生效模板；首帧提示词必须定格动作即将开始或情绪蓄势的瞬态，显式声明单幅完整、无多格、无字幕水印，9:16 底部 18% 留字幕安全区。
                         - 调用 `generate_storyboard_keyframe(useBoundReferences=true)` 串行或低并发（≤2）生成，重点镜建议抽 2 版 Take 对比。
 
                         ## 2. 闸门 G3：多模态亲眼审图 6 项硬指标
-                        调用 `get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true)` 亲眼核查：
+                        调用 `get_drama_context(workId, episodeId, shotId, includePreview=true, allTakes=true)` 亲眼核查：
                         1. 手部与五指解剖自然（`hands_anatomy`）
                         2. 面部五官与主定妆锚点一致（`face_consistency`）
                         3. 景别构图吻合且留白合理（`composition`）
@@ -671,12 +670,12 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
                         6. 服化道造型跨镜统一（`style_drift`）
 
                         ## 3. 选主图与反馈进化闭环
-                        - 选定最佳 Take 调用 `select_shot_take(..., nextStatus="keyframe_ready")`。
-                        - 发现模板共性短板必须调用 `record_prompt_feedback` 沉淀至提示词工坊，驱动持续优化。
+                        - 选定最佳 Take 调用 `save_shot_media(action="select_take", ..., nextStatus="keyframe_ready")`。
+                        - 发现模板共性短板必须调用 `manage_prompt_template(action="feedback")` 沉淀至提示词工坊，驱动持续优化。
                         """,
                 "MANUAL",
-                List.of("get_prompt_template", "generate_storyboard_keyframe", "get_episode_pack",
-                        "select_shot_take", "record_prompt_feedback"),
+                List.of("get_prompt_templates", "generate_storyboard_keyframe", "get_drama_context",
+                        "save_shot_media", "manage_prompt_template"),
                 List.of("nebula-scribe"),
                 40,
                 "阶段 2 · 多模态审图选主图闭环"
@@ -705,12 +704,11 @@ public class ScribeSkillServiceImpl implements ScribeSkillService {
                         - 镜头乱飞 → 删多余运镜词，一镜只留单一运镜
 
                         ## 4. 闸门 G4：永久归档 MinIO（严禁裸存外部临时链接）
-                        - ≤15MB 视频或外部临时链接：调用 `upload_storyboard_media(persistToStorage=true, select=true, nextStatus="video_ready")` 永久转存并自动继承首帧封面。
+                        - ≤15MB 视频或外部临时链接：调用 `save_shot_media(persistToStorage=true, select=true, nextStatus="video_ready")` 永久转存并自动继承首帧封面。
                         - 15~100MB 本地高清视频：凭相同 `apikey` 走流式接口 `POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload`。
                         """,
                 "MANUAL",
-                List.of("get_prompt_template", "upload_storyboard_media", "append_shot_take",
-                        "record_prompt_feedback", "optimize_prompt_template"),
+                List.of("get_prompt_templates", "save_shot_media", "manage_prompt_template"),
                 List.of("nebula-scribe"),
                 50,
                 "阶段 3~4 · 动静分离与 MinIO 归档"

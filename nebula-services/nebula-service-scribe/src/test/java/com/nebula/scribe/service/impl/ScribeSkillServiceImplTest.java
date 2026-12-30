@@ -159,14 +159,15 @@ class ScribeSkillServiceImplTest {
             // 1. 新增自定义 SCRIBE_* 技能
             ResponseEntity<String> createResp = transport.handle("""
                     {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-                      "name":"save_skill",
+                      "name":"manage_skill",
                       "arguments":{
+                        "action":"save",
                         "skillCode":"SCRIBE_SUBTITLE_STYLE",
                         "name":"短剧字幕排版规范",
                         "description":"规范竖屏短剧花字与字幕安全区",
                         "instructions":"# 字幕规范\\n底部 18% 安全区",
                         "triggerType":"MANUAL",
-                        "toolCodes":["get_episode_pack"]
+                        "toolCodes":["get_drama_context"]
                       }
                     }}
                     """);
@@ -178,8 +179,8 @@ class ScribeSkillServiceImplTest {
             // 2. 局部修改：仅改 status=0，保留原 name 和 instructions
             ResponseEntity<String> patchResp = transport.handle("""
                     {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                      "name":"save_skill",
-                      "arguments":{"skillCode":"SCRIBE_SUBTITLE_STYLE","status":0}
+                      "name":"manage_skill",
+                      "arguments":{"action":"save","skillCode":"SCRIBE_SUBTITLE_STYLE","status":0}
                     }}
                     """);
             JsonNode patchPayload = mapper.readTree(
@@ -190,7 +191,7 @@ class ScribeSkillServiceImplTest {
             // 3. 查询详情并附带 SKILL.md
             ResponseEntity<String> getResp = transport.handle("""
                     {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-                      "name":"get_skill",
+                      "name":"get_skills",
                       "arguments":{"skillCode":"scribe-subtitle-style","includeSkillMd":true}
                     }}
                     """);
@@ -201,8 +202,8 @@ class ScribeSkillServiceImplTest {
             // 4. 删除该自定义技能
             ResponseEntity<String> delResp = transport.handle("""
                     {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
-                      "name":"delete_skill",
-                      "arguments":{"skillCode":"SCRIBE_SUBTITLE_STYLE"}
+                      "name":"manage_skill",
+                      "arguments":{"action":"delete","skillCode":"SCRIBE_SUBTITLE_STYLE"}
                     }}
                     """);
             JsonNode delRes = mapper.readTree(delResp.getBody()).at("/result");
@@ -212,8 +213,8 @@ class ScribeSkillServiceImplTest {
             // 5. 拒绝删除非 SCRIBE_ 前缀后台技能
             ResponseEntity<String> badDelResp = transport.handle("""
                     {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
-                      "name":"delete_skill",
-                      "arguments":{"skillCode":"TECH_BLOG_WRITING"}
+                      "name":"manage_skill",
+                      "arguments":{"action":"delete","skillCode":"TECH_BLOG_WRITING"}
                     }}
                     """);
             assertTrue(mapper.readTree(badDelResp.getBody()).at("/result/isError").asBoolean());

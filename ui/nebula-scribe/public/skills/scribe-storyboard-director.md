@@ -13,7 +13,7 @@ description: >-
 1. 调用 `get_work_bible(workId)` 获取全剧画风圣经与角色音色卡（特别是每个角色的 `speakingRate`）。
 2. 调用 `list_casting_groups(workId)` 获取所有已定妆角色、场景、道具的 `characterId` 与 `groupId`。
 3. 调用 `get_chapter(workId, chapterId)` 读取原文章节段落（按自然段 1-indexed 锚定 `sourceParagraphs`）。
-4. 若分镜集已存在，先调 `get_episode_pack(workId, episodeId)` 查看已有镜头；记住 `save_episode_shots` 有防覆盖保护，确认合并后才传 `overwrite=true`。
+4. 若分镜集已存在，先调 `get_drama_context(workId, episodeId)` 查看已有镜头；记住 `save_episode` 有防覆盖保护，确认合并后才传 `overwrite=true`。
 
 ---
 
@@ -56,7 +56,7 @@ description: >-
 
 ## 3. 闸门 G2 自检清单（落库前逐项确认）
 
-调用 `save_episode` 与 `save_episode_shots` 前检查：
+调用 `save_episode` 与 `save_episode` 前检查：
 - [ ] S01 为 `hook` 且张力 ≥ 4，末镜为 `cliffhanger` 且张力 ≥ 4
 - [ ] 无连续 3 镜低张力（`tension <= 2`）
 - [ ] 全部对白镜满足台词字数 ≤ `durationSec × speakingRate × 0.9`

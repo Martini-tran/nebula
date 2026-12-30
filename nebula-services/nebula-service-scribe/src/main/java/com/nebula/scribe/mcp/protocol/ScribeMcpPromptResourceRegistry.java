@@ -438,11 +438,11 @@ public class ScribeMcpPromptResourceRegistry {
         payload.put("imageGeneration", imageService != null ? imageService.status() : Map.of("enabled", false));
         payload.put("multimodalPreview", Map.of(
                 "enabled", true,
-                "supportedTools", List.of("get_episode_pack", "list_casting_groups"),
+                "supportedTools", List.of("get_drama_context", "list_casting_groups"),
                 "defaultMaxEdge", ScribeMcpImagePreviewService.DEFAULT_MAX_EDGE,
                 "maxImagesPerCall", 12,
-                "closedLoopTools", List.of("select_shot_take", "set_casting_primary_image"),
-                "workflow", "传 includePreview=true 查看压缩缩略图 -> 亲眼评估画质/一致性/手部细节 -> 直接调 select_shot_take 或 set_casting_primary_image 选定主图"
+                "closedLoopTools", List.of("save_shot_media", "save_casting"),
+                "workflow", "传 includePreview=true 查看压缩缩略图 -> 亲眼评估画质/一致性/手部细节 -> 直接调 save_shot_media(action='select_take') 或 save_casting(action='set_primary_image') 选定主图"
         ));
         payload.put("nativePrompts", buildPromptCatalogItems().stream()
                 .map(ScribeMcpCatalogVO.PromptMetaItem::getName)

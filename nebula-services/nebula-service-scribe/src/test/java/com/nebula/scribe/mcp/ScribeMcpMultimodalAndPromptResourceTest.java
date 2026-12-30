@@ -291,7 +291,7 @@ class ScribeMcpMultimodalAndPromptResourceTest {
 
         ResponseEntity<String> resp = transport.handle("""
                 {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{
-                  "name":"get_episode_pack",
+                  "name":"get_drama_context",
                   "arguments":{
                     "workId":"6",
                     "episodeId":"201",
@@ -327,7 +327,7 @@ class ScribeMcpMultimodalAndPromptResourceTest {
         // 验证默认不传 includePreview 时仍只返回纯文本 JSON（向后兼容）
         ResponseEntity<String> plainResp = transport.handle("""
                 {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{
-                  "name":"get_episode_pack",
+                  "name":"get_drama_context",
                   "arguments":{"workId":"6","episodeId":"201"}
                 }}
                 """);

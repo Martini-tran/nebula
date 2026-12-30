@@ -4,7 +4,7 @@
  * 1. 无需登录或额外权限，面向访客与 AI Agent 完整公开 Streamable HTTP 端点、鉴权头与多客户端配置；
  * 2. 提供一键复制的「AI 自动接入指令」以及纯文本机器可读入口（/mcp.md、/llms.txt、/api/scribe/mcp/catalog），
  *    让浏览器型 AI 与命令行/网页抓取型 AI 都能直接读懂并自动完成接入；
- * 3. 实时拉取公开接口 GET /api/scribe/mcp/catalog，展示全部 6 组 44 个工具及完整 JSON Schema。
+ * 3. 实时拉取公开接口 GET /api/scribe/mcp/catalog，展示全部 7 组 24 个意图级工具及完整 JSON Schema。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -82,7 +82,7 @@ const aiAutoConnectPrompt = computed(() => {
     ``,
     `接入要求：`,
     `- 名称统一使用 \`nebula-scribe\`，按你当前客户端格式（Claude Code / Codex TOML / Antigravity JSON / Cursor JSON）写入配置；`,
-    `- 配置完成后，执行一次 \`initialize\` 与 \`tools/list\` 或调用 \`list_works\` 验证连通性，并告诉我已挂载的工具数量（预期 ${catalog.value?.totalTools ?? 45} 个工具）。`,
+    `- 配置完成后，执行一次 \`initialize\` 与 \`tools/list\` 或调用 \`list_works\` 验证连通性，并告诉我已挂载的工具数量（预期 ${catalog.value?.totalTools ?? 24} 个工具）。`,
   ].join('\n')
 })
 
@@ -150,7 +150,7 @@ const genericJsonSnippet = computed(() =>
 
 const curlVerifySnippet = computed(
   () =>
-    `# 1. 免登录拉取全部工具目录\ncurl -sS "${catalogEndpoint.value}"\n\n# 2. 验证 MCP 握手（initialize）\ncurl -sS -X POST "${mcpEndpoint.value}" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"verify","version":"1.0.0"}}}'\n\n# 3. 列出已挂载工具（预期返回 ${catalog.value?.totalTools ?? 45} 个工具）\ncurl -sS -X POST "${mcpEndpoint.value}" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'\n\n# 4. 一步流式上传本地分镜图片或大视频（≤100MB）并绑定镜头 Take\ncurl -sS -X POST "${origin.value}/api/scribe/media/works/<WORK_ID>/episodes/<EPISODE_ID>/shots/<SHOT_ID>/takes/upload" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -F "file=@shot01.mp4" \\\n  -F "label=Take 02 · Kling 2.1" \\\n  -F "model=Kling 2.1" \\\n  -F "select=true"`,
+    `# 1. 免登录拉取全部工具目录\ncurl -sS "${catalogEndpoint.value}"\n\n# 2. 验证 MCP 握手（initialize）\ncurl -sS -X POST "${mcpEndpoint.value}" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"verify","version":"1.0.0"}}}'\n\n# 3. 列出已挂载工具（预期返回 ${catalog.value?.totalTools ?? 24} 个工具）\ncurl -sS -X POST "${mcpEndpoint.value}" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'\n\n# 4. 一步流式上传本地分镜图片或大视频（≤100MB）并绑定镜头 Take\ncurl -sS -X POST "${origin.value}/api/scribe/media/works/<WORK_ID>/episodes/<EPISODE_ID>/shots/<SHOT_ID>/takes/upload" \\\n  -H "apikey: ${effectiveKey.value}" \\\n  -F "file=@shot01.mp4" \\\n  -F "label=Take 02 · Kling 2.1" \\\n  -F "model=Kling 2.1" \\\n  -F "select=true"`,
 )
 
 const workflowSteps = [
@@ -176,7 +176,7 @@ const workflowSteps = [
     step: '04',
     title: '视觉定妆与分镜生图',
     desc: '读取共享提示词模板后生成角色/场景定妆主图，再逐镜调用 generate_storyboard_keyframe 自动图生图锁定画风与脸型。',
-    tools: ['get_prompt_template', 'generate_casting_image', 'generate_storyboard_keyframe'],
+    tools: ['get_prompt_templates', 'generate_casting_image', 'generate_storyboard_keyframe'],
   },
 ]
 
@@ -263,7 +263,7 @@ onMounted(async () => {
           <ElTag type="success" effect="light" round size="small">免登录公开文档</ElTag>
           <ElTag type="info" effect="plain" round size="small">Streamable HTTP · JSON-RPC 2.0</ElTag>
           <ElTag effect="plain" round size="small">
-            {{ catalog?.totalTools ?? 45 }} 个工具 · {{ groups.length || 6 }} 大能力组
+            {{ catalog?.totalTools ?? 24 }} 个工具 · {{ groups.length || 7 }} 大能力组
           </ElTag>
         </div>
 

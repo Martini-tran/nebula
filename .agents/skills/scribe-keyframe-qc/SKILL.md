@@ -1,7 +1,7 @@
 ---
 name: scribe-keyframe-qc
 description: >-
-  Nebula Scribe 短剧首帧关键帧制作与多模态审图质检 Skill（阶段 2 · 闸门 G3）。规范分镜首帧生图提示词拼装、定妆参考图与镜间连贯性控制、使用 get_episode_pack(includePreview=true) 进行 6 项硬指标亲眼审图、自动调用 select_shot_take 选定主图，以及将缺陷回流至提示词工坊持续进化。触发词：生成首帧、分镜生图、首帧审图、挑主图、选 Take、keyframe qc。
+  Nebula Scribe 短剧首帧关键帧制作与多模态审图质检 Skill（阶段 2 · 闸门 G3）。规范分镜首帧生图提示词拼装、定妆参考图与镜间连贯性控制、使用 get_drama_context(includePreview=true) 进行 6 项硬指标亲眼审图、自动调用 save_shot_media(action="select_take") 选定主图，以及将缺陷回流至提示词工坊持续进化。触发词：生成首帧、分镜生图、首帧审图、挑主图、选 Take、keyframe qc。
 ---
 
 # Nebula Scribe · 首帧制作与多模态审图质检（Keyframe QC · Stage 2 / Gate G3）
@@ -11,8 +11,8 @@ description: >-
 ## 1. 首帧生图规范
 
 1. **先读模板与上下文**：
-   - 调用 `get_episode_pack(workId, episodeId)` 获取本集全部分镜、画风圣经与绑定定妆组。
-   - 调用 `get_prompt_template("scribe.image.storyboard.keyframe")` 获取当前生效的分镜首帧模板与负向词。
+   - 调用 `get_drama_context(workId, episodeId)` 获取本集全部分镜、画风圣经与绑定定妆组。
+   - 调用 `get_prompt_templatess(promptCode="scribe.image.storyboard.keyframe")` 获取当前生效的分镜首帧模板与负向词。
 2. **首帧提示词必须「定格最佳起始瞬态」**：
    - 首帧不是“全过程描述”，而是**动作即将开始或情绪蓄势的定格一帧**（例如：准备拨开怀表翻盖的手指刚触到表扣，而不是“先伸手再翻开再震惊”）。
    - 显式声明：**单幅完整画面、无多格漫画、无字幕、无水印、无对话气泡**。
@@ -28,7 +28,7 @@ description: >-
 
 生成首帧后，**严禁不看图直接进入视频阶段**。必须调用：
 ```
-get_episode_pack(workId, episodeId, shotId=<镜头ID>, includePreview=true, allTakes=true, maxEdge=512)
+get_drama_context(workId, episodeId, shotId=<镜头ID>, includePreview=true, allTakes=true, maxEdge=512)
 ```
 查看平台返回的压缩 JPEG 缩略图（MCP `ImageContent`），逐镜按以下 6 项硬指标打分：
 
@@ -47,15 +47,15 @@ get_episode_pack(workId, episodeId, shotId=<镜头ID>, includePreview=true, allT
 
 1. **多版择优**：
    - 当某镜头有 2+ 版 Take 时，对比缩略图选出综合得分最高且无硬伤的版本，直接调用：
-     `select_shot_take(workId, episodeId, shotId, takeId=<胜出ID>, nextStatus="keyframe_ready")`
-   - 若一发入魂选定满意版本，可调用 `record_prompt_feedback(promptCode="scribe.image.storyboard.keyframe", feedbackType="adopted", workId=workId)` 累计正向采纳指标。
+     `save_shot_media(action="select_take", workId, episodeId, shotId, takeId=<胜出ID>, nextStatus="keyframe_ready")`
+   - 若一发入魂选定满意版本，可调用 `manage_prompt_template(action="feedback", promptCode="scribe.image.storyboard.keyframe", feedbackType="adopted", workId=workId)` 累计正向采纳指标。
 2. **不合格处理（单镜上限 3 次）**：
    - **小瑕疵**（仅多手指、局部文字、轻微欠曝）：保留该图构图，通过精修重绘（前端 `ImageRefineDialog` 或以该首帧 + 定妆锚点图做 i2i 局部修正）生成新 Take，再重新审图。
    - **大翻车**（严重跑脸、完全搞错景别/站位、多格拼贴）：简化提示词里的动作冲突、强化景别与定妆参考描述，重新生成 Take。
 3. **缺陷强制回流「提示词工坊」**：
    - 凡是因模板短板导致的翻车，**必须**调用：
      ```
-     record_prompt_feedback(
+     manage_prompt_template(action="feedback", 
        promptCode="scribe.image.storyboard.keyframe",
        feedbackType="refine_issue",
        issueTag="<表内对应标签>",
@@ -63,4 +63,4 @@ get_episode_pack(workId, episodeId, shotId=<镜头ID>, includePreview=true, allT
        workId=workId
      )
      ```
-   - 累计同类缺陷 ≥ 2 条时，可调 `optimize_prompt_template("scribe.image.storyboard.keyframe", goal=...)` 自动生成 `vNext` 草稿供人工审核发布。
+   - 累计同类缺陷 ≥ 2 条时，可调 `manage_prompt_template(action="optimize", promptCode="scribe.image.storyboard.keyframe", goal=...)` 自动生成 `vNext` 草稿供人工审核发布。

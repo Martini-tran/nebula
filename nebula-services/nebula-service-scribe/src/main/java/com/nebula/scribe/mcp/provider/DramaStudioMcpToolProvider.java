@@ -37,7 +37,6 @@ import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.vo.CastingGroupVO;
 import com.nebula.scribe.vo.CastingImageVO;
-import com.nebula.scribe.vo.ChapterDetailVO;
 import com.nebula.scribe.vo.LoreEntryVO;
 import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
@@ -56,9 +55,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 短剧视觉定妆、分镜台与多平台发行 MCP 工具提供者
- * 1. 提供单集制片聚合包（{@code get_episode_pack}）与定妆图集组列表（{@code list_casting_groups}），支持 {@code includePreview=true} 返回压缩缩略图供多模态 AI 审图
- * 2. 提供定妆参考图回写与主图切换、分镜拆解（带 {@code overwrite} 防覆盖）、单镜抽卡版本回写/切主图及多平台发行排期更新能力
+ * 短剧视觉定妆、分镜台与多平台发行 MCP 工具提供者（意图级收敛版 · 6 工具）
+ * 1. {@code get_drama_context} 聚合剧集列表、发行状态与单集制片包（支持 {@code includePreview=true} 多模态审图）
+ * 2. {@code list_casting_groups}、{@code save_casting}、{@code save_episode}、{@code save_shot_media} 与 {@code save_distribution} 覆盖全流程制片写入
  *
  * @date: 2026-12-26 17:55:00
  * @author xiangqian
@@ -82,70 +81,22 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
      */
     private static final String OMITTED_DATA_URI_PLACEHOLDER = "<omitted-data-uri-see-image-content>";
 
-    /**
-     * 视觉定妆、画风圣经与音色服务
-     */
     private final ScribeCastingService castingService;
-
-    /**
-     * 短剧分镜台服务
-     */
     private final ScribeStoryboardService storyboardService;
-
-    /**
-     * 剧集生命周期与多平台发行服务
-     */
     private final ScribeDistributionService distributionService;
 
-    /**
-     * 可选提示词模板服务（用于向 get_episode_pack 动态注入最新 scribe.video.policy.* 过审策略选项）
-     */
     @Autowired(required = false)
     private ScribePromptService promptService;
 
-    /**
-     * 可选设定库服务（用于向 get_episode_pack 注入绑定角色/场景/道具的完整设定详情，防止大模型仅凭 ID 误判人种与外观）
-     */
     @Autowired(required = false)
     private ScribeLoreService loreService;
 
-    /**
-     * 章节服务（组装单集制片包中的来源章节正文）
-     */
     private final ScribeChapterService chapterService;
-
-    /**
-     * 时间线服务（组装单集制片包中的关联时间线事件）
-     */
     private final ScribeTimelineService timelineService;
-
-    /**
-     * 复合回写事务服务（单镜抽卡版本精准回写）
-     */
     private final ScribeMcpPlotService plotService;
-
-    /**
-     * 媒体对象存储服务（支持 MCP 上传分镜图片/短视频及外链永久转存 MinIO）
-     */
     private final ScribeMediaStorageService mediaStorageService;
-
-    /**
-     * MCP 多模态缩略图生成服务（供 includePreview=true 返回低体积 JPEG 缩略图）
-     */
     private final ScribeMcpImagePreviewService imagePreviewService;
 
-    /**
-     * 构造短剧制片域 MCP 工具提供者（Spring 自动装配入口）
-     *
-     * @param castingService      视觉定妆服务
-     * @param storyboardService   分镜台服务
-     * @param distributionService 多平台发行服务
-     * @param chapterService      章节服务
-     * @param timelineService     时间线服务
-     * @param plotService         复合回写事务服务
-     * @param mediaStorageService 媒体对象存储服务
-     * @param imagePreviewService 多模态缩略图服务
-     */
     @Autowired
     public DramaStudioMcpToolProvider(ScribeCastingService castingService,
                                       ScribeStoryboardService storyboardService,
@@ -167,17 +118,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 : new ScribeMcpImagePreviewService();
     }
 
-    /**
-     * 兼容构造器（默认启用离线缩略图服务，便于单元测试实例化）
-     *
-     * @param castingService      视觉定妆服务
-     * @param storyboardService   分镜台服务
-     * @param distributionService 多平台发行服务
-     * @param chapterService      章节服务
-     * @param timelineService     时间线服务
-     * @param plotService         复合回写事务服务
-     * @param mediaStorageService 媒体对象存储服务
-     */
     public DramaStudioMcpToolProvider(ScribeCastingService castingService,
                                       ScribeStoryboardService storyboardService,
                                       ScribeDistributionService distributionService,
@@ -189,48 +129,28 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 timelineService, plotService, mediaStorageService, new ScribeMcpImagePreviewService());
     }
 
-    /**
-     * 返回分组唯一标识
-     *
-     * @return 分组标识
-     */
     @Override
     public String groupId() {
         return "drama";
     }
 
-    /**
-     * 返回分组展示名称
-     *
-     * @return 分组名称
-     */
     @Override
     public String groupName() {
         return "短剧定妆、分镜与发行";
     }
 
-    /**
-     * 返回分组用途描述
-     *
-     * @return 分组说明
-     */
     @Override
     public String groupDescription() {
         return "打通视觉定妆图集组、全剧画风圣经、角色音色、分镜拆解、AI 生图/生视频单镜回写与多平台短剧发行矩阵。";
     }
 
-    /**
-     * 返回分组排序优先级
-     *
-     * @return 排序值
-     */
     @Override
     public int order() {
         return 40;
     }
 
     /**
-     * 注册短剧制片域全部 MCP 工具
+     * 注册短剧制片域 6 个意图级 MCP 工具
      *
      * @param ctx MCP 公共上下文
      * @return 工具规范列表
@@ -304,7 +224,7 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 .string("sfx", "音效与BGM提示")
                 .string("imagePrompt", "单镜首帧生图提示词（专用于生图/精修首帧，融合定妆外貌、场景材质与画风圣经）")
                 .string("videoPrompt", "单镜图生视频提示词（I2V 动静分离：仅描述单动作、微物理、运镜与防变形护栏，禁止重抄静态外貌与画风）")
-                .nestedObject("videoConfig", "单镜生视频控速与防漂移配置（mode/speed/motionStrength/imageFidelity/promptLang/stabilityAnchor）", shotVideoConfigSchema)
+                .nestedObject("videoConfig", "单镜生视频控速与防漂移配置", shotVideoConfigSchema)
                 .oneOf("status", "出片状态", "draft", "keyframe_ready", "video_ready", "approved")
                 .arrayOfObjects("takes", "抽卡版本池", shotTakeSchema)
                 .required("visualAction");
@@ -323,25 +243,28 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
 
         return List.of(
                 new ScribeMcpToolSpec(
-                        "get_episode_pack",
-                        "获取单集制片聚合包（支持多模态审图）",
+                        "get_drama_context",
+                        "获取短剧剧集概览、发行状态或单集制片包（支持多模态审图）",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
-                        "一次获取指定分镜集、全部有序镜头、关联小说章节正文、关联时间线事件、关联定妆参考图组、全剧画风圣经与角色音色。"
-                                + "传入 includePreview=true 时，会额外以 MCP ImageContent 返回压缩后的低体积 JPEG 首帧缩略图（默认长边 512px），"
-                                + "让多模态 AI 亲眼对比各镜或多版 Take 画面质量（如构图/人物一致性/手指瑕疵），并直接调用 select_shot_take 选定主图。",
-                        "只读聚合接口；审图模式下建议搭配 shotId 指定单镜对比全部 Take，单次最多附带 12 张缩略图以节省上下文。",
+                        "统一的短剧只读聚合入口："
+                                + "1) 不传 episodeId：返回全部分镜集概览（可传 includeShots=true 附带镜头）及作品/各集发行状态（includeDistribution 默认 true）；"
+                                + "2) 传入 episodeId：返回该集完整制片包（有序镜头、带精确 1-indexed 段落号的原文、时间线、引用设定与定妆参考图组、画风圣经、音色、逐镜提示词体检与平台过审策略列表）；"
+                                + "3) 传入 episodeId + includePreview=true：额外以 MCP ImageContent 返回压缩 JPEG 首帧缩略图供多模态 AI 亲眼审图，随后可调 save_shot_media(action='select_take') 切换主图。",
+                        "审图模式下建议搭配 shotId 指定单镜对比全部 Take，单次最多附带 12 张缩略图。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .bool("includePreview", "是否以 MCP ImageContent 返回压缩首帧缩略图供多模态 AI 审图，默认 false")
-                                .id("shotId", "可选：仅预览指定镜头ID的缩略图（传该参数且 includePreview=true 时默认展开该镜头全部 Take 供对比）")
-                                .bool("allTakes", "includePreview=true 时是否返回每个镜头的全部 Take（未传时：指定 shotId 默认 true，整集默认 false 仅看每镜当前主图）")
+                                .id("episodeId", "可选：分镜集ID（不传返回全剧列表与发行概览，传入返回该集完整制片包）")
+                                .bool("includeShots", "未传 episodeId 时有效：是否附带每集完整镜头列表，默认 false")
+                                .bool("includeDistribution", "未传 episodeId 时有效：是否附带作品与各集发行状态，默认 true")
+                                .bool("includePreview", "传入 episodeId 时有效：是否以 MCP ImageContent 返回压缩首帧缩略图供多模态审图，默认 false")
+                                .id("shotId", "传入 episodeId 且 includePreview=true 时可选：仅预览指定镜头ID（默认展开该镜头全部 Take 供对比）")
+                                .bool("allTakes", "includePreview=true 时是否返回每个镜头的全部 Take（指定 shotId 默认 true，整集默认 false）")
                                 .integer("maxPreviewImages", "includePreview=true 时最多返回的缩略图张数（1~12，默认 6）", 1, MAX_PREVIEW_IMAGES_LIMIT)
                                 .integer("maxEdge", "缩略图最长边像素（256~768，默认 512）", 256, 768)
-                                .required("workId", "episodeId")
+                                .required("workId")
                                 .build(),
-                        args -> getEpisodePack(args, ctx)),
+                        args -> getDramaContext(args, ctx)),
 
                 new ScribeMcpToolSpec(
                         "list_casting_groups",
@@ -349,7 +272,7 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
                         "获取作品下的人物/场景/道具多图定妆组及组内参考图，可按设定条目 characterId 或图集组 groupId 筛选。"
-                                + "传入 includePreview=true 时，会额外以 MCP ImageContent 返回压缩后的低体积 JPEG 缩略图，供多模态 AI 亲眼评审定妆照并调用 set_casting_primary_image 选定主参考图。",
+                                + "传入 includePreview=true 时，会额外以 MCP ImageContent 返回压缩后的低体积 JPEG 缩略图，供多模态 AI 亲眼评审定妆照并调用 save_casting(action='set_primary_image') 选定主参考图。",
                         "只读查询接口；审图模式下建议搭配 characterId 或 groupId 聚焦单个角色/造型组，默认最多返回 6 张缩略图（上限 12 张）。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
@@ -363,172 +286,65 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                         args -> listCastingGroups(args, ctx)),
 
                 new ScribeMcpToolSpec(
-                        "list_episodes",
-                        "列出全部分镜集",
-                        ScribeMcpToolKind.READ,
-                        ScribeMcpScopes.READ,
-                        "获取作品下全部分镜集概览（集号、标题、关联章节、三段骨架、镜头数、总时长与目标时长）。",
-                        null,
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .bool("includeShots", "是否附带每集完整镜头列表，默认 false（省上下文）")
-                                .required("workId")
-                                .build(),
-                        this::listEpisodes),
-
-                new ScribeMcpToolSpec(
-                        "get_distribution",
-                        "获取作品与各集发行状态",
-                        ScribeMcpToolKind.READ,
-                        ScribeMcpScopes.READ,
-                        "一次返回作品级发行总配置（目标平台、免费集数、备案号）以及全部单集的制片阶段与各平台发布复盘状态。",
-                        null,
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .required("workId")
-                                .build(),
-                        args -> {
-                            Long workId = args.id("workId");
-                            Map<String, Object> result = new LinkedHashMap<>();
-                            result.put("workId", String.valueOf(workId));
-                            result.put("config", distributionService.getConfig(workId));
-                            result.put("episodes", distributionService.listEpisodeDistributions(workId));
-                            return result;
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "save_style_bible",
-                        "保存全剧画风圣经",
+                        "save_casting",
+                        "管理画风圣经、角色音色与视觉定妆组",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "保存作品的统一短剧视觉画风、目标画幅、色彩光影基调、镜头质感与全局正/负向画风提示词。",
-                        null,
+                        "统一的视觉定妆与声音配置写入工具，按 action 执行不同操作："
+                                + "1) style_bible：保存全剧画风圣经（style/aspectRatio/paletteNote/cameraLanguage/stylePrompt/negativePrompt）；"
+                                + "2) voice：保存角色音色档案（characterId/voiceTone/speakingRate/emotionStyle/ttsVoiceId/sampleNote）；"
+                                + "3) group：新建或局部更新定妆图集组（不传 groupId 为新建，传入为更新；锁定为 locked 前组内须至少有 1 张图）；"
+                                + "4) add_images：向指定 groupId 批量追加外部参考图 URL（items）；"
+                                + "5) set_primary_image：将 groupId 内某张已有参考图设为主参考图（传 imageId 或 1-indexed imageIndex）。",
+                        "需要调用站内 AI 直接生定妆图请使用 generate_casting_image，无需手动调 add_images。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .string("style", "画风编码，如 cinematic_ancient / cyber_noir")
-                                .string("aspectRatio", "画幅，如 9:16 / 16:9")
-                                .string("paletteNote", "色彩与光影基调")
-                                .string("cameraLanguage", "统一镜头质感描述")
-                                .string("stylePrompt", "全局正向画风词缀")
-                                .string("negativePrompt", "全局负向排除词")
-                                .required("workId", "style", "aspectRatio")
-                                .build(),
-                        args -> {
-                            WorkStyleBibleSaveRequest req = new WorkStyleBibleSaveRequest();
-                            req.setStyle(args.requiredString("style"));
-                            req.setAspectRatio(args.requiredString("aspectRatio"));
-                            req.setPaletteNote(args.string("paletteNote"));
-                            req.setCameraLanguage(args.string("cameraLanguage"));
-                            req.setStylePrompt(args.string("stylePrompt"));
-                            req.setNegativePrompt(args.string("negativePrompt"));
-                            ctx.validate(req);
-                            return castingService.saveStyleBible(args.id("workId"), req);
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "save_character_voice",
-                        "保存角色音色档案",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "配置指定角色的声线人设、基准语速（字/秒，供分镜台台词超时体检）、情绪基调与外部 TTS 音色ID。",
-                        null,
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("characterId", "角色设定条目ID")
-                                .string("voiceTone", "声线人设定位")
-                                .number("speakingRate", "基准语速（字/秒，默认 4.5）", 1.5, 10.0)
-                                .string("emotionStyle", "情绪演艺基调")
-                                .string("ttsVoiceId", "外部 TTS / 克隆音色ID")
-                                .string("sampleNote", "配音与音效搭配备注")
-                                .required("workId", "characterId", "voiceTone")
-                                .build(),
-                        args -> {
-                            CharacterVoiceSaveRequest req = new CharacterVoiceSaveRequest();
-                            req.setVoiceTone(args.requiredString("voiceTone"));
-                            req.setSpeakingRate(args.optionalDecimal("speakingRate"));
-                            req.setEmotionStyle(args.string("emotionStyle"));
-                            req.setTtsVoiceId(args.string("ttsVoiceId"));
-                            req.setSampleNote(args.string("sampleNote"));
-                            ctx.validate(req);
-                            return castingService.saveVoice(args.id("workId"), args.id("characterId"), req);
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "save_casting_group",
-                        "新建或更新视觉定妆组",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "不传 groupId 时为人物/场景/道具新建一个多图定妆造型组；传入 groupId 时局部更新提示词、状态或默认标记。",
-                        "锁定为 locked 前须确保组内至少存在 1 张参考图。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("groupId", "定妆组ID（不传为新建，传入为更新）")
-                                .id("characterId", "关联资产设定条目ID（新建时必填）")
-                                .string("name", "图集组名称（新建时必填）")
-                                .string("description", "造型/服化道/空间光线说明")
-                                .string("episodeScope", "适用剧集范围，如：第 1-12 集")
-                                .string("style", "短剧视觉画风（新建时默认 cinematic_ancient）")
-                                .string("aspectRatio", "目标画幅（新建时默认 9:16）")
-                                .string("visualPrompt", "一致性正向提示词")
-                                .string("negativePrompt", "负向排除提示词")
-                                .bool("isDefault", "是否设为该资产默认出片组")
-                                .oneOf("status", "定妆状态", "draft", "locked")
-                                .required("workId")
-                                .build(),
-                        args -> saveCastingGroup(args, ctx)),
-
-                new ScribeMcpToolSpec(
-                        "add_casting_images",
-                        "批量回写定妆参考图",
-                        ScribeMcpToolKind.ADD,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "向指定视觉定妆图集组批量追加一张或多张参考图 URL（适用于本地或云端生图 Agent 生成角色三视图/表情图后回写）。",
-                        null,
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("groupId", "目标定妆图集组ID")
-                                .arrayOfObjects("items", "待追加参考图列表", imageAddItemSchema)
-                                .required("workId", "groupId", "items")
-                                .build(),
-                        args -> {
-                            CastingImagesBatchAddRequest req = ctx.convertAndValidate(
-                                    Map.of("items", args.raw().get("items")),
-                                    CastingImagesBatchAddRequest.class);
-                            return castingService.addImages(args.id("workId"), args.id("groupId"), req);
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "set_casting_primary_image",
-                        "切换定妆组主参考图（设为主图）",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "将指定视觉定妆图集组内某张已有参考图设为本组主参考图（isPrimary=true），支持传 imageId 或组内序号 imageIndex（从 1 开始），并可选同步修改视角、标题或备注。",
-                        "切换后组内其余图片自动取消主参考图标记，无需重新上传图片。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("groupId", "目标定妆图集组ID")
-                                .id("imageId", "目标参考图ID（与 imageIndex 二选一，优先使用）")
-                                .integer("imageIndex", "可选：目标参考图在组内的序号（1-indexed，未传 imageId 时生效）", 1, 200)
-                                .oneOf("role", "可选：同步修改参考图视角", "front", "turnaround", "full_body", "profile",
+                                .oneOf("action", "操作类型", "style_bible", "voice", "group", "add_images", "set_primary_image")
+                                .id("groupId", "定妆组ID（group 更新 / add_images / set_primary_image 时使用）")
+                                .id("characterId", "资产设定条目ID（voice 必填 / group 新建必填）")
+                                .string("name", "group 新建必填：图集组名称")
+                                .string("description", "group 可选：造型/服化道/空间光线说明")
+                                .string("episodeScope", "group 可选：适用剧集范围，如第 1-12 集")
+                                .string("style", "style_bible 必填 / group 可选：画风编码，如 cinematic_ancient")
+                                .string("aspectRatio", "style_bible 必填 / group 可选：画幅，如 9:16")
+                                .string("paletteNote", "style_bible 可选：色彩与光影基调")
+                                .string("cameraLanguage", "style_bible 可选：统一镜头质感描述")
+                                .string("stylePrompt", "style_bible 可选：全局正向画风词缀")
+                                .string("visualPrompt", "group 可选：定妆组一致性正向提示词")
+                                .string("negativePrompt", "style_bible / group 可选：负向排除词")
+                                .bool("isDefault", "group 可选：是否设为该资产默认出片组")
+                                .oneOf("status", "group 可选：定妆状态", "draft", "locked")
+                                .string("voiceTone", "voice 必填：声线人设定位")
+                                .number("speakingRate", "voice 可选：基准语速（字/秒，默认 4.5）", 1.5, 10.0)
+                                .string("emotionStyle", "voice 可选：情绪演艺基调")
+                                .string("ttsVoiceId", "voice 可选：外部 TTS / 克隆音色ID")
+                                .string("sampleNote", "voice 可选：配音与音效搭配备注")
+                                .arrayOfObjects("items", "add_images 必填：待追加参考图列表", imageAddItemSchema)
+                                .id("imageId", "set_primary_image 可选：目标参考图ID（与 imageIndex 二选一）")
+                                .integer("imageIndex", "set_primary_image 可选：组内图片序号（1-indexed）", 1, 200)
+                                .oneOf("role", "set_primary_image 可选：同步修改视角", "front", "turnaround", "full_body", "profile",
                                         "expression", "action", "establishing", "lighting", "detail", "other")
-                                .string("label", "可选：同步修改图片标题")
-                                .string("note", "可选：同步修改用途备注")
-                                .required("workId", "groupId")
+                                .string("label", "set_primary_image 可选：同步修改图片标题")
+                                .string("note", "set_primary_image 可选：同步修改用途备注")
+                                .required("workId", "action")
                                 .build(),
-                        args -> setCastingPrimaryImage(args, ctx)),
+                        args -> saveCasting(args, ctx)),
 
                 new ScribeMcpToolSpec(
                         "save_episode",
-                        "新建或更新分镜集骨架",
+                        "保存分镜集骨架、整集镜头或单镜提示词",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "不传 episodeId 时新建短剧分镜集；传入 episodeId 时局部更新集号、标题、改编来源章节、时间线与钩子/爆点/卡点。",
-                        null,
+                        "统一的分镜编导写入工具，自动按入参路由三种模式："
+                                + "1) 单镜精准改词：传 episodeId + shotId（以及 imagePrompt / videoPrompt / videoConfig 任意组合），仅局部更新该镜头提示词与控速配置，保留历史 Takes；"
+                                + "2) 整集保存镜头：传 episodeId + shots 数组，整集保存有序镜头（该集已有镜头时默认拒绝静默覆盖，需合并后显式传 overwrite=true）；"
+                                + "3) 剧集骨架新建/更新：不传 episodeId 为新建分镜集（需 episodeNo/title，可顺带传 shots 一步保存），传入 episodeId 且未传 shotId 时局部更新集号、标题、来源章节与钩子/爆点/卡点。",
+                        "规范：imagePrompt 含定妆外貌/材质/画风圣经；videoPrompt 严格动静分离仅写单动作/微物理/单运镜/护栏。单镜回写生成结果请用 save_shot_media。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID（不传为新建，传入为更新）")
-                                .integer("episodeNo", "剧集编号（第 N 集）", 1, 9999)
-                                .string("title", "单集标题")
+                                .id("episodeId", "分镜集ID（不传为新建分镜集；更新骨架、保存镜头或单镜改词时必填）")
+                                .integer("episodeNo", "新建分镜集必填：剧集编号（第 N 集）", 1, 9999)
+                                .string("title", "单集标题（新建必填）")
                                 .ids("chapterIds", "改编来源章节ID列表")
                                 .ids("timelineEventIds", "推进的时间线事件ID列表")
                                 .string("aspectRatio", "目标画幅，默认 9:16")
@@ -536,216 +352,239 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                                 .string("hook", "开篇黄金钩子")
                                 .string("climax", "本集核心爆点")
                                 .string("cliffhanger", "集尾悬念卡点")
+                                .bool("overwrite", "整集保存 shots 时：该集已有镜头是否确认覆盖保存，默认 false")
+                                .arrayOfObjects("shots", "整集完整有序镜头列表", shotItemSchema)
+                                .id("shotId", "单镜改词模式必填：目标镜头ID（配合 imagePrompt/videoPrompt/videoConfig 使用）")
+                                .string("imagePrompt", "单镜改词模式可选：首帧生图提示词")
+                                .string("videoPrompt", "单镜改词模式可选：I2V 动静分离图生视频提示词")
+                                .nestedObject("videoConfig", "单镜改词模式可选：控速与防漂移配置（按非空字段增量合并）", shotVideoConfigSchema)
                                 .required("workId")
                                 .build(),
-                        args -> saveEpisode(args, ctx)),
+                        args -> saveEpisodeUnified(args, ctx)),
 
                 new ScribeMcpToolSpec(
-                        "save_episode_shots",
-                        "整集保存分镜镜头列表",
+                        "save_shot_media",
+                        "上传/回写分镜首帧与视频 Take 或切换镜头主图",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "按有序数组整集保存分镜镜头，支持区分首帧生图提示词（imagePrompt）、动静分离图生视频提示词（videoPrompt）与控速防漂移配置（videoConfig）。若该分镜集已有镜头，默认不覆盖并返回已有镜头摘要，必须合并后显式传 overwrite=true 才覆盖。",
-                        "防误覆盖保护：已有镜头时须传 overwrite=true；单镜仅修改提示词请优先用 update_shot_prompts，单镜回写生成结果请优先用 append_shot_take。",
+                        "统一的分镜媒体资产与 Takes 池管理工具："
+                                + "1) action=upload_or_append（默认）：将首帧图或视频片段通过 Base64/DataURI（≤15MB）上传或外部 URL 永久转存至 MinIO（persistToStorage 默认 true），若同时传入 episodeId+shotId 自动追加为该镜头 Take 并推进镜头状态（传视频且省略 imageUrl 时自动继承现有首帧作封面）；"
+                                + "2) action=select_take：在指定镜头 Takes 池中按 takeId 或 1-indexed takeIndex 切换当前入片主版本（selected=true），无需重传素材。",
+                        "超过 15MB 的本地高清 MP4/WebM/MOV 视频请凭相同 apikey 请求头走流式表单接口 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload（最大 100MB）。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .bool("overwrite", "该集已有镜头时是否确认覆盖保存，默认 false")
-                                .arrayOfObjects("shots", "完整有序镜头列表", shotItemSchema)
-                                .required("workId", "episodeId", "shots")
-                                .build(),
-                        args -> saveEpisodeShotsGuarded(args, ctx)),
-
-                new ScribeMcpToolSpec(
-                        "update_shot_prompts",
-                        "单镜精准更新生图词、视频词与控速防漂移配置",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "仅更新指定分镜镜头的首帧生图提示词（imagePrompt）、I2V 动静分离图生视频提示词（videoPrompt）或控速防漂移配置（videoConfig），未传入的字段及历史抽卡 Takes 自动保留，无需整集覆写。",
-                        "推荐规范：imagePrompt 含定妆外貌/场景材质/画风圣经；videoPrompt 仅写单动作/微物理/单运镜/防变形护栏（欧美主角建议写英文并设 videoConfig.promptLang='en'）。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .id("shotId", "目标镜头ID")
-                                .string("imagePrompt", "可选：首帧生图提示词（专用于生首帧/精修改图）")
-                                .string("videoPrompt", "可选：图生视频提示词（I2V 动静分离，严禁重抄静态外貌与画风）")
-                                .nestedObject("videoConfig", "可选：控速与防漂移配置（按非空字段增量合并）", shotVideoConfigSchema)
-                                .required("workId", "episodeId", "shotId")
-                                .build(),
-                        args -> {
-                            Object rawCfg = args.raw().get("videoConfig");
-                            ShotVideoConfigDTO videoConfig = rawCfg != null
-                                    ? ctx.convertAndValidate(rawCfg, ShotVideoConfigDTO.class)
-                                    : null;
-                            String imagePrompt = args.raw().containsKey("imagePrompt")
-                                    ? (args.string("imagePrompt") != null ? args.string("imagePrompt") : "")
-                                    : null;
-                            String videoPrompt = args.raw().containsKey("videoPrompt")
-                                    ? (args.string("videoPrompt") != null ? args.string("videoPrompt") : "")
-                                    : null;
-                            return plotService.updateShotPrompts(
-                                    args.id("workId"),
-                                    args.id("episodeId"),
-                                    args.id("shotId"),
-                                    imagePrompt,
-                                    videoPrompt,
-                                    videoConfig);
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "append_shot_take",
-                        "单镜回写首帧或视频 Take",
-                        ScribeMcpToolKind.ADD,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "向指定分镜集的单个镜头精准追加一条首帧图或视频生成结果（Take），支持直接传 URL、外链永久转存（persistToStorage=true）或 Base64/DataURI 上传到 MinIO，无需重写整集。",
-                        "非破坏性追加，保留历史抽卡版本；传视频时若省略 imageUrl 将自动复用该镜头现有首帧作为视频封面。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .id("shotId", "目标镜头ID")
-                                .string("label", "版本名称，如：Take 02 · Kling 1.6")
-                                .oneOf("kind", "素材类型：keyframe 首帧图 / video 视频片段（留空按入参自动识别）", "keyframe", "video")
-                                .string("imageUrl", "首帧或视频封面图 URL（视频模式可留空自动继承现有首帧）")
-                                .string("imageBase64", "可选：本地首帧/封面图 Base64 或 DataURI（最大 15MB，自动上传 MinIO）")
-                                .string("videoUrl", "生成视频 URL（kind=video 时填写）")
-                                .string("videoBase64", "可选：本地短视频 Base64 或 DataURI（最大 15MB，自动上传 MinIO；大于 15MB 请走 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload）")
-                                .string("fileName", "可选：Base64 上传时的文件名（如 shot01.mp4 / shot01.png）")
-                                .string("mimeType", "可选：Base64 上传时的 MIME 类型（如 image/png、video/mp4）")
-                                .bool("persistToStorage", "是否将传入的外部 http(s) 链接下载并永久转存至站内 MinIO，默认 false")
-                                .string("model", "生成模型名称")
-                                .string("seed", "随机种子")
-                                .string("note", "生成参数或评审备注")
-                                .bool("select", "是否设为当前入片版本，默认 true")
-                                .oneOf("nextStatus", "可选指定更新后的镜头状态（留空则按素材类型自动推进）",
-                                        "draft", "keyframe_ready", "video_ready", "approved")
-                                .required("workId", "episodeId", "shotId")
-                                .build(),
-                        this::appendShotTake),
-
-                new ScribeMcpToolSpec(
-                        "select_shot_take",
-                        "切换分镜镜头主图 / 当前入片版本（Take）",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "在指定分镜镜头的抽卡版本池（Takes）中切换某条已有首帧图或视频为当前入片主版本（selected=true），支持按 takeId 或版本序号 takeIndex（从 1 开始）精准指定，无需重写整集或重传素材。",
-                        "切换后该镜头的其余版本自动取消选中，保留所有历史抽卡版本方便随时回退。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .id("shotId", "目标镜头ID")
-                                .string("takeId", "目标抽卡版本ID（与 takeIndex 二选一，优先使用）")
-                                .integer("takeIndex", "目标抽卡版本序号（1-indexed，如 1 表示第 1 版，未传 takeId 时生效）", 1, 200)
-                                .oneOf("nextStatus", "可选：同步更新镜头状态（留空保持原状态）",
-                                        "draft", "keyframe_ready", "video_ready", "approved")
-                                .required("workId", "episodeId", "shotId")
-                                .build(),
-                        args -> plotService.selectShotTake(
-                                args.id("workId"),
-                                args.id("episodeId"),
-                                args.id("shotId"),
-                                args.string("takeId"),
-                                args.optionalInt("takeIndex"),
-                                args.string("nextStatus"))),
-
-                new ScribeMcpToolSpec(
-                        "upload_storyboard_media",
-                        "上传分镜图片或视频到对象存储并可选绑定镜头",
-                        ScribeMcpToolKind.ADD,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "将分镜首帧图片（JPEG/PNG/WebP/GIF）或生成视频片段（MP4/WebM/MOV）上传至站内 MinIO 对象存储并返回永久直链；支持 Base64/DataURI（≤15MB）或外部临时 URL 永久转存（默认开启）。若同时传入 episodeId 与 shotId，会自动追加为该镜头的新 Take 并推进镜头状态。",
-                        "超过 15MB 的本地高清视频请直接用相同 apikey 请求头调用流式接口 POST /api/scribe/media/works/{workId}/episodes/{episodeId}/shots/{shotId}/takes/upload（最大支持 100MB）。",
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("episodeId", "可选：分镜集ID（与 shotId 同时提供时自动回写镜头 Take）")
-                                .id("shotId", "可选：目标镜头ID（与 episodeId 同时提供时自动回写镜头 Take）")
-                                .oneOf("mediaKind", "素材大类：image 首帧图 / video 视频片段（留空自动识别）", "image", "video")
-                                .string("imageBase64", "图片 Base64 或 DataURI（≤15MB）")
-                                .string("videoBase64", "视频 Base64 或 DataURI（≤15MB）")
-                                .string("imageUrl", "外部图片 URL（默认自动下载并转存至 MinIO）")
+                                .oneOf("action", "操作类型：upload_or_append 上传/追加 Take（默认）/ select_take 切换已有主图",
+                                        "upload_or_append", "select_take")
+                                .id("episodeId", "分镜集ID（绑定镜头或 select_take 时必填）")
+                                .id("shotId", "目标镜头ID（绑定镜头或 select_take 时必填）")
+                                .string("takeId", "select_take 可选：目标 Take ID（与 takeIndex 二选一，优先使用）")
+                                .integer("takeIndex", "select_take 可选：目标 Take 序号（1-indexed）", 1, 200)
+                                .oneOf("kind", "upload_or_append 可选：keyframe 首帧图 / video 视频片段（留空自动识别）", "keyframe", "video")
+                                .string("imageUrl", "首帧或视频封面图 URL")
+                                .string("imageBase64", "本地首帧/封面图 Base64 或 DataURI（≤15MB，自动上传 MinIO）")
                                 .string("videoUrl", "外部视频 URL（如可灵/即梦/Runway 临时直链，默认自动转存至 MinIO 防过期）")
+                                .string("videoBase64", "本地短视频 Base64 或 DataURI（≤15MB，自动上传 MinIO）")
                                 .string("fileName", "可选原始文件名（如 ep01_s01.mp4）")
                                 .string("mimeType", "可选 MIME 类型（如 video/mp4、image/jpeg）")
-                                .bool("persistToStorage", "对外部 http(s) URL 是否转存到站内 MinIO，默认 true")
-                                .string("label", "可选：绑定镜头时的 Take 名称")
-                                .string("model", "可选：生成模型名称，如 Kling 2.1 / Seedance")
-                                .string("seed", "可选：随机种子")
-                                .string("note", "可选：版本备注")
-                                .bool("select", "绑定镜头时是否设为选定入片，默认 true")
-                                .oneOf("nextStatus", "可选显式指定更新后的镜头状态",
+                                .bool("persistToStorage", "对外部 http(s) URL 是否下载并永久转存至站内 MinIO，默认 true")
+                                .string("label", "可选 Take 名称，如：Take 02 · Kling 2.1")
+                                .string("model", "可选生成模型名称")
+                                .string("seed", "可选随机种子")
+                                .string("note", "可选生成参数或评审备注")
+                                .bool("select", "追加 Take 时是否设为当前选定入片，默认 true")
+                                .oneOf("nextStatus", "可选指定更新后的镜头状态",
                                         "draft", "keyframe_ready", "video_ready", "approved")
                                 .required("workId")
                                 .build(),
-                        this::uploadStoryboardMedia),
+                        this::saveShotMedia),
 
                 new ScribeMcpToolSpec(
-                        "save_distribution_config",
-                        "保存作品发行总配置",
+                        "save_distribution",
+                        "保存作品发行总配置或单集多平台排期",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "配置作品的目标短剧发行平台矩阵、变现模式、免费试看集数上限、计划总集数、备案号与默认宣发标签。",
+                        "统一的短剧发行配置写入工具："
+                                + "1) 不传 episodeId：保存作品级发行总配置（enabledPlatforms/monetizationModel/freeEpisodeLimit/plannedTotalEpisodes 等）；"
+                                + "2) 传入 episodeId：保存该分镜集的制片阶段、付费解锁策略、9:16 封面文案及各平台发布排期记录（releases）。",
                         null,
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .strings("enabledPlatforms", "启用平台列表（hongguo/douyin/wechat_channels/kuaishou/bilibili/overseas）")
-                                .oneOf("monetizationModel", "变现模式", "free_ad", "freemium_paywall", "platform_buyout")
-                                .integer("freeEpisodeLimit", "前 N 集免费试看上限", 0, 9999)
-                                .string("filingNumber", "微短剧备案号或上线登记号")
-                                .string("promoTagline", "宣发一句话核心卖点")
-                                .strings("defaultHashtags", "默认通用话题标签")
-                                .integer("plannedTotalEpisodes", "计划全剧总集数", 1, 9999)
-                                .required("workId", "enabledPlatforms", "monetizationModel", "freeEpisodeLimit", "plannedTotalEpisodes")
+                                .id("episodeId", "可选：分镜集ID（不传为保存作品级发行配置，传入为保存单集排期）")
+                                .strings("enabledPlatforms", "作品级必填：启用平台列表（hongguo/douyin/wechat_channels/kuaishou/bilibili/overseas）")
+                                .oneOf("monetizationModel", "作品级必填：变现模式", "free_ad", "freemium_paywall", "platform_buyout")
+                                .integer("freeEpisodeLimit", "作品级必填：前 N 集免费试看上限", 0, 9999)
+                                .string("filingNumber", "作品级可选：微短剧备案号或上线登记号")
+                                .string("promoTagline", "作品级可选：宣发一句话核心卖点")
+                                .strings("defaultHashtags", "作品级可选：默认通用话题标签")
+                                .integer("plannedTotalEpisodes", "作品级必填：计划全剧总集数", 1, 9999)
+                                .oneOf("stage", "单集级必填：制片阶段", "planning", "storyboarding", "producing", "editing", "ready", "published")
+                                .oneOf("accessType", "单集级必填：解锁策略", "free", "ad_unlock", "paid")
+                                .date("plannedReleaseDate", "单集级可选：计划交付/上线日期")
+                                .string("coverUrl", "单集级可选：9:16 竖版封面图 URL")
+                                .string("coverTitle", "单集级可选：封面主标题花字文案")
+                                .string("producerNote", "单集级可选：制片备注")
+                                .arrayOfObjects("releases", "单集级必填：各平台发布记录列表", releaseItemSchema)
+                                .required("workId")
                                 .build(),
-                        args -> {
-                            WorkDistributionConfigSaveRequest req = new WorkDistributionConfigSaveRequest();
-                            req.setEnabledPlatforms(args.stringList("enabledPlatforms"));
-                            req.setMonetizationModel(args.requiredString("monetizationModel"));
-                            req.setFreeEpisodeLimit(args.optionalInt("freeEpisodeLimit"));
-                            req.setFilingNumber(args.string("filingNumber"));
-                            req.setPromoTagline(args.string("promoTagline"));
-                            req.setDefaultHashtags(args.stringList("defaultHashtags"));
-                            req.setPlannedTotalEpisodes(args.optionalInt("plannedTotalEpisodes"));
-                            ctx.validate(req);
-                            return distributionService.saveConfig(args.id("workId"), req);
-                        }),
-
-                new ScribeMcpToolSpec(
-                        "save_episode_distribution",
-                        "保存单集制片进度与多平台排期",
-                        ScribeMcpToolKind.CHANGE,
-                        ScribeMcpScopes.DRAMA_WRITE,
-                        "更新指定分镜集的制片阶段、付费解锁策略、计划上线日期、9:16 竖版封面文案及各平台发布状态与标题标签。",
-                        null,
-                        ScribeMcpInputSchema.object()
-                                .id("workId", "作品ID")
-                                .id("episodeId", "分镜集ID")
-                                .oneOf("stage", "制片阶段", "planning", "storyboarding", "producing", "editing", "ready", "published")
-                                .oneOf("accessType", "解锁策略", "free", "ad_unlock", "paid")
-                                .date("plannedReleaseDate", "计划交付/上线日期")
-                                .string("coverUrl", "9:16 竖版封面图 URL")
-                                .string("coverTitle", "封面主标题花字文案")
-                                .string("producerNote", "制片备注")
-                                .arrayOfObjects("releases", "各平台发布记录列表", releaseItemSchema)
-                                .required("workId", "episodeId", "stage", "accessType", "releases")
-                                .build(),
-                        args -> {
-                            Map<String, Object> body = args.pick(List.of(
-                                    "stage", "accessType", "plannedReleaseDate",
-                                    "coverUrl", "coverTitle", "producerNote", "releases"));
-                            EpisodeDistributionSaveRequest req = ctx.convertAndValidate(
-                                    body, EpisodeDistributionSaveRequest.class);
-                            return distributionService.saveEpisodeDistribution(
-                                    args.id("workId"), args.id("episodeId"), req);
-                        })
+                        args -> saveDistribution(args, ctx))
         );
     }
 
     /**
-     * 列出定妆图集组，并在 {@code includePreview=true} 时附带压缩后的多模态审图缩略图
-     *
-     * @param args 工具入参
-     * @param ctx  工具公共上下文
-     * @return 普通图集列表或带缩略图的富媒体结果
+     * 路由短剧只读聚合查询（整剧概览+发行状态 或 单集完整制片包）
      */
+    private Object getDramaContext(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long episodeId = args.optionalId("episodeId");
+        if (episodeId != null) {
+            return getEpisodePack(args, ctx);
+        }
+        Long workId = args.id("workId");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("workId", String.valueOf(workId));
+        out.put("episodes", listEpisodes(args));
+        if (args.bool("includeDistribution", true)) {
+            Map<String, Object> dist = new LinkedHashMap<>();
+            dist.put("config", distributionService.getConfig(workId));
+            dist.put("episodes", distributionService.listEpisodeDistributions(workId));
+            out.put("distribution", dist);
+        }
+        return out;
+    }
+
+    /**
+     * 路由定妆、画风圣经与音色写入操作
+     */
+    private Object saveCasting(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        String action = args.requiredString("action");
+        return switch (action) {
+            case "style_bible" -> {
+                WorkStyleBibleSaveRequest req = new WorkStyleBibleSaveRequest();
+                req.setStyle(args.requiredString("style"));
+                req.setAspectRatio(args.requiredString("aspectRatio"));
+                req.setPaletteNote(args.string("paletteNote"));
+                req.setCameraLanguage(args.string("cameraLanguage"));
+                req.setStylePrompt(args.string("stylePrompt"));
+                req.setNegativePrompt(args.string("negativePrompt"));
+                ctx.validate(req);
+                yield castingService.saveStyleBible(args.id("workId"), req);
+            }
+            case "voice" -> {
+                CharacterVoiceSaveRequest req = new CharacterVoiceSaveRequest();
+                req.setVoiceTone(args.requiredString("voiceTone"));
+                req.setSpeakingRate(args.optionalDecimal("speakingRate"));
+                req.setEmotionStyle(args.string("emotionStyle"));
+                req.setTtsVoiceId(args.string("ttsVoiceId"));
+                req.setSampleNote(args.string("sampleNote"));
+                ctx.validate(req);
+                yield castingService.saveVoice(args.id("workId"), args.id("characterId"), req);
+            }
+            case "group" -> saveCastingGroup(args, ctx);
+            case "add_images" -> {
+                CastingImagesBatchAddRequest req = ctx.convertAndValidate(
+                        Map.of("items", args.raw().get("items")),
+                        CastingImagesBatchAddRequest.class);
+                yield castingService.addImages(args.id("workId"), args.id("groupId"), req);
+            }
+            case "set_primary_image" -> setCastingPrimaryImage(args, ctx);
+            default -> throw new IllegalArgumentException(
+                    "不支持的 action: " + action + "，请传 style_bible / voice / group / add_images / set_primary_image");
+        };
+    }
+
+    /**
+     * 统一路由分镜集骨架保存、整集镜头保存与单镜提示词精准更新
+     */
+    private Object saveEpisodeUnified(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long workId = args.id("workId");
+        Long episodeId = args.optionalId("episodeId");
+        Long shotId = args.optionalId("shotId");
+        boolean hasShots = args.raw().get("shots") instanceof List<?>;
+
+        // 模式 1：单镜精准更新生图词 / 视频词 / 控速配置
+        if (shotId != null && !hasShots) {
+            if (episodeId == null) {
+                throw new IllegalArgumentException("单镜改词模式下必须提供 episodeId");
+            }
+            Object rawCfg = args.raw().get("videoConfig");
+            ShotVideoConfigDTO videoConfig = rawCfg != null
+                    ? ctx.convertAndValidate(rawCfg, ShotVideoConfigDTO.class)
+                    : null;
+            String imagePrompt = args.raw().containsKey("imagePrompt")
+                    ? (args.string("imagePrompt") != null ? args.string("imagePrompt") : "")
+                    : null;
+            String videoPrompt = args.raw().containsKey("videoPrompt")
+                    ? (args.string("videoPrompt") != null ? args.string("videoPrompt") : "")
+                    : null;
+            return plotService.updateShotPrompts(workId, episodeId, shotId, imagePrompt, videoPrompt, videoConfig);
+        }
+
+        boolean hasSkeletonFields = args.has("episodeNo") || args.has("title") || args.has("chapterIds")
+                || args.has("timelineEventIds") || args.has("aspectRatio") || args.has("targetDurationSec")
+                || args.has("hook") || args.has("climax") || args.has("cliffhanger");
+
+        // 模式 2：仅保存整集镜头
+        if (episodeId != null && hasShots && !hasSkeletonFields) {
+            return saveEpisodeShotsGuarded(args, ctx, episodeId);
+        }
+
+        // 模式 3：新建或更新分镜集骨架（若同时传了 shots，继续保存镜头）
+        StoryboardEpisodeVO ep = saveEpisode(args, ctx);
+        if (!hasShots) {
+            return ep;
+        }
+        Long resolvedEpId = episodeId != null ? episodeId : Long.parseLong(ep.getId());
+        return saveEpisodeShotsGuarded(args, ctx, resolvedEpId);
+    }
+
+    /**
+     * 统一路由分镜媒体上传/Take 追加与已有 Take 主图切换
+     */
+    private Object saveShotMedia(ScribeMcpToolArgs args) {
+        String action = args.string("action");
+        boolean hasMediaInput = StringUtils.hasText(args.string("imageUrl"))
+                || StringUtils.hasText(args.string("imageBase64"))
+                || StringUtils.hasText(args.string("videoUrl"))
+                || StringUtils.hasText(args.string("videoBase64"));
+
+        if ("select_take".equals(action)
+                || (!StringUtils.hasText(action) && !hasMediaInput
+                && (StringUtils.hasText(args.string("takeId")) || args.optionalInt("takeIndex") != null))) {
+            return plotService.selectShotTake(
+                    args.id("workId"),
+                    args.id("episodeId"),
+                    args.id("shotId"),
+                    args.string("takeId"),
+                    args.optionalInt("takeIndex"),
+                    args.string("nextStatus"));
+        }
+        return uploadStoryboardMedia(args);
+    }
+
+    /**
+     * 统一路由作品级与单集级发行配置保存
+     */
+    private Object saveDistribution(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+        Long workId = args.id("workId");
+        Long episodeId = args.optionalId("episodeId");
+        if (episodeId == null) {
+            WorkDistributionConfigSaveRequest req = new WorkDistributionConfigSaveRequest();
+            req.setEnabledPlatforms(args.stringList("enabledPlatforms"));
+            req.setMonetizationModel(args.requiredString("monetizationModel"));
+            req.setFreeEpisodeLimit(args.optionalInt("freeEpisodeLimit"));
+            req.setFilingNumber(args.string("filingNumber"));
+            req.setPromoTagline(args.string("promoTagline"));
+            req.setDefaultHashtags(args.stringList("defaultHashtags"));
+            req.setPlannedTotalEpisodes(args.optionalInt("plannedTotalEpisodes"));
+            ctx.validate(req);
+            return distributionService.saveConfig(workId, req);
+        }
+        Map<String, Object> body = args.pick(List.of(
+                "stage", "accessType", "plannedReleaseDate",
+                "coverUrl", "coverTitle", "producerNote", "releases"));
+        EpisodeDistributionSaveRequest req = ctx.convertAndValidate(body, EpisodeDistributionSaveRequest.class);
+        return distributionService.saveEpisodeDistribution(workId, episodeId, req);
+    }
+
     private Object listCastingGroups(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
         Long workId = args.id("workId");
         Long characterId = args.optionalId("characterId");
@@ -811,7 +650,7 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         summary.put("truncatedByLimit", truncated);
         summary.put("maxPreviewImages", maxImages);
         summary.put("maxEdge", maxEdge != null ? maxEdge : ScribeMcpImagePreviewService.DEFAULT_MAX_EDGE);
-        summary.put("nextActionHint", "审图完成后可直接调用 set_casting_primary_image(workId, groupId, imageId 或 imageIndex) 切换本组主参考图");
+        summary.put("nextActionHint", "审图完成后可直接调用 save_casting(action='set_primary_image', workId, groupId, imageId 或 imageIndex) 切换本组主参考图");
 
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = (Map<String, Object>) sanitizeInlineDataUris(
@@ -823,14 +662,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return new ScribeMcpRichToolResult(payload, previews);
     }
 
-    /**
-     * 聚合单集制片包（分镜 + 来源章节正文 + 时间线事件 + 引用定妆图组 + 画风与音色），
-     * 在 {@code includePreview=true} 时额外生成分镜首帧缩略图以支持多模态 AI 审图选 Take
-     *
-     * @param args 工具入参
-     * @param ctx  工具公共上下文
-     * @return 单集制片上下文映射或富媒体审图结果
-     */
     private Object getEpisodePack(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
         Long workId = args.id("workId");
         Long episodeId = args.id("episodeId");
@@ -1027,24 +858,17 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         summary.put("maxEdge", maxEdge != null ? maxEdge : ScribeMcpImagePreviewService.DEFAULT_MAX_EDGE);
         summary.put("shotIdFilter", shotIdFilterStr);
         summary.put("allTakes", allTakes);
-        summary.put("nextActionHint", "审图完成后可直接调用 select_shot_take(workId, episodeId, shotId, takeId 或 takeIndex) 切换当前镜头入片主图");
+        summary.put("nextActionHint", "审图完成后可直接调用 save_shot_media(action='select_take', workId, episodeId, shotId, takeId 或 takeIndex) 切换当前镜头入片主图");
 
         @SuppressWarnings("unchecked")
         Map<String, Object> sanitizedPack = (Map<String, Object>) sanitizeInlineDataUris(ctx.convert(pack, Map.class));
         sanitizedPack.put("previewSummary", summary);
 
-        log.info("MCP get_episode_pack 审图预览完成, workId={}, episodeId={}, shotIdFilter={}, allTakes={}, returnedImages={}, skippedImages={}",
+        log.info("MCP get_drama_context 审图预览完成, workId={}, episodeId={}, shotIdFilter={}, allTakes={}, returnedImages={}, skippedImages={}",
                 workId, episodeId, shotIdFilterStr, allTakes, previews.size(), skipped);
         return new ScribeMcpRichToolResult(sanitizedPack, previews);
     }
 
-    /**
-     * 计算单镜需要生成缩略图的 Take 下标列表
-     *
-     * @param takes    镜头全部 Take
-     * @param allTakes 是否展开全部版本
-     * @return 0-indexed 下标列表
-     */
     private static List<Integer> selectTakeIndicesForPreview(List<ShotTakeDTO> takes, boolean allTakes) {
         if (allTakes) {
             List<Integer> all = new ArrayList<>(takes.size());
@@ -1069,12 +893,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return fallback >= 0 ? List.of(fallback) : List.of();
     }
 
-    /**
-     * 规范化审图缩略图数量上限
-     *
-     * @param requested 请求张数
-     * @return 合法张数（1~12）
-     */
     private static int clampPreviewLimit(Integer requested) {
         if (requested == null) {
             return DEFAULT_MAX_PREVIEW_IMAGES;
@@ -1082,12 +900,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return Math.max(1, Math.min(MAX_PREVIEW_IMAGES_LIMIT, requested));
     }
 
-    /**
-     * 递归替换序列化副本中的巨型 {@code data:image/...} 文本，避免与 ImageContent 重复占用上下文
-     *
-     * @param node JSON 结构树节点
-     * @return 清洗后的节点
-     */
     @SuppressWarnings("unchecked")
     private static Object sanitizeInlineDataUris(Object node) {
         if (node instanceof String s) {
@@ -1110,22 +922,10 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return node;
     }
 
-    /**
-     * 空值安全字符串格式化（用于图注拼接）
-     *
-     * @param value 目标字符串
-     * @return 非空文本或短横线
-     */
     private static String safeStr(String value) {
         return StringUtils.hasText(value) ? value.trim() : "-";
     }
 
-    /**
-     * 列出作品下分镜集，默认返回轻量摘要，显式传 includeShots=true 时附带完整镜头
-     *
-     * @param args 工具入参
-     * @return 分镜集摘要或完整列表
-     */
     private Object listEpisodes(ScribeMcpToolArgs args) {
         List<StoryboardEpisodeVO> episodes = storyboardService.listEpisodes(args.id("workId"));
         if (args.bool("includeShots", false)) {
@@ -1153,13 +953,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         }).toList();
     }
 
-    /**
-     * 新建或局部更新视觉定妆图集组
-     *
-     * @param args 工具入参
-     * @param ctx  工具上下文
-     * @return 图集组视图
-     */
     private CastingGroupVO saveCastingGroup(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
         Long workId = args.id("workId");
         Long groupId = args.optionalId("groupId");
@@ -1193,13 +986,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return castingService.updateGroup(workId, groupId, req);
     }
 
-    /**
-     * 切换定妆组内某张已有参考图为主参考图（支持按 imageId 或 1-indexed imageIndex 定位）
-     *
-     * @param args 工具入参
-     * @param ctx  工具上下文
-     * @return 更新后的定妆图集组视图
-     */
     private CastingGroupVO setCastingPrimaryImage(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
         Long workId = args.id("workId");
         Long groupId = args.id("groupId");
@@ -1244,13 +1030,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return castingService.updateImage(workId, groupId, imageId, req);
     }
 
-    /**
-     * 新建或局部更新分镜集骨架
-     *
-     * @param args 工具入参
-     * @param ctx  工具上下文
-     * @return 分镜集视图
-     */
     private StoryboardEpisodeVO saveEpisode(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
         Long workId = args.id("workId");
         Long episodeId = args.optionalId("episodeId");
@@ -1287,16 +1066,8 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return storyboardService.updateEpisode(workId, episodeId, req);
     }
 
-    /**
-     * 带防误覆盖守卫的整集镜头保存
-     *
-     * @param args 工具入参
-     * @param ctx  工具上下文
-     * @return 更新后的分镜集视图或防覆盖提示
-     */
-    private Object saveEpisodeShotsGuarded(ScribeMcpToolArgs args, ScribeMcpToolContext ctx) {
+    private Object saveEpisodeShotsGuarded(ScribeMcpToolArgs args, ScribeMcpToolContext ctx, Long episodeId) {
         Long workId = args.id("workId");
-        Long episodeId = args.id("episodeId");
         boolean overwrite = args.bool("overwrite", false);
 
         if (!overwrite) {
@@ -1308,7 +1079,7 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
             if (existing != null && existing.getShots() != null && !existing.getShots().isEmpty()) {
                 throw new BizException(HttpStatus.CONFLICT,
                         "该分镜集已有 " + existing.getShots().size()
-                                + " 个镜头，默认不直接覆盖。请先调 get_episode_pack 合并后带 overwrite=true 再保存，或使用 append_shot_take 单镜回写。");
+                                + " 个镜头，默认不直接覆盖。请先调 get_drama_context(episodeId=...) 合并后带 overwrite=true 再保存，或使用 save_shot_media 单镜回写。");
             }
         }
 
@@ -1318,38 +1089,8 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return storyboardService.saveEpisodeShots(workId, episodeId, req);
     }
 
-    /**
-     * 执行单镜抽卡版本回写（支持直传 URL、外链转存 MinIO 与 Base64 上传）
-     *
-     * @param args 工具入参
-     * @return 更新后的镜头视图
-     */
-    private StoryboardShotVO appendShotTake(ScribeMcpToolArgs args) {
-        Long workId = args.id("workId");
-        Long episodeId = args.id("episodeId");
-        Long shotId = args.id("shotId");
-        boolean persist = args.bool("persistToStorage", false);
-
-        ResolvedMedia resolved = resolveMediaInputs(args, workId, persist);
-        ShotTakeDTO take = buildTakeDto(args, resolved.imageUrl(), resolved.videoUrl());
-        return plotService.appendShotTake(
-                workId,
-                episodeId,
-                shotId,
-                take,
-                args.bool("select", true),
-                args.string("nextStatus"));
-    }
-
-    /**
-     * 上传分镜图片或视频到对象存储，并在指定分镜集与镜头时直接追加为该镜头的 Take
-     *
-     * @param args 工具入参
-     * @return 上传结果及可选的更新后镜头信息
-     */
     private Map<String, Object> uploadStoryboardMedia(ScribeMcpToolArgs args) {
         Long workId = args.id("workId");
-        // 先校验作品归属，防止向他人作品目录写入对象
         storyboardService.listEpisodes(workId);
 
         boolean persist = args.bool("persistToStorage", true);
@@ -1388,14 +1129,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return out;
     }
 
-    /**
-     * 统一解析 MCP 工具传入的图片/视频 Base64 或 URL，按需上传/转存到 MinIO
-     *
-     * @param args             工具入参
-     * @param workId           作品ID
-     * @param persistRemoteUrl 是否将外部 HTTP(S) URL 转存到站内 MinIO
-     * @return 解析后的图片与视频直链及上传元信息
-     */
     private ResolvedMedia resolveMediaInputs(ScribeMcpToolArgs args, Long workId, boolean persistRemoteUrl) {
         Long userId = UserContext.getUserId();
         String fileName = args.string("fileName");
@@ -1434,14 +1167,6 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return new ResolvedMedia(imageUrl, videoUrl, imageVo, videoVo);
     }
 
-    /**
-     * 组装单镜 Take DTO
-     *
-     * @param args     工具入参
-     * @param imageUrl 最终图片地址
-     * @param videoUrl 最终视频地址
-     * @return Take 请求对象
-     */
     private static ShotTakeDTO buildTakeDto(ScribeMcpToolArgs args, String imageUrl, String videoUrl) {
         ShotTakeDTO take = new ShotTakeDTO();
         take.setLabel(args.string("label"));
@@ -1458,44 +1183,15 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         return take;
     }
 
-    /**
-     * 判断字符串是否为 HTTP/HTTPS 外链
-     *
-     * @param value 待检查地址
-     * @return true 表示外链
-     */
     private static boolean isHttpUrl(String value) {
         String lower = value.trim().toLowerCase();
         return lower.startsWith("http://") || lower.startsWith("https://");
     }
 
-    /**
-     * 媒体解析内部载体
-     * 1. 打包最终回写的图片/视频直链以及可选的 MinIO 上传元信息
-     *
-     * @param imageUrl 最终图片地址
-     * @param videoUrl 最终视频地址
-     * @param imageVo  图片上传结果
-     * @param videoVo  视频上传结果
-     * @date: 2026-12-27 17:52:00
-     * @author xiangqian
-     */
     private record ResolvedMedia(
-            /**
-             * 最终图片地址
-             */
             String imageUrl,
-            /**
-             * 最终视频地址
-             */
             String videoUrl,
-            /**
-             * 图片上传结果
-             */
             ScribeMediaUploadVO imageVo,
-            /**
-             * 视频上传结果
-             */
             ScribeMediaUploadVO videoVo
     ) {
     }
