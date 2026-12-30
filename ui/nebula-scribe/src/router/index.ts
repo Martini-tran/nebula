@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { pinia } from '../stores'
 import { useAuthStore } from '../stores/auth'
+import { getDesktopBridge } from '../utils/desktopBridge'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -127,6 +128,11 @@ const router = createRouter({
           component: () => import('../views/mcp/index.vue'),
         },
         {
+          path: 'local-studio',
+          name: 'local-studio',
+          component: () => import('../views/local-studio/index.vue'),
+        },
+        {
           path: 'settings',
           name: 'settings',
           component: () => import('../views/settings/index.vue'),
@@ -175,6 +181,10 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore(pinia)
   if (!authStore.isLoggedIn && authStore.canRestoreTrustedSession) {
     await authStore.tryRestoreTrustedSession()
+  }
+  // 桌面端客户端启动直接进入工作台（已登录进 /works，未登录直达 /login），跳过 Web 营销展示首页
+  if (to.path === '/' && getDesktopBridge()) {
+    return authStore.isLoggedIn ? '/works' : { name: 'login', query: { redirect: '/works' } }
   }
   if (to.meta.requiresAuth && !authStore.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }

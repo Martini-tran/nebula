@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {
@@ -6,6 +6,7 @@ import type {
   DesktopEnvInfo,
   OpenAccountWindowRequest,
   RunPythonScriptRequest,
+  WorkspaceApp,
 } from '../shared/types'
 import { probeLocalMediaRuntime, runFfmpegCompose } from './services/ffmpegService'
 import { checkComfyUiHealth, executePythonScript } from './services/localRunnerService'
@@ -15,25 +16,151 @@ import { DualLaneTaskQueue } from './services/taskQueue'
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp'])
 
-let mainWindow: BrowserWindow | null = null
+const WORKSPACE_META: Record<WorkspaceApp, { title: string; defaultDevUrl: string; distRelPath: string }> = {
+  scribe: {
+    title: 'Nebula Studio · 小说与短剧桌面工作站',
+    defaultDevUrl: 'http://localhost:28259',
+    distRelPath: '../../../../ui/nebula-scribe/dist/index.html',
+  },
+  commerce: {
+    title: 'Nebula Studio · 电商带货桌面工作站',
+    defaultDevUrl: 'http://localhost:28260',
+    distRelPath: '../../../../ui/nebula-commerce/dist/index.html',
+  },
+}
+
+const openWindows = new Map<BrowserWindow, WorkspaceApp>()
 const taskQueue = new DualLaneTaskQueue(1, 2)
 const streamServer = new LocalMediaStreamServer()
 const platformSessions = new PlatformSessionService()
 
 function broadcast(channel: string, payload: unknown): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload)
+  for (const win of openWindows.keys()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(channel, payload)
+    }
   }
 }
 
 taskQueue.on('update', (job) => broadcast('nebula:queue:update', job))
 taskQueue.on('log', (entry) => broadcast('nebula:queue:log', entry))
 
+async function loadWorkspaceIntoWindow(win: BrowserWindow, workspace: WorkspaceApp): Promise<void> {
+  const meta = WORKSPACE_META[workspace]
+  openWindows.set(win, workspace)
+  win.setTitle(meta.title)
+
+  const envUrl = workspace === 'scribe'
+    ? process.env.NEBULA_SCRIBE_URL
+    : process.env.NEBULA_COMMERCE_URL
+  const devUrl = envUrl || meta.defaultDevUrl
+  const builtIndex = path.resolve(__dirname, meta.distRelPath)
+
+  if (process.env.NEBULA_USE_DIST === '1' && fs.existsSync(builtIndex)) {
+    await win.loadFile(builtIndex)
+    return
+  }
+
+  try {
+    await win.loadURL(devUrl)
+  } catch {
+    if (fs.existsSync(builtIndex)) {
+      await win.loadFile(builtIndex)
+    }
+  }
+}
+
+async function createWorkspaceWindow(workspace: WorkspaceApp): Promise<BrowserWindow> {
+  await streamServer.start()
+
+  const iconPath = path.resolve(__dirname, '../../assets/icon.png')
+  const { width: workW, height: workH } = screen.getPrimaryDisplay().workAreaSize
+  const winWidth = Math.min(1560, Math.max(1200, Math.round(workW * 0.9)))
+  const winHeight = Math.min(980, Math.max(760, Math.round(workH * 0.9)))
+
+  const win = new BrowserWindow({
+    width: winWidth,
+    height: winHeight,
+    minWidth: 1024,
+    minHeight: 680,
+    title: WORKSPACE_META[workspace].title,
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#0f172a',
+      symbolColor: '#e2e8f0',
+      height: 36,
+    },
+    backgroundColor: '#0f172a',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  })
+
+  // 阻止页面 <title> 覆盖任务栏和窗口标题
+  win.on('page-title-updated', (e) => {
+    e.preventDefault()
+  })
+
+  win.on('closed', () => {
+    openWindows.delete(win)
+  })
+
+  await loadWorkspaceIntoWindow(win, workspace)
+  return win
+}
+
+function setupAppMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: '工作区 (Workspace)',
+      submenu: [
+        {
+          label: '切换到 · 小说与短剧工坊 (Nebula Scribe)',
+          click: () => {
+            const win = BrowserWindow.getFocusedWindow() || Array.from(openWindows.keys())[0]
+            if (win) void loadWorkspaceIntoWindow(win, 'scribe')
+          },
+        },
+        {
+          label: '切换到 · 电商带货工坊 (Nebula Commerce)',
+          click: () => {
+            const win = BrowserWindow.getFocusedWindow() || Array.from(openWindows.keys())[0]
+            if (win) void loadWorkspaceIntoWindow(win, 'commerce')
+          },
+        },
+        { type: 'separator' },
+        {
+          label: '新窗口打开 · 小说与短剧工坊',
+          click: () => void createWorkspaceWindow('scribe'),
+        },
+        {
+          label: '新窗口打开 · 电商带货工坊',
+          click: () => void createWorkspaceWindow('commerce'),
+        },
+        { type: 'separator' },
+        { role: 'reload', label: '刷新页面' },
+        { role: 'toggleDevTools', label: '开发者工具' },
+        { role: 'quit', label: '退出 Nebula Studio' },
+      ],
+    },
+    { role: 'editMenu', label: '编辑' },
+    { role: 'windowMenu', label: '窗口' },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
 function registerIpcHandlers(): void {
-  ipcMain.handle('nebula:env:info', async (): Promise<DesktopEnvInfo> => {
+  ipcMain.handle('nebula:env:info', async (evt): Promise<DesktopEnvInfo> => {
+    const win = BrowserWindow.fromWebContents(evt.sender)
+    const workspace = (win && openWindows.get(win)) || 'scribe'
     const probe = await probeLocalMediaRuntime()
     return {
       isDesktop: true,
+      workspace,
       platform: process.platform,
       electronVersion: process.versions.electron,
       nodeVersion: process.versions.node,
@@ -43,6 +170,23 @@ function registerIpcHandlers(): void {
       gpuName: probe.gpuName,
       streamPort: streamServer.getPort(),
     }
+  })
+
+  ipcMain.handle('nebula:workspace:switch', async (evt, workspace: WorkspaceApp) => {
+    const win = BrowserWindow.fromWebContents(evt.sender)
+    if (win && (workspace === 'scribe' || workspace === 'commerce')) {
+      await loadWorkspaceIntoWindow(win, workspace)
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('nebula:workspace:openWindow', async (_evt, workspace: WorkspaceApp) => {
+    if (workspace === 'scribe' || workspace === 'commerce') {
+      await createWorkspaceWindow(workspace)
+      return true
+    }
+    return false
   })
 
   ipcMain.handle('nebula:fs:selectFolder', async () => {
@@ -119,46 +263,16 @@ function registerIpcHandlers(): void {
   })
 }
 
-async function createMainWindow(): Promise<void> {
-  await streamServer.start()
-
-  mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1120,
-    minHeight: 720,
-    title: 'Nebula Studio · 电商带货桌面工作站',
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-    },
-  })
-
-  const devUrl = process.env.NEBULA_RENDERER_URL || 'http://localhost:28260'
-  const builtIndex = path.resolve(__dirname, '../../../../ui/nebula-commerce/dist/index.html')
-
-  if (process.env.NEBULA_USE_DIST === '1' && fs.existsSync(builtIndex)) {
-    await mainWindow.loadFile(builtIndex)
-  } else {
-    try {
-      await mainWindow.loadURL(devUrl)
-    } catch {
-      if (fs.existsSync(builtIndex)) {
-        await mainWindow.loadFile(builtIndex)
-      }
-    }
-  }
-}
-
 app.whenReady().then(async () => {
+  setupAppMenu()
   registerIpcHandlers()
-  await createMainWindow()
+  const initialWorkspace: WorkspaceApp =
+    process.env.NEBULA_WORKSPACE === 'commerce' ? 'commerce' : 'scribe'
+  await createWorkspaceWindow(initialWorkspace)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      void createMainWindow()
+      void createWorkspaceWindow(initialWorkspace)
     }
   })
 })

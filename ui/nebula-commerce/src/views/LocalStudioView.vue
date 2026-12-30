@@ -1,5 +1,13 @@
 <template>
   <div class="space-y-5">
+    <div v-if="bridge" class="flex items-center justify-between bg-white border border-slate-200 rounded-lg px-4 py-3">
+      <div class="text-sm font-semibold text-slate-800">Nebula Studio 多工作区协同</div>
+      <div class="flex items-center gap-2">
+        <el-button size="small" plain @click="bridge.workspace.switchTo('scribe')">切换到小说短剧工坊</el-button>
+        <el-button size="small" type="primary" plain @click="bridge.workspace.openWindow('scribe')">新窗口打开小说短剧工坊</el-button>
+      </div>
+    </div>
+
     <!-- 运行环境体检栏 -->
     <el-alert
       v-if="!bridge"

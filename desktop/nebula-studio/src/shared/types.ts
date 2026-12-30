@@ -1,3 +1,4 @@
+export type WorkspaceApp = 'scribe' | 'commerce'
 export type TaskLane = 'gpu' | 'io'
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed'
 
@@ -23,6 +24,7 @@ export interface DesktopJobLog {
 
 export interface DesktopEnvInfo {
   isDesktop: true
+  workspace: WorkspaceApp
   platform: string
   electronVersion: string
   nodeVersion: string
@@ -57,7 +59,7 @@ export interface RunPythonScriptRequest {
 export interface OpenAccountWindowRequest {
   accountId: string
   accountName: string
-  platform: 'douyin' | 'xiaohongshu' | 'wechat_channels' | 'tiktok' | 'custom'
+  platform: 'douyin' | 'xiaohongshu' | 'wechat_channels' | 'kuaishou' | 'bilibili' | 'tiktok' | 'custom'
   customUrl?: string
   proxyRules?: string
 }

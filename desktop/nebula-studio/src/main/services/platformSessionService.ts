@@ -5,6 +5,8 @@ const PLATFORM_URLS: Record<string, string> = {
   douyin: 'https://creator.douyin.com/',
   xiaohongshu: 'https://creator.xiaohongshu.com/',
   wechat_channels: 'https://channels.weixin.qq.com/',
+  kuaishou: 'https://cp.kuaishou.com/',
+  bilibili: 'https://member.bilibili.com/',
   tiktok: 'https://seller.tiktokglobalshop.com/',
 }
 

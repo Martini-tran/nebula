@@ -1,3 +1,4 @@
+export type WorkspaceApp = 'scribe' | 'commerce'
 export type TaskLane = 'gpu' | 'io'
 
 export interface DesktopJob {
@@ -43,6 +44,10 @@ export interface AccountSessionSummary {
 export interface NebulaDesktopBridge {
   env: {
     getInfo: () => Promise<DesktopEnvInfo>
+  }
+  workspace: {
+    switchTo: (workspace: WorkspaceApp) => Promise<boolean>
+    openWindow: (workspace: WorkspaceApp) => Promise<boolean>
   }
   fs: {
     selectFolder: () => Promise<string | null>

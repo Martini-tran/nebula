@@ -136,6 +136,7 @@ const navGroups: WorkspaceNavGroup[] = [
       { label: '制片技能', href: '/skills', icon: 'lucide:book-open-check' },
       { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
       { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
+      { label: '桌面工作站', href: '/local-studio', icon: 'lucide:monitor-play' },
     ],
   },
 ]
@@ -654,7 +655,7 @@ const onLogout = async () => {
 <style scoped lang="scss">
 .ws {
   display: flex;
-  height: 100dvh;
+  height: calc(100dvh - var(--nebula-titlebar-height, 0px));
   overflow: hidden;
   background: var(--color-bg-canvas);
 }

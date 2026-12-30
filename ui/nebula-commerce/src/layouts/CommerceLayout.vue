@@ -1,6 +1,9 @@
 <template>
-  <el-container class="h-screen bg-[#f5f7fb]">
-    <el-aside width="228px" class="bg-white border-r border-slate-200 flex flex-col">
+  <el-container
+    class="bg-[#f5f7fb] overflow-hidden"
+    style="height: calc(100vh - var(--nebula-titlebar-height, 0px))"
+  >
+    <el-aside width="228px" class="bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden">
       <div class="px-5 py-5 border-b border-slate-100">
         <div class="text-base font-bold text-slate-900 tracking-tight">Nebula Commerce</div>
         <div class="text-xs text-slate-500 mt-1">电商带货视频工业化工作台</div>
@@ -9,7 +12,7 @@
       <el-menu
         :default-active="route.path"
         router
-        class="border-none flex-1 py-2"
+        class="border-none flex-1 min-h-0 overflow-y-auto py-2"
       >
         <el-menu-item index="/projects">
           <span>带货项目与分镜台</span>
