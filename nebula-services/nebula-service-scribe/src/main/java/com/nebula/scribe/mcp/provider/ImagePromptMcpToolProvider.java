@@ -402,21 +402,22 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                         "AI 生成分镜首帧并写入 Takes",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "调用站内 Rova 生图服务生成单镜首帧，默认自动提取本镜头已绑定角色与场景的定妆主参考图（最多3张）做图生图一致性生成，并直接追加到该镜头 Takes 池选定入片。",
+                        "调用站内 Rova 生图服务生成单镜首帧，默认自动提取本镜头已绑定角色与场景的定妆主参考图（最多3张）做图生图一致性生成，并直接追加到该镜头 Takes 池选定入片。若省略 prompt，自动读取该镜头已保存的 imagePrompt（首帧生图提示词，绝不混用 videoPrompt）。",
                         "单张生图约耗时 30~50 秒；返回紧缩回执（含 takeId、参考图数量、尺寸与耗时），不回传完整 Base64。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("episodeId", "分镜集ID")
                                 .id("shotId", "镜头ID")
-                                .string("prompt", "单镜完整正向生图提示词（建议结合 get_episode_pack 与 scribe.image.storyboard.keyframe 模板精写）")
+                                .string("prompt", "可选：单镜正向生图提示词（留空时自动读取镜头 imagePrompt；传入时默认同步回写至镜头 imagePrompt 且不影响 videoPrompt）")
                                 .string("negativePrompt", "可选负向排除词（留空自动继承全剧画风圣经负向词）")
                                 .oneOf("aspectRatio", "可选画幅（留空继承本分镜集画幅）", "9:16", "16:9", "3:4", "1:1")
                                 .string("size", "可选显式像素尺寸")
                                 .bool("useBoundReferences", "是否自动附带本镜已绑定角色/场景的定妆主参考图做图生图（默认 true）")
+                                .bool("savePromptToShot", "传入 prompt 时是否同步回写到镜头 imagePrompt 字段（默认 true，不影响 videoPrompt）")
                                 .string("label", "可选 Take 名称（留空自动命名）")
                                 .string("note", "可选抽卡备注")
                                 .bool("select", "是否将该版本设为当前选定入片（默认 true）")
-                                .required("workId", "episodeId", "shotId", "prompt")
+                                .required("workId", "episodeId", "shotId")
                                 .build(),
                         this::handleGenerateStoryboardKeyframe
                 ),
@@ -574,8 +575,9 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
         Long workId = args.id("workId");
         Long episodeId = args.id("episodeId");
         Long shotId = args.id("shotId");
-        String prompt = args.requiredString("prompt").trim();
+        String explicitPrompt = args.string("prompt");
         boolean useBoundRefs = args.bool("useBoundReferences", true);
+        boolean savePromptToShot = args.bool("savePromptToShot", true);
         boolean select = args.bool("select", true);
 
         List<StoryboardEpisodeVO> episodes = storyboardService.listEpisodes(workId);
@@ -588,6 +590,14 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                 .filter(s -> String.valueOf(shotId).equals(s.getId()))
                 .findFirst()
                 .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "指定分镜集下未找到镜头ID: " + shotId));
+
+        String prompt = StringUtils.hasText(explicitPrompt)
+                ? explicitPrompt.trim()
+                : (StringUtils.hasText(targetShot.getImagePrompt()) ? targetShot.getImagePrompt().trim() : null);
+        if (!StringUtils.hasText(prompt)) {
+            throw new BizException(HttpStatus.BAD_REQUEST,
+                    "未提供 prompt 且该镜头尚未配置 imagePrompt，请先传入 prompt 或调用 update_shot_prompts 写入首帧生图提示词");
+        }
 
         WorkStyleBibleVO bible = castingService.getStyleBible(workId);
         String negative = args.string("negativePrompt");
@@ -618,6 +628,12 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
         take.setNote(args.string("note"));
 
         StoryboardShotVO updatedShot = plotService.appendShotTake(workId, episodeId, shotId, take, select, null);
+        if (StringUtils.hasText(explicitPrompt) && savePromptToShot) {
+            StoryboardShotVO promptUpdated = plotService.updateShotPrompts(workId, episodeId, shotId, prompt, null, null);
+            if (promptUpdated != null) {
+                updatedShot = promptUpdated;
+            }
+        }
         ShotTakeDTO latestTake = (updatedShot.getTakes() != null && !updatedShot.getTakes().isEmpty())
                 ? updatedShot.getTakes().get(updatedShot.getTakes().size() - 1)
                 : null;

@@ -19,7 +19,7 @@ import {
 } from 'element-plus'
 import { generateImage } from '../../../api/ai'
 import { getCharacterPrimaryImageUrl } from '../../../api/casting'
-import { assembleShotVideoPrompt, formatShotCode, getSelectedTake } from '../../../api/storyboard'
+import { assembleShotImagePrompt, formatShotCode, getSelectedTake } from '../../../api/storyboard'
 import {
   IMAGE_CONCURRENCY_OPTIONS,
   loadImageConcurrencyPref,
@@ -143,9 +143,9 @@ const collectBoundRefs = (shot: StoryboardShot): string[] => {
 }
 
 const resolvePromptForShot = (shot: StoryboardShot): string => {
-  const existing = shot.videoPrompt?.trim()
+  const existing = shot.imagePrompt?.trim()
   if (existing) return existing
-  return assembleShotVideoPrompt({
+  return assembleShotImagePrompt({
     shot,
     styleBible: props.styleBible,
     loreMap: props.loreMap,
@@ -156,7 +156,7 @@ const resolvePromptForShot = (shot: StoryboardShot): string => {
 const generateSingleShot = async (shot: StoryboardShot) => {
   const prompt = resolvePromptForShot(shot)
   if (!prompt) {
-    throw new Error('该镜头尚未填写画面描写或生视频提示词')
+    throw new Error('该镜头尚未填写画面描写或首帧生图提示词')
   }
   const refs = collectBoundRefs(shot)
   const res = await generateImage({

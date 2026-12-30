@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nebula Scribe · 高控图生视频与 3D 预演管线设计方案</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@antv/g6@4.8.24/dist/g6.min.js"></script>
+  <style>
+    :root {
+      --navy: #1F4E78;
+      --navy-dark: #143554;
+      --green: #16A34A;
+      --green-bg: #DCFCE7;
+      --green-row: #F0FDF4;
+      --blue: #2563EB;
+      --blue-bg: #DBEAFE;
+      --blue-row: #EFF6FF;
+      --amber: #D97706;
+      --amber-bg: #FEF3C7;
+      --amber-row: #FFFBEB;
+      --red: #DC2626;
+      --red-bg: #FEF2F2;
+      --slate: #64748B;
+      --slate-bg: #F1F5F9;
+      --border: #E2E8F0;
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+      --text: #0F172A;
+      --muted: #475569;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    /* Sticky Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(31, 78, 120, 0.96);
+      backdrop-filter: blur(8px);
+      color: #fff;
+      padding: 14px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+    }
+    .header-title h1 {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .header-title p {
+      font-size: 12.5px;
+      color: #CBD5E1;
+      margin-top: 2px;
+    }
+    .nav-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav-pills a {
+      color: #E2E8F0;
+      text-decoration: none;
+      font-size: 12.5px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      transition: all 0.2s;
+    }
+    .nav-pills a:hover {
+      background: #fff;
+      color: var(--navy);
+      font-weight: 600;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 24px 64px;
+    }
+    .section {
+      margin-top: 28px;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .section-head h2 {
+      font-size: 18px;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-head h2::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 18px;
+      border-radius: 2px;
+      background: var(--navy);
+    }
+    .section-head .sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* KPI Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(1, 1fr); } }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--navy);
+      border-radius: 10px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .kpi-card.green { border-top-color: var(--green); }
+    .kpi-card.blue { border-top-color: var(--blue); }
+    .kpi-card.amber { border-top-color: var(--amber); }
+    .kpi-card.red { border-top-color: var(--red); }
+    .kpi-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+    .kpi-value { font-size: 26px; font-weight: 800; color: var(--text); margin: 4px 0; }
+    .kpi-desc { font-size: 12px; color: var(--slate); }
+
+    /* Charts Grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 18px;
+    }
+    @media (max-width: 960px) { .charts-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+    .chart-box {
+      width: 100%;
+      height: 350px;
+    }
+    .fallback-msg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--amber);
+      background: var(--amber-row);
+      border: 1px dashed var(--amber);
+      border-radius: 8px;
+      padding: 20px;
+      text-align: center;
+      font-size: 13.5px;
+    }
+
+    /* AntV G6 Section */
+    .g6-layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      align-items: stretch;
+    }
+    @media (max-width: 1024px) { .g6-layout { grid-template-columns: 1fr; } }
+    .g6-wrap {
+      position: relative;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #g6Container {
+      width: 100%;
+      height: 550px;
+      background: radial-gradient(#e2e8f0 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .g6-toolbar {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 10;
+      display: flex;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.94);
+      padding: 6px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .g6-toolbar button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .g6-toolbar button:hover {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .g6-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      background: #fff;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1.5px solid transparent;
+    }
+    .detail-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      height: 100%;
+    }
+    .detail-badge {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+    .detail-title { font-size: 17px; font-weight: 700; color: var(--navy); }
+    .detail-block {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .detail-block .lbl {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--slate);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+    }
+    .detail-code {
+      font-family: Consolas, Menlo, monospace;
+      font-size: 11.5px;
+      color: var(--navy);
+      background: #EFF6FF;
+      padding: 2px 6px;
+      border-radius: 4px;
+      word-break: break-all;
+    }
+
+    /* Swimlane Flowchart */
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--muted);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .swimlane-board { display: none; flex-direction: column; gap: 12px; }
+    .swimlane-board.active { display: flex; }
+    .lane {
+      display: grid;
+      grid-template-columns: 156px 1fr;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+    @media (max-width: 760px) { .lane { grid-template-columns: 1fr; } }
+    .lane-tag {
+      padding: 14px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-right: 1px solid var(--border);
+    }
+    .lane.common-lane .lane-tag { background: var(--green-row); color: var(--green); }
+    .lane.risk-lane .lane-tag { background: var(--red-bg); color: var(--red); }
+    .lane.m2-lane .lane-tag { background: var(--blue-row); color: var(--blue); }
+    .lane.m3-lane .lane-tag { background: var(--amber-row); color: var(--amber); }
+    .lane-steps {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 16px;
+    }
+    .step-node {
+      flex: 1 1 180px;
+      max-width: 260px;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+    }
+    .step-node b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+    .step-node.ok { background: var(--green-row); border-color: #86EFAC; }
+    .step-node.ok b { color: #166534; }
+    .step-node.diff { background: var(--red-bg); border-color: #FCA5A5; }
+    .step-node.diff b { color: #991B1B; }
+    .step-node.opt { background: var(--blue-row); border-color: #93C5FD; }
+    .step-node.opt b { color: #1E40AF; }
+    .step-node.strong { background: var(--amber-row); border-color: #FCD34D; }
+    .step-node.strong b { color: #92400E; }
+    .arrow { color: var(--slate); font-weight: 700; font-size: 16px; }
+
+    /* Filterable Table */
+    .table-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+      font-weight: 600;
+    }
+    .search-input {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      width: 260px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 520px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--navy);
+      color: #fff;
+      text-align: left;
+      padding: 11px 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tbody tr:hover { background: #F8FAFC; }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-m1 { background: var(--green-bg); color: #166534; }
+    .tag-m2 { background: var(--blue-bg); color: #1E40AF; }
+    .tag-m3 { background: var(--amber-bg); color: #92400E; }
+    .tag-m4 { background: #EDE9FE; color: #5B21B6; }
+    .tag-m5 { background: var(--slate-bg); color: #334155; }
+
+    /* Decision Banner */
+    .decision-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 900px) { .decision-grid { grid-template-columns: 1fr; } }
+    .decision-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--amber);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .decision-card h4 { font-size: 14px; color: var(--navy); margin-bottom: 6px; }
+    .decision-card p { font-size: 12.5px; color: var(--muted); }
+
+    /* Glossary */
+    .glossary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 1100px) { .glossary-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 640px) { .glossary-grid { grid-template-columns: 1fr; } }
+    .glossary-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .glossary-card .term {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--navy);
+      margin-bottom: 5px;
+    }
+    .glossary-card .plain {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Header -->
+  <header class="header">
+    <div class="header-title">
+      <h1>Nebula Scribe · 高控图生视频与 3D 预演管线设计方案</h1>
+      <p>针对「车从轨道上掉到轨道下（空间穿帮）」与「欧洲面孔变亚洲面孔（人种漂移）」的 M1~M5 模块化拆解 · ECharts 5 + AntV G6 4</p>
+    </div>
+    <nav class="nav-pills">
+      <a href="#kpi">总览指标</a>
+      <a href="#charts">量化对比</a>
+      <a href="#topology">交互架构图</a>
+      <a href="#swimlanes">制作分流泳道</a>
+      <a href="#tasks">M1~M5 拆分表</a>
+      <a href="#decisions">待定选型</a>
+      <a href="#glossary">大白话术语</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- 1. KPI Strip -->
+    <section id="kpi" class="section" style="margin-top: 4px;">
+      <div class="kpi-grid">
+        <div class="kpi-card green">
+          <div class="kpi-label">现有可直接复用底座</div>
+          <div class="kpi-value">4 大模块</div>
+          <div class="kpi-desc">定妆 Casting / 分镜 ShotTake / I2I 参考编辑 / MinIO 归档</div>
+        </div>
+        <div class="kpi-card blue">
+          <div class="kpi-label">精细拆分工程模块</div>
+          <div class="kpi-value">M1 ~ M5</div>
+          <div class="kpi-desc">彼此解耦、独立验收，避免一口吃成胖子</div>
+        </div>
+        <div class="kpi-card amber">
+          <div class="kpi-label">Phase 1 止血交付周期</div>
+          <div class="kpi-value">3 ~ 5 人日</div>
+          <div class="kpi-desc">先落 M1+M2（首尾帧+英文控速），零新增算力成本</div>
+        </div>
+        <div class="kpi-card red">
+          <div class="kpi-label">核心攻克两类重度翻车</div>
+          <div class="kpi-value">空间 + 身份</div>
+          <div class="kpi-desc">锁死轨道 3D 拓扑 + 杜绝欧美主角变亚洲面孔</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ComfyUI 标准工作流库</div>
+          <div class="kpi-value">3 套 JSON</div>
+          <div class="kpi-desc">首帧 Depth 对齐 / 首尾帧控速 / Depth+定妆锁脸视频</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ECharts Section -->
+    <section id="charts" class="section">
+      <div class="section-head">
+        <h2>量化评估：能力来源占比 &amp; 4 种方案控稳能力对比</h2>
+        <span class="sub">鼠标悬停查看具体维度数值，窗口缩放自适应</span>
+      </div>
+      <div class="charts-grid">
+        <div class="card">
+          <div id="chartPie" class="chart-box"></div>
+        </div>
+        <div class="card">
+          <div id="chartBar" class="chart-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. AntV G6 Interactive Architecture Topology -->
+    <section id="topology" class="section">
+      <div class="section-head">
+        <h2>交互式管线拓扑与模块依赖图（点击任意节点查看详情与代码映射）</h2>
+        <span class="sub">支持拖拽画布、滚轮缩放、点击节点自动高亮上下游依赖路径</span>
+      </div>
+      <div class="g6-layout">
+        <div class="g6-wrap">
+          <div class="g6-toolbar">
+            <button type="button" id="btnFit">自适应全图</button>
+            <button type="button" id="btnZoomIn">放大</button>
+            <button type="button" id="btnZoomOut">缩小</button>
+            <button type="button" id="btnReset">重置高亮</button>
+          </div>
+          <div id="g6Container"></div>
+          <div class="g6-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#DCFCE7;border-color:#16A34A;"></span>已有基建（直接复用）</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#DBEAFE;border-color:#2563EB;"></span>Phase 1 增量扩展（M1/M2）</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#FEF3C7;border-color:#D97706;"></span>Phase 2 3D 与强控管线（M3/ComfyUI）</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#EDE9FE;border-color:#7C3AED;"></span>Phase 3 后端异步引擎（M4）</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#F1F5F9;border-color:#64748B;"></span>Phase 4 质检与补救（M5）</span>
+          </div>
+        </div>
+        <aside class="detail-panel" id="detailPanel">
+          <span class="detail-badge" style="background:#DBEAFE;color:#1E40AF;">点击左侧节点查看</span>
+          <div class="detail-title">全链路节点详情面板</div>
+          <div class="detail-block">
+            <div class="lbl">操作提示</div>
+            点击左侧拓扑图中的任意模块节点（如 <b>M2 首帧编辑生尾帧</b>、<b>M3 Blender 3D 预演</b>、<b>ComfyUI 强控工作流</b>），此处将展示其所属阶段、解决痛点、代码落点、输入输出契约与验收标准。
+          </div>
+          <div class="detail-block">
+            <div class="lbl">核心设计铁律</div>
+            1. <b>视觉归资产</b>：长相/材质/轨道接触由图片定死；<br/>
+            2. <b>轨迹归控制</b>：大位移靠首尾帧或 3D Depth 锁死；<br/>
+            3. <b>提示词做减法</b>：只写单动作 + 微物理 + 单运镜 + 稳定护栏。
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. Swimlane Divergence Flowcharts -->
+    <section id="swimlanes" class="section">
+      <div class="section-head">
+        <h2>典型翻车场景对比泳道（为什么会崩 vs 如何稳住）</h2>
+        <span class="sub">切换 Tab 对比「轨道车穿帮」与「欧美主角变脸」两类核心场景的处理分叉</span>
+      </div>
+      <div class="tab-bar">
+        <button type="button" class="tab-btn active" data-tab="lane-track">场景一：车辆在轨道上运动（防掉到轨道下）</button>
+        <button type="button" class="tab-btn" data-tab="lane-face">场景二：欧美面孔主角表演（防变为亚洲面孔）</button>
+      </div>
+
+      <!-- Board 1: Track -->
+      <div class="swimlane-board active" id="lane-track">
+        <div class="lane common-lane">
+          <div class="lane-tag">公共起点<br/>（资产定型）</div>
+          <div class="lane-steps">
+            <div class="step-node ok"><b>1. 确定场景空镜与车辆资产</b>在 Casting 定妆组锁定画风、轨道材质与车体外观</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>2. 确认清晰接触关系</b>首帧必须清楚看到车轮/底盘压在轨道正上方</div>
+          </div>
+        </div>
+        <div class="lane risk-lane">
+          <div class="lane-tag">当前踩坑路径<br/>（纯单图盲抽）</div>
+          <div class="lane-steps">
+            <div class="step-node diff"><b>分叉点：无终点/无深度约束</b>仅传 1 张首帧 + 写“车辆高速沿轨道行驶，镜头环绕”</div>
+            <span class="arrow">→</span>
+            <div class="step-node diff"><b>结果：3D 拓扑崩坏</b>模型误把轨道当成上方高架桥，车直接重绘到轨道下方</div>
+          </div>
+        </div>
+        <div class="lane m2-lane">
+          <div class="lane-tag">Phase 1 方案<br/>（M1+M2 首尾帧）</div>
+          <div class="lane-steps">
+            <div class="step-node opt"><b>1. 首帧 I2I 单步编辑出尾帧</b>基于首帧仅让车沿轨道前移 1/3，严禁重新文生图</div>
+            <span class="arrow">→</span>
+            <div class="step-node opt"><b>2. 极简控速提示词</b>单向缓速跟拍 + 显式声明“车轮始终紧贴轨道上方”</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>结果：起止锁死（解决 80%）</b>5 秒过渡平稳，常规平移/缓推不再脱轨</div>
+          </div>
+        </div>
+        <div class="lane m3-lane">
+          <div class="lane-tag">Phase 2/3 终极<br/>（M3+M4 3D 强控）</div>
+          <div class="lane-steps">
+            <div class="step-node strong"><b>1. Blender 曲线约束（5分钟）</b>车体 Follow Path 绑在轨道曲线，导出 depth.mp4</div>
+            <span class="arrow">→</span>
+            <div class="step-node strong"><b>2. 第 1 帧深度图对齐首帧</b>确保电影首帧与 3D 轨道像素级重合</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>3. ComfyUI Wan + Depth</b>空间拓扑 100% 听 3D 的，弯道/大运镜零穿帮</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board 2: Face -->
+      <div class="swimlane-board" id="lane-face">
+        <div class="lane common-lane">
+          <div class="lane-tag">公共起点<br/>（主角定妆）</div>
+          <div class="lane-steps">
+            <div class="step-node ok"><b>1. 角色正脸定妆锚点</b>在 Casting 锁定欧美主角清晰正脸与三视图</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>2. 镜头绑定 characterBindings</b>分镜明确绑定该主角及对应造型组</div>
+          </div>
+        </div>
+        <div class="lane risk-lane">
+          <div class="lane-tag">当前踩坑路径<br/>（先验拉偏+重绘）</div>
+          <div class="lane-steps">
+            <div class="step-node diff"><b>分叉点：中文提示词+大转头</b>中文写“男主角转身惊恐说话”且重抄外貌词，触发国产模型东亚脸先验</div>
+            <span class="arrow">→</span>
+            <div class="step-node diff"><b>结果：人种漂移/融脸</b>运动 2 秒后欧洲面孔被补全为亚洲面孔，嘴部扭曲</div>
+          </div>
+        </div>
+        <div class="lane m2-lane">
+          <div class="lane-tag">Phase 1 方案<br/>（M1 语言+微动）</div>
+          <div class="lane-steps">
+            <div class="step-node opt"><b>1. 自动路由英文 Prompt</b>使用英文写动作并带短锁词（the same European man）</div>
+            <span class="arrow">→</span>
+            <div class="step-node opt"><b>2. 限制转头 &lt; 15° + 固定机位</b>删掉外貌静态词，优先配首尾帧锁定终点表情</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>结果：近景人种稳定</b>大幅消除中文先验拉偏，微表情自然</div>
+          </div>
+        </div>
+        <div class="lane m3-lane">
+          <div class="lane-tag">Phase 3/4 终极<br/>（M4 透传+M5 拆管线）</div>
+          <div class="lane-steps">
+            <div class="step-node strong"><b>1. 定妆正脸透传视频模型</b>自动喂给 Kling Elements / ComfyUI VACE 参考节点</div>
+            <span class="arrow">→</span>
+            <div class="step-node strong"><b>2. 对白与表演拆分</b>I2V 出闭嘴稳态底片 → 独立对口型模型驱动嘴型</div>
+            <span class="arrow">→</span>
+            <div class="step-node ok"><b>3. 微崩直接局部修脸</b>动作完美但轻微跑脸时走修脸节点，不重抽</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Filterable M1~M5 Breakdown Table -->
+    <section id="tasks" class="section">
+      <div class="section-head">
+        <h2>M1 ~ M5 精细拆分任务清单与代码落点</h2>
+        <span class="sub">按模块筛选或按关键词实时检索，可直接作为排期与开发拆单依据</span>
+      </div>
+      <div class="table-controls">
+        <div class="chips" id="filterChips">
+          <button type="button" class="chip active" data-module="ALL">全部 (16)</button>
+          <button type="button" class="chip" data-module="M1">M1 提示词与防漂移</button>
+          <button type="button" class="chip" data-module="M2">M2 首尾帧闭环</button>
+          <button type="button" class="chip" data-module="M3">M3 Blender 3D预演</button>
+          <button type="button" class="chip" data-module="M4">M4 执行引擎/ComfyUI</button>
+          <button type="button" class="chip" data-module="M5">M5 质检与补救</button>
+        </div>
+        <input type="text" id="searchBox" class="search-input" placeholder="搜索任务、文件名、模型或关键词..." />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:92px;">模块</th>
+              <th style="width:175px;">拆分任务</th>
+              <th>具体实现内容</th>
+              <th style="width:230px;">Nebula 代码 / 资产落点</th>
+              <th style="width:105px;">实施阶段</th>
+              <th style="width:210px;">验收标准</th>
+            </tr>
+          </thead>
+          <tbody id="taskTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. Key Decisions Before Coding -->
+    <section id="decisions" class="section">
+      <div class="section-head">
+        <h2>进入开发前需确认的 3 项关键选型</h2>
+        <span class="sub">拍板后即可按 Phase 1 → Phase 4 顺序直接落地</span>
+      </div>
+      <div class="decision-grid">
+        <div class="decision-card">
+          <h4>决策 1：Phase 1 首尾帧商业模型优先接哪家？</h4>
+          <p>在可灵（Kling）、即梦（Seedance）、Veo、Vidu 中选定 1~2 家主力模型，用于确定 M1 控速/忠实度参数映射及英文 Prompt 模板调优。</p>
+        </div>
+        <div class="decision-card">
+          <h4>决策 2：ComfyUI 算力底座形态</h4>
+          <p><b>推荐起步</b>：直接接云端 ComfyUI API（如 RunningHub / ComfyUI Cloud）按次计费验证效果；高频量产后再切本地 24GB+ 显存机器（RTX 4090/5090）。</p>
+        </div>
+        <div class="decision-card">
+          <h4>决策 3：数据结构向后兼容策略</h4>
+          <p>本方案默认复用现有 <code>ShotTake.kind</code> 扩展 <code>end_frame</code> / <code>depth_video</code> 等类型，对老分镜数据零破坏、无需迁移历史库表。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Plain-Language Glossary -->
+    <section id="glossary" class="section">
+      <div class="section-head">
+        <h2>大白话术语速查（让研发、导演与美术对齐同一套语言）</h2>
+        <span class="sub">遇到专业缩写时可直接对照</span>
+      </div>
+      <div class="glossary-grid">
+        <div class="glossary-card">
+          <div class="term">I2V 动静分离</div>
+          <div class="plain">图生视频时，图片已经告诉 AI“长什么样”，提示词就别再啰嗦外貌和背景，只告诉 AI“怎么动”，否则 AI 会重画导致变脸。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">首尾帧（First-Last Frame）</div>
+          <div class="plain">同时给 AI 起点图和终点图，让它只负责补中间 5 秒过渡，彻底防止车开着开着掉下轨道或人物越演越走样。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">深度图（Depth Map）</div>
+          <div class="plain">一张黑白距离图（近处白、远处黑）。它把 3D 空间的前后遮挡关系写死，AI 只能在这个空间骨架里上色渲染。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">ComfyUI</div>
+          <div class="plain">开源的节点连线式 AI 工厂流水线，可以把“深度图 + 锁脸参考图 + 视频模型 + 超分”拼成固定 JSON 模板批量跑。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">Wan + VACE</div>
+          <div class="plain">当前开源界最主流的视频大模型（Wan 2.1/2.2）搭配全能控制插件（VACE），能同时吃深度图、首尾帧和角色参考图。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">Follow Path（路径约束）</div>
+          <div class="plain">Blender 里的基础功能：画一条轨道曲线，把车绑上去，5 分钟就能精准控制车速，车永远不可能脱离轨道。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">主体参考（Reference / Elements）</div>
+          <div class="plain">把主角的高清定妆正脸作为“身份证”传给视频模型，这样哪怕角色转身或侧脸，模型也始终记得他是欧洲人。</div>
+        </div>
+        <div class="glossary-card">
+          <div class="term">Carry Tail（首尾帧接力）</div>
+          <div class="plain">把上一镜视频的最后一帧抽出来，直接当下一镜的开头首帧，实现长镜头丝滑拼接。</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ===================== 1. ECharts 5 =====================
+    (function initCharts() {
+      const pieEl = document.getElementById('chartPie');
+      const barEl = document.getElementById('chartBar');
+
+      if (typeof echarts === 'undefined') {
+        const msg = '<div class="fallback-msg">ECharts CDN 加载失败（可能是离线环境），请联网后刷新页面查看交互图表。</div>';
+        pieEl.innerHTML = msg;
+        barEl.innerHTML = msg;
+        return;
+      }
+
+      const pie = echarts.init(pieEl);
+      pie.setOption({
+        title: {
+          text: '全链路 16 项拆分任务 · 能力来源分布',
+          left: 'center',
+          top: 6,
+          textStyle: { fontSize: 14.5, color: '#1F4E78', fontWeight: 700 }
+        },
+        tooltip: { trigger: 'item', formatter: '{b}<br/>任务数：<b>{c}</b>（{d}%）' },
+        legend: { bottom: 4, icon: 'roundRect', textStyle: { fontSize: 11.5 } },
+        color: ['#16A34A', '#2563EB', '#D97706', '#7C3AED', '#64748B'],
+        series: [{
+          type: 'pie',
+          radius: ['42%', '68%'],
+          center: ['50%', '48%'],
+          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          label: { formatter: '{b}\n{c}项 ({d}%)', fontSize: 11.5 },
+          data: [
+            { value: 3, name: 'M1 提示词策略（零改动）' },
+            { value: 4, name: 'M2 首尾帧轻扩展' },
+            { value: 3, name: 'M3 Blender 3D资产规范' },
+            { value: 4, name: 'M4 视频执行引擎/ComfyUI' },
+            { value: 2, name: 'M5 质检与补救闭环' }
+          ]
+        }]
+      });
+
+      const bar = echarts.init(barEl);
+      bar.setOption({
+        title: {
+          text: '4 种视频生成方案 · 核心控稳能力评分（0~100）',
+          left: 'center',
+          top: 6,
+          textStyle: { fontSize: 14.5, color: '#1F4E78', fontWeight: 700 }
+        },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        legend: { bottom: 4, textStyle: { fontSize: 11.5 } },
+        grid: { left: 48, right: 20, top: 48, bottom: 52 },
+        xAxis: {
+          type: 'category',
+          data: ['纯单图 I2V\n(当前)', 'M1+M2\n首尾帧控速', 'M3+M4\nBlender+ComfyUI', 'M5 混合\n人景分离合成'],
+          axisLabel: { fontSize: 11.5, color: '#334155' }
+        },
+        yAxis: {
+          type: 'value',
+          max: 100,
+          splitLine: { lineStyle: { type: 'dashed', color: '#E2E8F0' } }
+        },
+        color: ['#16A34A', '#2563EB', '#D97706', '#94A3B8'],
+        series: [
+          { name: '空间不穿帮（轨道稳态）', type: 'bar', barMaxWidth: 20, data: [35, 80, 96, 98] },
+          { name: '身份不漂移（欧美锁脸）', type: 'bar', barMaxWidth: 20, data: [40, 82, 92, 97] },
+          { name: '运镜与速度精确度', type: 'bar', barMaxWidth: 20, data: [45, 78, 98, 95] },
+          { name: '单镜出片效率', type: 'bar', barMaxWidth: 20, data: [95, 82, 65, 50] }
+        ]
+      });
+
+      window.addEventListener('resize', () => {
+        pie.resize();
+        bar.resize();
+      });
+    })();
+
+    // ===================== 2. AntV G6 4 Topology =====================
+    const NODE_META = {
+      casting: {
+        title: '视觉定妆组（Casting）',
+        phase: '已有基建 · 直接复用',
+        badgeBg: '#DCFCE7', badgeColor: '#166534',
+        pain: '为整剧提供唯一视觉真相（角色三视图、场景空镜、道具图）。',
+        mapping: 'ScribeCastingServiceImpl.java / types/casting.ts',
+        io: '输出：角色正脸基准图（front）、场景空镜 → 供首帧生成 & M4 主体锚点透传。',
+        criteria: '欧美主角正脸清晰、无遮挡，并绑定至分镜 characterBindings。'
+      },
+      storyboard: {
+        title: '分镜脚本（StoryboardShot）',
+        phase: '已有基建 · 轻量化扩展',
+        badgeBg: '#DCFCE7', badgeColor: '#166534',
+        pain: '承载单镜景别、运镜、时长、资产绑定与多版本抽卡池。',
+        mapping: 'StoryboardShotVO.java / types/storyboard.ts',
+        io: '新增 ShotVideoConfig 控速字段；扩展 ShotTake.kind 支持 end_frame / depth_video。',
+        criteria: '老分镜 JSON 100% 向后兼容。'
+      },
+      m1_prompt: {
+        title: 'M1 · 动静分离与英文路由',
+        phase: 'Phase 1 · 止血提质',
+        badgeBg: '#DBEAFE', badgeColor: '#1E40AF',
+        pain: '解决中文先验导致“欧变亚”、重抄外貌词导致面部融化、运镜失控。',
+        mapping: 'ScribePromptWorkshopServiceImpl.java / scribe.video.i2v.*',
+        io: '输入：分镜动作 + 角色族群属性 → 输出：60~140字（或英文40~80词）极简视频 Prompt + 控速参数。',
+        criteria: '同一张欧美首帧连抽 5 次，人种漂移率 0%。'
+      },
+      m2_endframe: {
+        title: 'M2 · 首帧 I2I 编辑生尾帧',
+        phase: 'Phase 1 · 止血提质',
+        badgeBg: '#DBEAFE', badgeColor: '#1E40AF',
+        pain: '解决无终点约束导致车辆掉下轨道、长镜头后半段画风跑偏。',
+        mapping: '复用 ImageGenerateRequest (i2i) / StoryboardOverviewGrid.vue',
+        io: '输入：已选首帧 + 单步位移指令 → 输出：像素画风一致的 end_frame Take（严禁文生图重画）。',
+        criteria: '轨道车首尾帧中车与轨道上下关系 100% 锁定。'
+      },
+      m3_blender: {
+        title: 'M3 · Blender 3D 灰模与 Depth',
+        phase: 'Phase 2 · 3D 天花板验证',
+        badgeBg: '#FEF3C7', badgeColor: '#92400E',
+        pain: '彻底解决复杂 3D 空间透视、弯道行车、大范围运镜和多人走位穿帮。',
+        mapping: 'script/blender/export_nebula_previs.py / ScribeMediaController.java',
+        io: 'Follow Path 绑轨道 + Mixamo 动作 → 一键导出 preview.mp4 / depth.mp4 / frame0_depth.png。',
+        criteria: '5 分钟完成单镜导出；首帧 Depth 生出的电影图与 3D 边缘像素级重合。'
+      },
+      m4_spi: {
+        title: 'M4 · 统一视频 Provider SPI',
+        phase: 'Phase 3 · 平台工程化',
+        badgeBg: '#EDE9FE', badgeColor: '#5B21B6',
+        pain: '屏蔽商业模型与 ComfyUI 差异，统一透传首尾帧、Depth 视频与定妆正脸。',
+        mapping: '新增 VideoGenerationProvider.java / VideoGenerationCommand.java',
+        io: '输入：首帧 + (尾帧/Depth) + 定妆正脸 + ShotVideoConfig → 路由至对应引擎。',
+        criteria: '切换底层供应商无需改动分镜台前端交互。'
+      },
+      m4_commercial: {
+        title: '商业 API 适配器',
+        phase: 'Phase 3 · 平台工程化',
+        badgeBg: '#EDE9FE', badgeColor: '#5B21B6',
+        pain: '快速覆盖常规镜头、首尾帧平滑过渡与商业级主体参考。',
+        mapping: 'Kling / Seedance / Veo / Runway Provider 实现类',
+        io: '支持 First-Last Frame 与 Elements/Reference 多图锚定。',
+        criteria: '自动映射 motionStrength / imageFidelity 与 5 秒稳态时长。'
+      },
+      m4_comfyui: {
+        title: 'ComfyUI 强控工作流引擎',
+        phase: 'Phase 2 验证 → Phase 3 集成',
+        badgeBg: '#FEF3C7', badgeColor: '#92400E',
+        pain: '高难度轨道/运镜镜头的终极可控渲染（云端 API 起步，支持切本地 GPU）。',
+        mapping: '3 套 Workflow JSON：wf_depth_keyframe / wf_i2v_first_last / wf_v2v_depth_ref',
+        io: 'Wan 2.1/2.2 + VACE / ControlNet Depth + 定妆锁脸节点。',
+        criteria: '参数占位符动态注入，复杂 3D 场景零穿帮出片。'
+      },
+      m4_job: {
+        title: '异步任务队列与 MinIO 归档',
+        phase: 'Phase 3 · 平台工程化',
+        badgeBg: '#EDE9FE', badgeColor: '#5B21B6',
+        pain: '视频生成耗时 1~5 分钟且外部直链易过期，需异步状态机与永久归档。',
+        mapping: '新增表 scribe_video_job / 复用 ScribeMediaStorageService.java',
+        io: 'PENDING → SUBMITTED → RUNNING → UPLOADING → SUCCEEDED（回写 ShotTake）。',
+        criteria: '全自动转存 MinIO，留存 request_snapshot_json 支持一键复现。'
+      },
+      m5_qc: {
+        title: 'M5 · 小样多 Take 优选与归因',
+        phase: 'Phase 4 · 良率闭环',
+        badgeBg: '#F1F5F9', badgeColor: '#334155',
+        pain: '降低高清抽卡浪费，把废片原因沉淀为提示词工坊进化数据。',
+        mapping: '复用 ScribePromptFeedback.java / ScribePromptWorkshopController.java',
+        io: '废弃 Take 勾选标签（face_drift / spatial_break 等）自动回流工坊。',
+        criteria: '单镜平均重试次数压降到 ≤ 2 次。'
+      },
+      m5_fix: {
+        title: 'M5 · 定向补救（对口型/超分/修脸）',
+        phase: 'Phase 4 · 良率闭环',
+        badgeBg: '#F1F5F9', badgeColor: '#334155',
+        pain: '动作完美但微跑脸或画质糊时，不必整段推倒重抽。',
+        mapping: '独立对口型（Lip-Sync） / 视频超分（SeedVR） / 局部修脸节点',
+        io: '对选定优胜小样做后处理增强，直接覆盖升级为高清成片。',
+        criteria: '对白特写口型自然、成片无闪烁。'
+      }
+    };
+
+    function renderDetail(id) {
+      const m = NODE_META[id];
+      if (!m) return;
+      document.getElementById('detailPanel').innerHTML = `
+        <span class="detail-badge" style="background:${m.badgeBg};color:${m.badgeColor};">${m.phase}</span>
+        <div class="detail-title">${m.title}</div>
+        <div class="detail-block"><div class="lbl">解决痛点 / 核心定位</div>${m.pain}</div>
+        <div class="detail-block"><div class="lbl">代码 / 资产落点</div><span class="detail-code">${m.mapping}</span></div>
+        <div class="detail-block"><div class="lbl">输入与输出契约</div>${m.io}</div>
+        <div class="detail-block"><div class="lbl">验收标准</div>${m.criteria}</div>
+      `;
+    }
+
+    (function initG6() {
+      const container = document.getElementById('g6Container');
+      if (typeof G6 === 'undefined') {
+        container.innerHTML = '<div class="fallback-msg">AntV G6 CDN 加载失败（可能是离线环境），请联网后刷新页面查看交互架构图。</div>';
+        return;
+      }
+
+      const styleByGroup = {
+        base: { fill: '#DCFCE7', stroke: '#16A34A', lineWidth: 1.8, radius: 8 },
+        p1: { fill: '#DBEAFE', stroke: '#2563EB', lineWidth: 1.8, radius: 8 },
+        p2: { fill: '#FEF3C7', stroke: '#D97706', lineWidth: 1.8, radius: 8 },
+        p3: { fill: '#EDE9FE', stroke: '#7C3AED', lineWidth: 1.8, radius: 8 },
+        p4: { fill: '#F1F5F9', stroke: '#64748B', lineWidth: 1.8, radius: 8 }
+      };
+
+      const rawNodes = [
+        { id: 'casting', label: '视觉定妆组 Casting\n(已有基建)', group: 'base' },
+        { id: 'storyboard', label: '分镜脚本 StoryboardShot\n(已有基建)', group: 'base' },
+        { id: 'm1_prompt', label: 'M1 动静分离 + 英文路由\n(控速/防欧变亚)', group: 'p1' },
+        { id: 'm2_endframe', label: 'M2 首帧 I2I 生尾帧\n(首尾帧锁轨道)', group: 'p1' },
+        { id: 'm3_blender', label: 'M3 Blender 3D 灰模\n(导出 Depth 视频)', group: 'p2' },
+        { id: 'm4_spi', label: 'M4 统一视频 Provider SPI\n(定妆锚点透传)', group: 'p3' },
+        { id: 'm4_commercial', label: '商业 API 适配器\n(可灵/即梦/Veo/Runway)', group: 'p3' },
+        { id: 'm4_comfyui', label: 'ComfyUI 强控工作流\n(Wan + VACE + Depth)', group: 'p2' },
+        { id: 'm4_job', label: '异步任务队列 + MinIO\n(scribe_video_job)', group: 'p3' },
+        { id: 'm5_qc', label: 'M5 小样优选 + 归因回流\n(ScribePromptFeedback)', group: 'p4' },
+        { id: 'm5_fix', label: 'M5 定向补救后处理\n(对口型/超分/修脸)', group: 'p4' }
+      ].map(n => ({ id: n.id, label: n.label, style: styleByGroup[n.group] }));
+
+      const rawEdges = [
+        { source: 'casting', target: 'm2_endframe', label: '定妆参考' },
+        { source: 'casting', target: 'm4_spi', label: '正脸透传' },
+        { source: 'storyboard', target: 'm1_prompt', label: '景别/运镜' },
+        { source: 'storyboard', target: 'm2_endframe', label: '首帧 Take' },
+        { source: 'm3_blender', target: 'm2_endframe', label: '首帧Depth对齐' },
+        { source: 'm1_prompt', target: 'm4_spi', label: 'Prompt+控速' },
+        { source: 'm2_endframe', target: 'm4_spi', label: '首尾帧对' },
+        { source: 'm3_blender', target: 'm4_spi', label: 'depth.mp4' },
+        { source: 'm4_spi', target: 'm4_commercial', label: '常规/首尾帧' },
+        { source: 'm4_spi', target: 'm4_comfyui', label: '3D强控/锁脸' },
+        { source: 'm4_commercial', target: 'm4_job' },
+        { source: 'm4_comfyui', target: 'm4_job' },
+        { source: 'm4_job', target: 'm5_qc', label: 'Take归档' },
+        { source: 'm5_qc', target: 'm5_fix', label: '优胜小样' }
+      ];
+
+      const graph = new G6.Graph({
+        container: 'g6Container',
+        width: container.clientWidth || 920,
+        height: 550,
+        fitView: true,
+        fitViewPadding: [28, 24, 32, 24],
+        modes: { default: ['drag-canvas', 'zoom-canvas', 'drag-node'] },
+        layout: { type: 'dagre', rankdir: 'TB', nodesep: 24, ranksep: 48 },
+        defaultNode: {
+          type: 'rect',
+          size: [192, 52],
+          labelCfg: { style: { fill: '#0F172A', fontSize: 12, fontWeight: 600, lineHeight: 16 } }
+        },
+        defaultEdge: {
+          type: 'cubic-vertical',
+          labelCfg: {
+            autoRotate: false,
+            style: { fill: '#475569', fontSize: 10.5, background: { fill: '#ffffff', padding: [1, 4, 1, 4], radius: 3 } }
+          },
+          style: {
+            stroke: '#94A3B8',
+            lineWidth: 1.6,
+            endArrow: { path: G6.Arrow.triangle(6, 8, 0), fill: '#94A3B8' }
+          }
+        },
+        nodeStateStyles: {
+          selected: { lineWidth: 3.5, shadowColor: '#1F4E78', shadowBlur: 12 },
+          dim: { opacity: 0.22 }
+        },
+        edgeStateStyles: {
+          highlight: { stroke: '#1F4E78', lineWidth: 2.6 },
+          dim: { opacity: 0.14 }
+        }
+      });
+
+      graph.data({ nodes: rawNodes, edges: rawEdges });
+      graph.render();
+
+      function clearHighlights() {
+        graph.getNodes().forEach(n => graph.clearItemStates(n));
+        graph.getEdges().forEach(e => graph.clearItemStates(e));
+      }
+
+      graph.on('node:click', (evt) => {
+        const item = evt.item;
+        const id = item.getID();
+        clearHighlights();
+        const relatedNodes = new Set([id]);
+        const relatedEdges = new Set();
+        item.getEdges().forEach(edge => {
+          relatedEdges.add(edge);
+          relatedNodes.add(edge.getSource().getID());
+          relatedNodes.add(edge.getTarget().getID());
+        });
+        graph.getNodes().forEach(n => {
+          const nid = n.getID();
+          if (nid === id) graph.setItemState(n, 'selected', true);
+          else if (!relatedNodes.has(nid)) graph.setItemState(n, 'dim', true);
+        });
+        graph.getEdges().forEach(e => {
+          graph.setItemState(e, relatedEdges.has(e) ? 'highlight' : 'dim', true);
+        });
+        renderDetail(id);
+      });
+
+      graph.on('canvas:click', () => clearHighlights());
+
+      document.getElementById('btnFit').addEventListener('click', () => graph.fitView(28));
+      document.getElementById('btnZoomIn').addEventListener('click', () => graph.zoom(1.15));
+      document.getElementById('btnZoomOut').addEventListener('click', () => graph.zoom(0.85));
+      document.getElementById('btnReset').addEventListener('click', () => { clearHighlights(); graph.fitView(28); });
+
+      window.addEventListener('resize', () => {
+        if (container.clientWidth) graph.changeSize(container.clientWidth, 550);
+      });
+    })();
+
+    // ===================== 3. Swimlane Tabs =====================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.swimlane-board').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // ===================== 4. Filterable Tasks Table =====================
+    const TASKS = [
+      { m: 'M1', name: '动静分离模板规范', detail: '首帧 Prompt 与视频 Prompt 严格解耦；视频只写单动作 + 微物理 + 单运镜 + 防变形护栏（60~140中文字）。', path: 'ScribePromptWorkshopServiceImpl.java / scribe.video.i2v.*', phase: 'Phase 1', criteria: '无静态外貌重抄导致的融脸' },
+      { m: 'M1', name: '欧美/非东亚英文路由', detail: '识别角色族群特征或显式开关，欧美主角视频 Prompt 默认生成英文并带短身份锁词（the same European man）。', path: '提示词工坊模板 + Storyboard 拼装器', phase: 'Phase 1', criteria: '连抽 5 次人种漂移率 0%' },
+      { m: 'M1', name: '结构化控速参数', detail: '新增 ShotVideoConfig（mode / speed / motionStrength / imageFidelity / promptLang / attachCastingRefs）。', path: 'StoryboardShotVO.java / types/storyboard.ts', phase: 'Phase 1', criteria: '前端可单选速度与忠实度' },
+      { m: 'M2', name: 'ShotTake 多形态扩展', detail: '扩展 ShotTake.kind 支持 end_frame / previs_video / depth_video / pose_video，各类型独立维护 selected。', path: 'ShotTakeDTO.java / types/storyboard.ts', phase: 'Phase 1', criteria: '完全向后兼容历史分镜数据' },
+      { m: 'M2', name: '基于首帧 I2I 生成尾帧', detail: '复用现有 ImageGenerateRequest（referenceImages），以当前首帧为底图单步编辑出尾帧，严禁文生图重画。', path: 'ui/nebula-scribe/src/api/ai.ts / 分镜编辑抽屉', phase: 'Phase 1', criteria: '首尾帧人物与轨道接触一致' },
+      { m: 'M2', name: '镜间尾帧接力（Carry Tail）', detail: 'continuity=carry_tail 时一键提取上一镜视频末帧（或尾帧）设为本镜首帧，可选轻度高清修复。', path: 'StoryboardController.java / 分镜台操作栏', phase: 'Phase 1', criteria: '相邻两镜衔接无色彩跳变' },
+      { m: 'M2', name: '分镜卡片三态对照 UI', detail: '在分镜网格与详情抽屉支持「首帧 | 尾帧 | 引导视频 | 成片」并排切换与对比检查。', path: 'StoryboardOverviewGrid.vue / storyboard/index.vue', phase: 'Phase 1', criteria: '编导一眼核验起止构图' },
+      { m: 'M3', name: 'Blender 极简灰模规范', detail: '制定语义纯色块分色规范（轨道/车/人/天空）与统一画幅（9:16/16:9）、帧率（16/24fps），不做写实贴图。', path: 'docs/设计文档/高控图生视频与3D预演管线设计.md', phase: 'Phase 2', criteria: '单镜灰模搭建 ≤ 15 分钟' },
+      { m: 'M3', name: '动作拓展资产包', detail: '建立轨道 Bezier Curve + Follow Path 模板，整理 Mixamo 常用走/站/坐/转身 FBX 动作库与手机动捕指引。', path: '3D 预演公共资产目录', phase: 'Phase 2', criteria: '无需动画师手 K 即可出动作' },
+      { m: 'M3', name: 'Blender 一键导出脚本', detail: '编写 Python 脚本一键输出 preview.mp4、归一化黑白 depth.mp4 及 frame0_depth.png，并对接 ScribeMediaController 流式上传。', path: 'script/blender/export_nebula_previs.py / ScribeMediaController.java', phase: 'Phase 2', criteria: '5 分钟完成导出并归档 MinIO' },
+      { m: 'M4', name: '统一 Provider SPI 抽象', detail: '定义 VideoGenerationProvider 接口与 VideoCapability 能力声明，解耦商业 API 与 ComfyUI 调用。', path: 'nebula-service-scribe (新增 video 包)', phase: 'Phase 3', criteria: '新增模型无需修改上层编排' },
+      { m: 'M4', name: '3 套 ComfyUI JSON 模板', detail: '固化 wf_depth_keyframe / wf_i2v_first_last / wf_v2v_depth_ref 参数化模板，支持云端 ComfyUI API 或本地 GPU。', path: 'resources/workflows/comfyui/*.json', phase: 'Phase 3', criteria: '动态替换变量即可稳定出片' },
+      { m: 'M4', name: '定妆正脸自动透传', detail: '提交视频任务时自动提取镜头 characterBindings 绑定的角色正脸定妆照，注入 Reference/Elements/VACE 节点。', path: 'ScribeStoryboardServiceImpl.java / VideoGenerationService', phase: 'Phase 3', criteria: '转身/侧脸镜头不再变脸' },
+      { m: 'M4', name: '异步任务队列与 MinIO 归档', detail: '新建 scribe_video_job 表记录状态机与参数快照，轮询/回调拉取成片后自动转存 MinIO 回写 ShotTake。', path: 'scribe_video_job 表 / ScribeMediaStorageService.java', phase: 'Phase 3', criteria: '外部链接过期不影响站内播放' },
+      { m: 'M5', name: '小样多 Take 优选与归因', detail: '先低成本抽 2~3 版挑最稳动作；废片一键打标（face_drift/spatial_break 等）自动回流 ScribePromptFeedback。', path: 'ScribePromptFeedback.java / 分镜台抽卡池', phase: 'Phase 4', criteria: '单镜平均重试 ≤ 2 次' },
+      { m: 'M5', name: '定向补救后处理管线', detail: '对白特写走独立 Lip-Sync / 音频驱动；动作好但微跑脸走局部修脸与视频超分去闪烁，避免整段重抽。', path: 'ComfyUI 后处理工作流 / 对口型 Provider', phase: 'Phase 4', criteria: '微瑕镜头抢救成功率 ≥ 70%' }
+    ];
+
+    let activeModule = 'ALL';
+    const tbody = document.getElementById('taskTableBody');
+    const searchBox = document.getElementById('searchBox');
+
+    function renderTable() {
+      const kw = searchBox.value.trim().toLowerCase();
+      const rows = TASKS.filter(t => {
+        if (activeModule !== 'ALL' && t.m !== activeModule) return false;
+        if (!kw) return true;
+        return (t.m + t.name + t.detail + t.path + t.phase + t.criteria).toLowerCase().includes(kw);
+      });
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748B;padding:24px;">未匹配到相关任务项</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(t => `
+        <tr>
+          <td><span class="tag tag-${t.m.toLowerCase()}">${t.m}</span></td>
+          <td><b>${t.name}</b></td>
+          <td>${t.detail}</td>
+          <td><span class="detail-code">${t.path}</span></td>
+          <td>${t.phase}</td>
+          <td>${t.criteria}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.querySelectorAll('#filterChips .chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#filterChips .chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeModule = chip.dataset.module;
+        renderTable();
+      });
+    });
+    searchBox.addEventListener('input', renderTable);
+    renderTable();
+  </script>
+</body>
+</html>

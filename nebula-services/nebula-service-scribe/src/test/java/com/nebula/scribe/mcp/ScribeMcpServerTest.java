@@ -182,12 +182,12 @@ class ScribeMcpServerTest {
                 """);
         assertEquals(HttpStatus.OK, listResp.getStatusCode());
         JsonNode tools = mapper.readTree(listResp.getBody()).at("/result/tools");
-        assertEquals(34, tools.size());
+        assertEquals(35, tools.size());
 
         ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME, ScribeMcpConfig.SERVER_VERSION,
                 ScribeMcpConfig.ENDPOINT_PATH, ScribeMcpConfig.INSTRUCTIONS);
-        assertEquals(34, catalog.getTotalTools());
+        assertEquals(35, catalog.getTotalTools());
         assertFalse(catalog.isScopeEnforced());
         assertEquals(4, catalog.getGroups().size());
     }

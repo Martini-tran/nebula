@@ -10,11 +10,14 @@ import type {
 } from '../types/casting'
 import {
   CAMERA_ANGLE_LABEL,
-  CAMERA_MOVE_LABEL,
+  DEFAULT_SHOT_VIDEO_CONFIG,
   SHOT_SIZE_LABEL,
+  type CameraMove,
   type EpisodeSaveRequest,
+  type MotionSpeed,
   type PacingCheckItem,
   type ShotTake,
+  type ShotVideoConfig,
   type StoryboardEpisode,
   type StoryboardShot,
 } from '../types/storyboard'
@@ -36,6 +39,7 @@ const cloneShot = (shot: StoryboardShot): StoryboardShot => ({
   sourceParagraphs: [...shot.sourceParagraphs],
   characterBindings: shot.characterBindings.map((b) => ({ ...b })),
   itemIds: [...shot.itemIds],
+  videoConfig: shot.videoConfig ? { ...shot.videoConfig } : null,
   takes: shot.takes.map((t) => ({ ...t })),
 })
 
@@ -418,11 +422,138 @@ export const runPacingDiagnostics = (
   return items
 }
 
+/** 规范化单镜生视频控速与防漂移配置 */
+export const normalizeShotVideoConfig = (
+  cfg?: Partial<ShotVideoConfig> | null,
+): ShotVideoConfig => ({
+  mode: cfg?.mode ?? DEFAULT_SHOT_VIDEO_CONFIG.mode,
+  speed: cfg?.speed ?? DEFAULT_SHOT_VIDEO_CONFIG.speed,
+  motionStrength:
+    typeof cfg?.motionStrength === 'number'
+      ? Math.max(0.1, Math.min(1, Number(cfg.motionStrength.toFixed(2))))
+      : DEFAULT_SHOT_VIDEO_CONFIG.motionStrength,
+  imageFidelity:
+    typeof cfg?.imageFidelity === 'number'
+      ? Math.max(0.1, Math.min(1, Number(cfg.imageFidelity.toFixed(2))))
+      : DEFAULT_SHOT_VIDEO_CONFIG.imageFidelity,
+  promptLang: cfg?.promptLang ?? DEFAULT_SHOT_VIDEO_CONFIG.promptLang,
+  stabilityAnchor: cfg?.stabilityAnchor?.trim() || null,
+  attachCastingRefs: cfg?.attachCastingRefs ?? DEFAULT_SHOT_VIDEO_CONFIG.attachCastingRefs,
+})
+
+const NON_EAST_ASIAN_PATTERN =
+  /(european|caucasian|western|british|french|german|italian|american|russian|nordic|blonde|blue eyes|green eyes|欧洲|欧美|西方|白人|金发|碧眼|蓝眼|混血|斯拉夫|维多利亚)/i
+
+/** 检测本镜头绑定角色或描述是否包含欧美/非东亚特征（用于 auto 语言路由防“欧变亚”） */
+export const detectNonEastAsianCharacter = (
+  shot: StoryboardShot,
+  loreMap: Map<string, LoreEntry>,
+  groupMap: Map<string, CharacterImageGroup>,
+): boolean => {
+  const texts: string[] = [shot.visualAction || '', shot.videoConfig?.stabilityAnchor || '']
+  shot.characterBindings.forEach((b) => {
+    const entry = loreMap.get(String(b.characterId))
+    if (entry) {
+      texts.push(
+        entry.name || '',
+        entry.summary || '',
+        entry.detail || '',
+        ...(entry.aliases ?? []),
+        ...(entry.tags ?? []),
+      )
+    }
+    if (b.groupId) {
+      const grp = groupMap.get(b.groupId)
+      if (grp) {
+        texts.push(grp.name || '', grp.visualPrompt || '')
+      }
+    }
+  })
+  return NON_EAST_ASIAN_PATTERN.test(texts.join(' '))
+}
+
+const CAMERA_MOVE_EN: Record<CameraMove, Record<MotionSpeed, string>> = {
+  static: {
+    very_slow: 'locked-off static tripod camera with ultra-subtle breathing stillness',
+    slow: 'locked-off static tripod camera with subtle natural stillness',
+    normal: 'locked-off static tripod camera',
+  },
+  push_in: {
+    very_slow: 'ultra-slow, barely perceptible smooth dolly push-in',
+    slow: 'slow, smooth dolly push-in',
+    normal: 'steady dolly push-in',
+  },
+  pull_out: {
+    very_slow: 'ultra-slow, steady dolly pull-out',
+    slow: 'slow, smooth dolly pull-out',
+    normal: 'steady dolly pull-out',
+  },
+  pan: {
+    very_slow: 'ultra-slow, gentle horizontal pan',
+    slow: 'slow, smooth horizontal pan',
+    normal: 'steady horizontal pan',
+  },
+  follow: {
+    very_slow: 'ultra-slow, stabilized smooth tracking shot',
+    slow: 'slow, steady horizontal tracking shot',
+    normal: 'smooth stabilized tracking shot',
+  },
+  orbit: {
+    very_slow: 'ultra-slow, minimal arc orbit (within 10 degrees)',
+    slow: 'slow, subtle arc orbit (within 15 degrees)',
+    normal: 'gentle smooth arc orbit',
+  },
+  handheld: {
+    very_slow: 'stabilized subtle handheld camera with minimal organic micro-sway',
+    slow: 'gentle cinematic handheld camera with subtle organic sway',
+    normal: 'controlled cinematic handheld camera movement',
+  },
+}
+
+const CAMERA_MOVE_ZH: Record<CameraMove, Record<MotionSpeed, string>> = {
+  static: {
+    very_slow: '固定三脚架机位，极微弱呼吸感',
+    slow: '固定三脚架机位，画面稳态自然',
+    normal: '固定三脚架机位',
+  },
+  push_in: {
+    very_slow: '极缓慢平滑推镜',
+    slow: '缓慢平滑推镜',
+    normal: '匀速平稳推镜',
+  },
+  pull_out: {
+    very_slow: '极缓慢平稳拉远',
+    slow: '缓慢平滑拉远',
+    normal: '匀速平稳拉远',
+  },
+  pan: {
+    very_slow: '极缓慢轻微横摇',
+    slow: '缓慢平滑横摇',
+    normal: '匀速平稳横摇',
+  },
+  follow: {
+    very_slow: '极缓慢稳定水平跟拍',
+    slow: '缓慢平稳水平跟拍',
+    normal: '平稳匀速跟拍',
+  },
+  orbit: {
+    very_slow: '极微幅缓慢弧线环绕（转幅不超过10°）',
+    slow: '缓慢克制小幅环绕（转幅不超过15°）',
+    normal: '平缓可控弧线环绕',
+  },
+  handheld: {
+    very_slow: '克制稳态手持，极轻微自然呼吸晃动',
+    slow: '轻度电影感手持微晃',
+    normal: '可控电影感手持跟拍',
+  },
+}
+
 /**
- * 一键拼装单镜生视频 Prompt：
- * 自动融合「全剧画风圣经 + 景别/运镜/机位 + 绑定角色定妆组 + 绑定场景定妆组 + 本镜画面动作」。
+ * 一键拼装单镜「首帧生图 Prompt」（T2I / I2I 专用）：
+ * 完整融合「景别与机位 + 画面构图与动作起势 + 绑定角色定妆外貌词 + 绑定场景定妆词 + 全剧画风圣经」。
+ * 注意：此提示词仅用于生成/精修首帧图片，禁止直接照搬给图生视频（I2V）模型，以免触发面部与背景重绘。
  */
-export const assembleShotVideoPrompt = (params: {
+export const assembleShotImagePrompt = (params: {
   shot: StoryboardShot
   styleBible: WorkStyleBible | null
   loreMap: Map<string, LoreEntry>
@@ -431,15 +562,13 @@ export const assembleShotVideoPrompt = (params: {
   const { shot, styleBible, loreMap, groupMap } = params
   const parts: string[] = []
 
-  parts.push(
-    `[${SHOT_SIZE_LABEL[shot.shotSize]} / ${CAMERA_MOVE_LABEL[shot.cameraMove]} / ${CAMERA_ANGLE_LABEL[shot.cameraAngle]} / ${shot.durationSec}s]`,
-  )
+  parts.push(`[${SHOT_SIZE_LABEL[shot.shotSize]} / ${CAMERA_ANGLE_LABEL[shot.cameraAngle]} / 静态首帧构图]`)
 
   if (shot.visualAction.trim()) {
     parts.push(shot.visualAction.trim())
   }
 
-  // 角色定妆提示词
+  // 角色定妆提示词（锁外貌、服装、族群特征）
   shot.characterBindings.forEach((binding) => {
     const charName = loreMap.get(String(binding.characterId))?.name
     const grp = binding.groupId ? groupMap.get(binding.groupId) : undefined
@@ -450,7 +579,7 @@ export const assembleShotVideoPrompt = (params: {
     }
   })
 
-  // 场景定妆提示词
+  // 场景定妆提示词（锁背景空间拓扑与光影材质）
   if (shot.locationGroupId) {
     const locGrp = groupMap.get(shot.locationGroupId)
     if (locGrp?.visualPrompt) {
@@ -467,6 +596,86 @@ export const assembleShotVideoPrompt = (params: {
   }
 
   return parts.join('\n')
+}
+
+/**
+ * 一键拼装单镜「图生视频 Prompt」（M1 动静分离 + 控速防漂移）：
+ * 1. 严禁重抄角色外貌、服装、场景陈设与画风圣经（已由首帧图片锁定）；
+ * 2. 严格按 [身份/空间锚点 + 单一动作] + [自然物理微动] + [单一运镜与速度] + [防变形稳定护栏] 拼装；
+ * 3. 当 promptLang='en' 或 promptLang='auto' 且命中欧美/非东亚角色时，自动路由英文 Prompt 防止“欧变亚”；
+ * 4. 对口型镜头（lipsync）自动收紧运镜并限制转头幅度在 15° 以内。
+ */
+export const assembleShotVideoPrompt = (params: {
+  shot: StoryboardShot
+  styleBible?: WorkStyleBible | null
+  loreMap: Map<string, LoreEntry>
+  groupMap: Map<string, CharacterImageGroup>
+}): string => {
+  const { shot, loreMap, groupMap } = params
+  const cfg = normalizeShotVideoConfig(shot.videoConfig)
+  const useEnglish =
+    cfg.promptLang === 'en' ||
+    (cfg.promptLang === 'auto' && detectNonEastAsianCharacter(shot, loreMap, groupMap))
+
+  // 对口型镜头强制安全运镜（禁止大范围环绕/跟拍/剧烈手持）
+  const safeMove: CameraMove =
+    shot.voiceMode === 'lipsync' && shot.cameraMove !== 'static' && shot.cameraMove !== 'push_in'
+      ? 'static'
+      : shot.cameraMove
+
+  const action = shot.visualAction.trim()
+  const anchor = cfg.stabilityAnchor?.trim() || ''
+
+  if (useEnglish) {
+    const speedWord =
+      cfg.speed === 'very_slow' ? 'Ultra-slow, restrained' : cfg.speed === 'slow' ? 'Slow, steady' : 'Natural, controlled'
+    const modePrefix =
+      cfg.mode === 'first_last_frame'
+        ? 'Smoothly transition from the first frame to the end frame: '
+        : cfg.mode === 'v2v_depth_control'
+          ? 'Follow the 3D depth structure strictly: '
+          : ''
+    const anchorClause = anchor
+      ? `Anchor(${anchor}). `
+      : detectNonEastAsianCharacter(shot, loreMap, groupMap)
+        ? 'Keeping the exact same European/Western subject from the first frame: '
+        : ''
+    const actionClause = action
+      ? `${action}`
+      : 'subtle natural breathing, gentle eye blink, and slight realistic micro-movement'
+    const lipsyncClause =
+      shot.voiceMode === 'lipsync'
+        ? ' Natural restrained lip movement while speaking, head rotation strictly under 15 degrees.'
+        : ''
+    const microPhysics =
+      'Subtle natural micro-dynamics (soft hair/cloth movement, ambient light stability).'
+    const cameraClause = `Camera: ${CAMERA_MOVE_EN[safeMove][cfg.speed]}.`
+    const guardrail = `${speedWord} cinematic 24fps motion. Strictly preserve the subject's exact facial identity, ethnicity, clothing, and background spatial geometry from the first frame with zero distortion, morphing, or flickering.`
+
+    return `${modePrefix}${anchorClause}${actionClause}.${lipsyncClause} ${microPhysics} ${cameraClause} ${guardrail}`.replace(
+      /\.\./g,
+      '.',
+    )
+  }
+
+  // 中文稳态 I2V 4 段式
+  const speedZh =
+    cfg.speed === 'very_slow' ? '极慢速、高度克制' : cfg.speed === 'slow' ? '慢速、克制平滑' : '自然平稳'
+  const modeZh =
+    cfg.mode === 'first_last_frame'
+      ? '从首帧平滑过渡至尾帧：'
+      : cfg.mode === 'v2v_depth_control'
+        ? '严格遵循 3D 深度空间轨迹：'
+        : ''
+  const anchorZh = anchor ? `【结构与身份锁：${anchor}】` : ''
+  const actionZh = action || '主体保持自然呼吸、轻微眨眼与克制微动作'
+  const lipsyncZh =
+    shot.voiceMode === 'lipsync' ? '说话口型自然克制，头部转动严格控制在15°以内，避免大幅度转身挥手。' : ''
+  const microPhysicsZh = '伴随细微自然物理动态（发丝或衣料微动、环境光影柔和稳定）。'
+  const cameraZh = `运镜：${CAMERA_MOVE_ZH[safeMove][cfg.speed]}。`
+  const guardrailZh = `${speedZh}，电影级 24fps 自然运动，严格保持首帧人物五官、人种特征、服装与背景空间相对位置全程稳定不变形，无闪烁、无突兀剪辑。`
+
+  return `${modeZh}${anchorZh}${actionZh}。${lipsyncZh}${microPhysicsZh}${cameraZh}${guardrailZh}`.replace(/。。/g, '。')
 }
 
 const formatSrtTimestamp = (totalSeconds: number): string => {

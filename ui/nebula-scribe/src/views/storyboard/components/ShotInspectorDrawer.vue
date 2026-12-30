@@ -30,7 +30,13 @@ import { generateImage } from '../../../api/ai'
 import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/casting'
 import { uploadScribeMedia } from '../../../api/media'
 import { isMockMode } from '../../../api/mock'
-import { assembleShotVideoPrompt, estimateDialogueSeconds } from '../../../api/storyboard'
+import {
+  assembleShotImagePrompt,
+  assembleShotVideoPrompt,
+  detectNonEastAsianCharacter,
+  estimateDialogueSeconds,
+  normalizeShotVideoConfig,
+} from '../../../api/storyboard'
 import { loadImageConcurrencyPref, runWithConcurrency } from '../../../utils/concurrency'
 import ImageRefineDialog, {
   type ImageRefineApplyPayload,
@@ -47,19 +53,27 @@ import {
   CAMERA_ANGLE_LABEL,
   CAMERA_MOVE_LABEL,
   CONTINUITY_LABEL,
+  DEFAULT_SHOT_VIDEO_CONFIG,
+  MOTION_SPEED_LABEL,
   PLOT_BEAT_LABEL,
   SHOT_SIZE_LABEL,
   SHOT_STATUS_LABEL,
+  VIDEO_GEN_MODE_LABEL,
+  VIDEO_PROMPT_LANG_LABEL,
   VOICE_MODE_LABEL,
   type CameraAngle,
   type CameraMove,
+  type MotionSpeed,
   type PlotBeatType,
   type ShotCharacterBinding,
   type ShotContinuity,
   type ShotSize,
   type ShotStatus,
   type ShotTake,
+  type ShotVideoConfig,
   type StoryboardShot,
+  type VideoGenMode,
+  type VideoPromptLang,
   type VoiceMode,
 } from '../../../types/storyboard'
 
@@ -90,6 +104,9 @@ const continuityOptions = Object.entries(CONTINUITY_LABEL) as Array<[ShotContinu
 const beatOptions = Object.entries(PLOT_BEAT_LABEL) as Array<[PlotBeatType, string]>
 const voiceModeOptions = Object.entries(VOICE_MODE_LABEL) as Array<[VoiceMode, string]>
 const statusOptions = Object.entries(SHOT_STATUS_LABEL) as Array<[ShotStatus, string]>
+const videoGenModeOptions = Object.entries(VIDEO_GEN_MODE_LABEL) as Array<[VideoGenMode, string]>
+const motionSpeedOptions = Object.entries(MOTION_SPEED_LABEL) as Array<[MotionSpeed, string]>
+const promptLangOptions = Object.entries(VIDEO_PROMPT_LANG_LABEL) as Array<[VideoPromptLang, string]>
 
 const tensionMarks = { 1: '1', 2: '2', 3: '3', 4: '4', 5: '5' }
 
@@ -122,7 +139,9 @@ const draft = reactive<{
   speakerId: string
   voiceMode: VoiceMode
   sfx: string
+  imagePrompt: string
   videoPrompt: string
+  videoConfig: ShotVideoConfig
   status: ShotStatus
   takes: ShotTake[]
 }>({
@@ -144,7 +163,9 @@ const draft = reactive<{
   speakerId: '',
   voiceMode: 'vo',
   sfx: '',
+  imagePrompt: '',
   videoPrompt: '',
+  videoConfig: { ...DEFAULT_SHOT_VIDEO_CONFIG },
   status: 'draft',
   takes: [],
 })
@@ -172,7 +193,9 @@ watch(
     draft.speakerId = shot.speakerId ? String(shot.speakerId) : ''
     draft.voiceMode = shot.voiceMode
     draft.sfx = shot.sfx ?? ''
+    draft.imagePrompt = shot.imagePrompt ?? ''
     draft.videoPrompt = shot.videoPrompt ?? ''
+    draft.videoConfig = normalizeShotVideoConfig(shot.videoConfig)
     draft.status = shot.status
     draft.takes = shot.takes.map((t, idx) => ({
       ...t,
@@ -204,7 +227,9 @@ const buildCurrentShotObject = (): StoryboardShot => {
     speakerId: draft.speakerId || null,
     voiceMode: draft.voiceMode,
     sfx: draft.sfx.trim() || null,
+    imagePrompt: draft.imagePrompt.trim() || null,
     videoPrompt: draft.videoPrompt.trim() || null,
+    videoConfig: normalizeShotVideoConfig(draft.videoConfig),
     status: draft.status,
     takes: draft.takes.map((t) => ({ ...t })),
     updateTime: new Date().toISOString(),
@@ -250,6 +275,38 @@ const removeCharacterBinding = (charId: string | number) => {
   )
 }
 
+/** 当前镜头在 auto 路由下是否自动切换为英文视频词（防欧美角色变亚洲脸） */
+const autoEnglishRouted = computed(() => {
+  if (!props.shot) return false
+  if (draft.videoConfig.promptLang === 'en') return true
+  if (draft.videoConfig.promptLang === 'zh') return false
+  return detectNonEastAsianCharacter(buildCurrentShotObject(), loreMap.value, groupMap.value)
+})
+
+const onAssembleImagePrompt = () => {
+  if (!props.shot) return
+  draft.imagePrompt = assembleShotImagePrompt({
+    shot: buildCurrentShotObject(),
+    styleBible: props.styleBible,
+    loreMap: loreMap.value,
+    groupMap: groupMap.value,
+  })
+  ElMessage.success('已融合画风圣经与绑定定妆组，生成本镜「首帧生图提示词」')
+}
+
+const copyImagePrompt = async () => {
+  if (!draft.imagePrompt.trim()) {
+    ElMessage.warning('生图提示词为空，可先点「一键拼装生图词」')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(draft.imagePrompt)
+    ElMessage.success('已复制首帧生图提示词')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
 const onAssemblePrompt = () => {
   if (!props.shot) return
   draft.videoPrompt = assembleShotVideoPrompt({
@@ -258,17 +315,21 @@ const onAssemblePrompt = () => {
     loreMap: loreMap.value,
     groupMap: groupMap.value,
   })
-  ElMessage.success('已融合画风圣经与绑定定妆组，生成本镜生视频 Prompt')
+  ElMessage.success(
+    autoEnglishRouted.value
+      ? '已按 M1 动静分离规范生成英文「图生视频提示词」（防欧变亚）'
+      : '已按 M1 动静分离规范生成「图生视频提示词」（不含静态重绘词）',
+  )
 }
 
 const copyPrompt = async () => {
   if (!draft.videoPrompt.trim()) {
-    ElMessage.warning('提示词为空，可先点「一键拼装 Prompt」')
+    ElMessage.warning('视频提示词为空，可先点「一键拼装视频词」')
     return
   }
   try {
     await navigator.clipboard.writeText(draft.videoPrompt)
-    ElMessage.success('已复制生视频 Prompt')
+    ElMessage.success('已复制图生视频提示词')
   } catch {
     ElMessage.error('复制失败')
   }
@@ -320,16 +381,16 @@ const boundReferenceImageUrls = computed(() => {
 
 const onGenerateAiTake = async () => {
   if (!props.shot) return
-  if (!draft.videoPrompt.trim()) {
-    draft.videoPrompt = assembleShotVideoPrompt({
+  if (!draft.imagePrompt.trim()) {
+    draft.imagePrompt = assembleShotImagePrompt({
       shot: buildCurrentShotObject(),
       styleBible: props.styleBible,
       loreMap: loreMap.value,
       groupMap: groupMap.value,
     })
   }
-  if (!draft.videoPrompt.trim()) {
-    ElMessage.warning('请先填写画面动作描述或生视频提示词')
+  if (!draft.imagePrompt.trim()) {
+    ElMessage.warning('请先填写画面动作描述或首帧生图提示词')
     return
   }
 
@@ -346,7 +407,7 @@ const onGenerateAiTake = async () => {
       threads,
       () =>
         generateImage({
-          prompt: draft.videoPrompt.trim(),
+          prompt: draft.imagePrompt.trim(),
           negativePrompt: props.styleBible?.negativePrompt ?? undefined,
           aspectRatio: props.aspectRatio || props.styleBible?.aspectRatio || '9:16',
           referenceImages: refs.length ? refs : undefined,
@@ -908,20 +969,97 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
 
           <section class="sec">
             <div class="sec__head">
-              <h4>生视频提示词（融合画风圣经与定妆组）</h4>
+              <h4>
+                首帧生图提示词（Image Prompt）
+                <ElTag size="small" type="info" effect="plain" style="margin-left: 0.35rem">
+                  含定妆外貌 / 场景 / 画风圣经
+                </ElTag>
+              </h4>
+              <div class="sec__ops">
+                <ElButton size="small" type="primary" link @click="onAssembleImagePrompt">
+                  <Icon icon="lucide:image" class="btn-ic" />
+                  一键拼装生图词
+                </ElButton>
+                <ElButton size="small" link @click="copyImagePrompt">复制</ElButton>
+              </div>
+            </div>
+            <ElInput
+              v-model="draft.imagePrompt"
+              type="textarea"
+              :rows="4"
+              placeholder="用于 AI 生成或精修首帧图片：点击「一键拼装生图词」自动融合定妆外貌、场景材质与全剧画风圣经"
+            />
+          </section>
+
+          <section class="sec">
+            <div class="sec__head">
+              <h4>
+                图生视频提示词（Video Prompt · I2V 动静分离）
+                <ElTag
+                  size="small"
+                  :type="autoEnglishRouted ? 'warning' : 'success'"
+                  effect="plain"
+                  style="margin-left: 0.35rem"
+                >
+                  {{ autoEnglishRouted ? '英文防漂移路由' : '仅描述运动与稳态护栏' }}
+                </ElTag>
+              </h4>
               <div class="sec__ops">
                 <ElButton size="small" type="primary" link @click="onAssemblePrompt">
                   <Icon icon="lucide:sparkles" class="btn-ic" />
-                  一键拼装
+                  一键拼装视频词
                 </ElButton>
                 <ElButton size="small" link @click="copyPrompt">复制</ElButton>
               </div>
             </div>
+
+            <div class="grid-3 video-cfg-row">
+              <ElFormItem label="生成模式">
+                <ElSelect v-model="draft.videoConfig.mode" size="small" style="width: 100%">
+                  <ElOption
+                    v-for="[val, label] in videoGenModeOptions"
+                    :key="val"
+                    :label="label"
+                    :value="val"
+                  />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="运动速度">
+                <ElSelect v-model="draft.videoConfig.speed" size="small" style="width: 100%">
+                  <ElOption
+                    v-for="[val, label] in motionSpeedOptions"
+                    :key="val"
+                    :label="label"
+                    :value="val"
+                  />
+                </ElSelect>
+              </ElFormItem>
+              <ElFormItem label="语言路由">
+                <ElSelect v-model="draft.videoConfig.promptLang" size="small" style="width: 100%">
+                  <ElOption
+                    v-for="[val, label] in promptLangOptions"
+                    :key="val"
+                    :label="label"
+                    :value="val"
+                  />
+                </ElSelect>
+              </ElFormItem>
+            </div>
+
+            <ElFormItem label="身份 / 空间防穿帮锁词（可选）" style="margin-bottom: 0.6rem">
+              <ElInput
+                v-model="draft.videoConfig.stabilityAnchor"
+                size="small"
+                clearable
+                placeholder="如：the same European man / 车辆始终紧贴轨道上方（拼装时自动置顶锁定）"
+              />
+            </ElFormItem>
+
             <ElInput
               v-model="draft.videoPrompt"
               type="textarea"
               :rows="4"
-              placeholder="点击「一键拼装」自动融合全剧画风圣经、景别运镜与绑定角色/场景定妆词"
+              placeholder="用于图生视频（可灵 / 即梦 / Veo / ComfyUI）：不含静态外貌与画风重绘词，只描述单动作、微物理、运镜与防变形护栏"
             />
           </section>
 
@@ -1147,7 +1285,7 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
     :title="`精修改图 · ${shotCode}`"
     :source-image-url="refiningTake?.imageUrl ?? ''"
     :source-label="refiningTake?.label ?? '当前抽卡图'"
-    :base-prompt="draft.videoPrompt"
+    :base-prompt="draft.imagePrompt || draft.videoPrompt"
     :negative-prompt="styleBible?.negativePrompt ?? ''"
     :aspect-ratio="aspectRatio || styleBible?.aspectRatio || '9:16'"
     :extra-references="refineExtraRefs"

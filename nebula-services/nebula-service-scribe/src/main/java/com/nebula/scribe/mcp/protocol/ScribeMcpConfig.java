@@ -44,12 +44,13 @@ public class ScribeMcpConfig {
             Nebula Scribe 小说创作与短剧制片工作台 MCP 服务（读写的均为当前凭证所属作者名下作品）。
 
             【核心使用规范】
-            1. 续写/润色既有作品前：先调 get_work_bible（或直接读取只读资源 scribe://works/{workId}/bible）一次获取作品元信息、目录、画风圣经、固定设定与角色音色；改章前先调 get_chapter 读取最新正文和 revision，再带 revision 调 save_chapter（防并发覆盖）。
+            1. 续写/润色既有作品前：先调 get_work_bible（或直接读取只读资源 scribe://works/{workId}/bible）一次获取作品元信息、目录、画风圣经、固定设定与角色音色；改章或拆镜前先调 get_chapter 读取最新正文、精确 1-indexed 段落列表（paragraphs，请直接引用其 index 作为分镜 sourceParagraphs，严禁手数换行）与 revision，再带 revision 调 save_chapter（防并发覆盖）。
             2. 本地 AI 生成整部剧情/章节后上传到平台查看：
                - 整部新剧情（含作品、分卷、章节、人物/地点设定、人物关系网、时间线、画风与音色）优先用 upload_plot_package 一次性事务上传，支持全部用中文名/章节标题互相引用，无需提前记数据库 ID；
                - 批量推送多章正文用 batch_upload_chapters，重推修订版可带 updateByTitle=true。
-            3. 短剧分镜、多模态亲眼审图与生视频回写：
-               - 拆镜或出图前先调 get_episode_pack 获取该集分镜、关联原文段落、时间线、定妆参考图组与画风圣经；
+            3. 短剧分镜、双提示词动静分离、多模态亲眼审图与生视频回写：
+               - 拆镜或出图前先调 get_episode_pack 获取该集分镜、带精确 1-indexed 段落号的原文（sourceChapters[].paragraphs）、绑定角色/场景/道具的完整设定（referencedLore）、定妆参考图组（castingGroups）、全剧画风圣经及逐镜缺口体检（promptDiagnostics）；
+               - 图片提示词与视频提示词严格分离（铁律）：每个镜头必须区分 imagePrompt（首帧生图词，含定妆外貌/服装/场景材质/画风圣经，供 generate_storyboard_keyframe 生首帧）与 videoPrompt（图生视频词，严格动静分离，禁止重抄静态外貌与画风，只写单动作/微物理/单一控速运镜/防变形护栏）；若 referencedLore 中角色为欧美/非东亚面孔，请使用英文撰写 videoPrompt 并设置 videoConfig.promptLang='en' 与 stabilityAnchor 以防“欧变亚”；单镜局部改词优先调 update_shot_prompts，无需重写整集；
                - 视频提示词过审策略确认门（重要）：在首次为某集设计或批量改写 videoPrompt 前，若用户尚未明确指定平台审核策略或“不使用策略”，请先展示 get_episode_pack 返回的 availableVideoPolicies（或调用 list_prompt_templates(prefix="scribe.video.policy.")）请用户选择要套用的平台过审策略（支持多选，或选择「不使用合规模板」），待用户确认后再结合所选策略与 scribe.video.i2v.* 运镜模板生成最终 videoPrompt；
                - 多模态审图选主图闭环：调用 get_episode_pack(workId, episodeId, shotId, includePreview=true, allTakes=true) 或 list_casting_groups(workId, groupId, includePreview=true) 可直接以 MCP ImageContent 返回低体积 JPEG 缩略图，供多模态 AI 亲眼对比构图、人物一致性与手指细节，随后直接调 select_shot_take 或 set_casting_primary_image 切换主图；
                - 短剧遵循「前 3 秒黄金钩子、避免连续 3 镜低张力、集尾强卡点、按角色语速控台词字数」；

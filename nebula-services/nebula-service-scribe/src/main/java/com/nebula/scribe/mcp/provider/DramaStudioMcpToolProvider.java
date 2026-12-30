@@ -10,11 +10,13 @@ import com.nebula.scribe.dto.CastingImagesBatchAddRequest;
 import com.nebula.scribe.dto.CharacterVoiceSaveRequest;
 import com.nebula.scribe.dto.EpisodeDistributionSaveRequest;
 import com.nebula.scribe.dto.ShotTakeDTO;
+import com.nebula.scribe.dto.ShotVideoConfigDTO;
 import com.nebula.scribe.dto.StoryboardEpisodeSaveRequest;
 import com.nebula.scribe.dto.StoryboardEpisodeUpdateRequest;
 import com.nebula.scribe.dto.StoryboardShotsSaveRequest;
 import com.nebula.scribe.dto.WorkDistributionConfigSaveRequest;
 import com.nebula.scribe.dto.WorkStyleBibleSaveRequest;
+import com.nebula.scribe.mcp.service.ChapterParagraphs;
 import com.nebula.scribe.mcp.service.ScribeMcpImagePreviewService;
 import com.nebula.scribe.mcp.service.ScribeMcpPlotService;
 import com.nebula.scribe.mcp.spi.ScribeMcpInputSchema;
@@ -29,12 +31,14 @@ import com.nebula.scribe.media.ScribeMediaStorageService;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeDistributionService;
+import com.nebula.scribe.service.ScribeLoreService;
 import com.nebula.scribe.service.ScribePromptService;
 import com.nebula.scribe.service.ScribeStoryboardService;
 import com.nebula.scribe.service.ScribeTimelineService;
 import com.nebula.scribe.vo.CastingGroupVO;
 import com.nebula.scribe.vo.CastingImageVO;
 import com.nebula.scribe.vo.ChapterDetailVO;
+import com.nebula.scribe.vo.LoreEntryVO;
 import com.nebula.scribe.vo.ScribeMediaUploadVO;
 import com.nebula.scribe.vo.StoryboardEpisodeVO;
 import com.nebula.scribe.vo.StoryboardShotVO;
@@ -98,6 +102,12 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
      */
     @Autowired(required = false)
     private ScribePromptService promptService;
+
+    /**
+     * 可选设定库服务（用于向 get_episode_pack 注入绑定角色/场景/道具的完整设定详情，防止大模型仅凭 ID 误判人种与外观）
+     */
+    @Autowired(required = false)
+    private ScribeLoreService loreService;
 
     /**
      * 章节服务（组装单集制片包中的来源章节正文）
@@ -257,6 +267,18 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 .string("createTime", "创建时间字符串")
                 .required("imageUrl");
 
+        ScribeMcpInputSchema shotVideoConfigSchema = ScribeMcpInputSchema.object()
+                .oneOf("mode", "视频生成模式：i2v 纯首帧 / first_last_frame 首尾帧控速 / v2v_depth_control 3D深度图强控",
+                        "i2v", "first_last_frame", "v2v_depth_control")
+                .oneOf("speed", "运动速度档位：very_slow 极慢 / slow 慢速(推荐) / normal 正常",
+                        "very_slow", "slow", "normal")
+                .number("motionStrength", "运动幅度（0.1~1.0，越低越稳，默认 0.35）", 0.1, 1.0)
+                .number("imageFidelity", "原图忠实度（0.1~1.0，越高越贴首帧，默认 0.85）", 0.1, 1.0)
+                .oneOf("promptLang", "视频提示词语言路由：auto（欧美主角自动切英文）/ zh / en",
+                        "auto", "zh", "en")
+                .string("stabilityAnchor", "可选：极短身份或空间防穿帮锁词，如 the same European man / 车轮始终紧贴轨道上方")
+                .bool("attachCastingRefs", "是否自动透传本镜绑定角色定妆正脸作为主体参考，默认 true");
+
         ScribeMcpInputSchema shotItemSchema = ScribeMcpInputSchema.object()
                 .string("id", "已有镜头传原数字ID，新建镜头可留空")
                 .integer("durationSec", "单镜时长（秒）", 1, 120)
@@ -280,7 +302,9 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 .id("speakerId", "说话角色设定ID")
                 .oneOf("voiceMode", "口型驱动模式", "lipsync", "vo", "os", "silent")
                 .string("sfx", "音效与BGM提示")
-                .string("videoPrompt", "生视频提示词")
+                .string("imagePrompt", "单镜首帧生图提示词（专用于生图/精修首帧，融合定妆外貌、场景材质与画风圣经）")
+                .string("videoPrompt", "单镜图生视频提示词（I2V 动静分离：仅描述单动作、微物理、运镜与防变形护栏，禁止重抄静态外貌与画风）")
+                .nestedObject("videoConfig", "单镜生视频控速与防漂移配置（mode/speed/motionStrength/imageFidelity/promptLang/stabilityAnchor）", shotVideoConfigSchema)
                 .oneOf("status", "出片状态", "draft", "keyframe_ready", "video_ready", "approved")
                 .arrayOfObjects("takes", "抽卡版本池", shotTakeSchema)
                 .required("visualAction");
@@ -521,8 +545,8 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                         "整集保存分镜镜头列表",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "按有序数组整集保存分镜镜头。若该分镜集已有镜头，默认不覆盖并返回已有镜头摘要，必须合并后显式传 overwrite=true 才覆盖。",
-                        "防误覆盖保护：已有镜头时须传 overwrite=true；单镜回写生成结果请优先用 append_shot_take。",
+                        "按有序数组整集保存分镜镜头，支持区分首帧生图提示词（imagePrompt）、动静分离图生视频提示词（videoPrompt）与控速防漂移配置（videoConfig）。若该分镜集已有镜头，默认不覆盖并返回已有镜头摘要，必须合并后显式传 overwrite=true 才覆盖。",
+                        "防误覆盖保护：已有镜头时须传 overwrite=true；单镜仅修改提示词请优先用 update_shot_prompts，单镜回写生成结果请优先用 append_shot_take。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("episodeId", "分镜集ID")
@@ -531,6 +555,42 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                                 .required("workId", "episodeId", "shots")
                                 .build(),
                         args -> saveEpisodeShotsGuarded(args, ctx)),
+
+                new ScribeMcpToolSpec(
+                        "update_shot_prompts",
+                        "单镜精准更新生图词、视频词与控速防漂移配置",
+                        ScribeMcpToolKind.CHANGE,
+                        ScribeMcpScopes.DRAMA_WRITE,
+                        "仅更新指定分镜镜头的首帧生图提示词（imagePrompt）、I2V 动静分离图生视频提示词（videoPrompt）或控速防漂移配置（videoConfig），未传入的字段及历史抽卡 Takes 自动保留，无需整集覆写。",
+                        "推荐规范：imagePrompt 含定妆外貌/场景材质/画风圣经；videoPrompt 仅写单动作/微物理/单运镜/防变形护栏（欧美主角建议写英文并设 videoConfig.promptLang='en'）。",
+                        ScribeMcpInputSchema.object()
+                                .id("workId", "作品ID")
+                                .id("episodeId", "分镜集ID")
+                                .id("shotId", "目标镜头ID")
+                                .string("imagePrompt", "可选：首帧生图提示词（专用于生首帧/精修改图）")
+                                .string("videoPrompt", "可选：图生视频提示词（I2V 动静分离，严禁重抄静态外貌与画风）")
+                                .nestedObject("videoConfig", "可选：控速与防漂移配置（按非空字段增量合并）", shotVideoConfigSchema)
+                                .required("workId", "episodeId", "shotId")
+                                .build(),
+                        args -> {
+                            Object rawCfg = args.raw().get("videoConfig");
+                            ShotVideoConfigDTO videoConfig = rawCfg != null
+                                    ? ctx.convertAndValidate(rawCfg, ShotVideoConfigDTO.class)
+                                    : null;
+                            String imagePrompt = args.raw().containsKey("imagePrompt")
+                                    ? (args.string("imagePrompt") != null ? args.string("imagePrompt") : "")
+                                    : null;
+                            String videoPrompt = args.raw().containsKey("videoPrompt")
+                                    ? (args.string("videoPrompt") != null ? args.string("videoPrompt") : "")
+                                    : null;
+                            return plotService.updateShotPrompts(
+                                    args.id("workId"),
+                                    args.id("episodeId"),
+                                    args.id("shotId"),
+                                    imagePrompt,
+                                    videoPrompt,
+                                    videoConfig);
+                        }),
 
                 new ScribeMcpToolSpec(
                         "append_shot_take",
@@ -808,10 +868,20 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
             if (shot.getLocationId() != null) {
                 assetIds.add(shot.getLocationId());
             }
+            if (shot.getSpeakerId() != null) {
+                assetIds.add(shot.getSpeakerId());
+            }
+            if (shot.getItemIds() != null) {
+                shot.getItemIds().forEach(iid -> {
+                    if (iid != null) {
+                        assetIds.add(iid);
+                    }
+                });
+            }
         }
 
-        List<ChapterDetailVO> sourceChapters = chapterIds.stream()
-                .map(cid -> chapterService.detail(workId, cid))
+        List<Map<String, Object>> sourceChapters = chapterIds.stream()
+                .map(cid -> ChapterParagraphs.toStructuredChapter(chapterService.detail(workId, cid)))
                 .toList();
         List<TimelineEventVO> linkedTimeline = timelineIds.isEmpty()
                 ? List.of()
@@ -823,6 +893,41 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
                 : castingService.listGroups(workId, null).stream()
                 .filter(g -> assetIds.contains(g.getCharacterId()))
                 .toList();
+        List<LoreEntryVO> referencedLore = (loreService == null || assetIds.isEmpty())
+                ? List.of()
+                : assetIds.stream()
+                .map(aid -> {
+                    try {
+                        return loreService.detail(workId, aid);
+                    } catch (Exception ignored) {
+                        return null;
+                    }
+                })
+                .filter(e -> e != null)
+                .toList();
+
+        List<Map<String, Object>> promptDiagnostics = new ArrayList<>(episode.getShots().size());
+        for (int i = 0; i < episode.getShots().size(); i++) {
+            StoryboardShotVO s = episode.getShots().get(i);
+            String imgP = s.getImagePrompt() != null ? s.getImagePrompt().trim() : "";
+            String vidP = s.getVideoPrompt() != null ? s.getVideoPrompt().trim() : "";
+            boolean hasKeyframe = s.getTakes() != null && s.getTakes().stream()
+                    .anyMatch(t -> t != null && StringUtils.hasText(t.getImageUrl()));
+            boolean hasVideo = s.getTakes() != null && s.getTakes().stream()
+                    .anyMatch(t -> t != null && StringUtils.hasText(t.getVideoUrl()));
+            Map<String, Object> diag = new LinkedHashMap<>();
+            diag.put("shotCode", String.format("S%02d", i + 1));
+            diag.put("shotId", s.getId());
+            diag.put("hasImagePrompt", !imgP.isEmpty());
+            diag.put("hasVideoPrompt", !vidP.isEmpty());
+            diag.put("promptsDuplicated", !imgP.isEmpty() && imgP.equals(vidP));
+            diag.put("hasKeyframeTake", hasKeyframe);
+            diag.put("hasVideoTake", hasVideo);
+            diag.put("promptLang", s.getVideoConfig() != null && StringUtils.hasText(s.getVideoConfig().getPromptLang())
+                    ? s.getVideoConfig().getPromptLang()
+                    : "auto");
+            promptDiagnostics.add(diag);
+        }
 
         Map<String, Object> pack = new LinkedHashMap<>();
         pack.put("episode", episode);
@@ -830,7 +935,9 @@ public class DramaStudioMcpToolProvider implements ScribeMcpToolProvider {
         pack.put("totalDurationSec", totalDurationSec);
         pack.put("sourceChapters", sourceChapters);
         pack.put("timelineEvents", linkedTimeline);
+        pack.put("referencedLore", referencedLore);
         pack.put("castingGroups", referencedCasting);
+        pack.put("promptDiagnostics", promptDiagnostics);
         pack.put("styleBible", castingService.getStyleBible(workId));
         pack.put("characterVoices", castingService.listVoices(workId));
         if (promptService != null) {

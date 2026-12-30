@@ -154,9 +154,19 @@ public class ScribeStoryboardShot implements Serializable {
     private String sfx;
 
     /**
-     * 单镜生视频提示词
+     * 单镜首帧生图提示词（融合定妆外貌、场景材质与全剧画风圣经）
+     */
+    private String imagePrompt;
+
+    /**
+     * 单镜生视频提示词（I2V 动静分离，仅描述动作、微物理、运镜与防变形护栏）
      */
     private String videoPrompt;
+
+    /**
+     * 单镜生视频结构化控速与防漂移配置（JSON 对象）
+     */
+    private String videoConfig;
 
     /**
      * 单镜出片状态取值：draft/keyframe_ready/video_ready/approved

@@ -32,6 +32,7 @@ import {
   getCharacterPrimaryImageUrl,
 } from '../../api/casting'
 import {
+  assembleShotImagePrompt,
   assembleShotVideoPrompt,
   createStoryboardEpisode,
   deleteStoryboardEpisode,
@@ -787,12 +788,20 @@ const buildShotFromText = (params: {
     speakerId: hasDialogue ? matchedChars[0]?.id ?? null : null,
     voiceMode: hasDialogue ? 'lipsync' : 'silent',
     sfx: '',
+    imagePrompt: '',
     videoPrompt: '',
+    videoConfig: null,
     status: 'draft',
     takes: [],
     updateTime: new Date().toISOString(),
   }
 
+  shot.imagePrompt = assembleShotImagePrompt({
+    shot,
+    styleBible: styleBible.value,
+    loreMap: loreMap.value,
+    groupMap: groupMap.value,
+  })
   shot.videoPrompt = assembleShotVideoPrompt({
     shot,
     styleBible: styleBible.value,
@@ -878,7 +887,9 @@ const addBlankShot = async () => {
     speakerId: null,
     voiceMode: 'silent',
     sfx: '',
+    imagePrompt: '',
     videoPrompt: '',
+    videoConfig: null,
     status: 'draft',
     takes: [],
     updateTime: new Date().toISOString(),
@@ -993,7 +1004,7 @@ const onBatchShotGenerated = (payload: BatchKeyframeGeneratedEvent) => {
     })
     const updatedShot: StoryboardShot = {
       ...targetShot,
-      videoPrompt: targetShot.videoPrompt?.trim() ? targetShot.videoPrompt : payload.usedPrompt,
+      imagePrompt: targetShot.imagePrompt?.trim() ? targetShot.imagePrompt : payload.usedPrompt,
       status: targetShot.status === 'draft' ? 'keyframe_ready' : targetShot.status,
       takes: nextTakes,
       updateTime: new Date().toISOString(),
@@ -1083,8 +1094,8 @@ const refiningBasePrompt = computed(() => {
   const shot = refiningShot.value
   if (!shot) return ''
   return (
-    shot.videoPrompt?.trim() ||
-    assembleShotVideoPrompt({
+    shot.imagePrompt?.trim() ||
+    assembleShotImagePrompt({
       shot,
       styleBible: styleBible.value,
       loreMap: loreMap.value,

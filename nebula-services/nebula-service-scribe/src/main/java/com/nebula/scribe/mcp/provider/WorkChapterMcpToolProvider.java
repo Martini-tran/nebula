@@ -6,6 +6,7 @@ import com.nebula.scribe.dto.VolumeSaveRequest;
 import com.nebula.scribe.dto.WorkCreateRequest;
 import com.nebula.scribe.dto.WorkPageQuery;
 import com.nebula.scribe.dto.WorkUpdateRequest;
+import com.nebula.scribe.mcp.service.ChapterParagraphs;
 import com.nebula.scribe.mcp.spi.ScribeMcpInputSchema;
 import com.nebula.scribe.mcp.spi.ScribeMcpScopes;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolArgs;
@@ -18,6 +19,8 @@ import com.nebula.scribe.service.ScribeChapterService;
 import com.nebula.scribe.service.ScribeLoreService;
 import com.nebula.scribe.service.ScribeVolumeService;
 import com.nebula.scribe.service.ScribeWorkService;
+import com.nebula.scribe.vo.ChapterDetailVO;
+import com.nebula.scribe.vo.ChapterListVO;
 import com.nebula.scribe.vo.LoreEntryVO;
 import com.nebula.scribe.vo.WorkDetailVO;
 import lombok.RequiredArgsConstructor;
@@ -168,17 +171,17 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
 
                 new ScribeMcpToolSpec(
                         "get_chapter",
-                        "读取单章正文与修订号",
+                        "读取单章正文、精确段落编号与修订号",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
-                        "读取指定章节的完整纯文本正文、梗概、状态与当前 revision（乐观锁修订号）。改章前必须先调此工具获取最新 revision。",
-                        null,
+                        "读取指定章节的完整纯文本正文、精确 1-indexed 段落列表（paragraphs，供分镜 sourceParagraphs 直接准确引用）、梗概、状态、上下章导航锚点及当前 revision（乐观锁修订号）。改章前必须先调此工具获取最新 revision。",
+                        "服务端已按统一非空行规则切分 paragraphs（index 从 1 开始），请直接引用 index，不要手数换行以免错位。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("chapterId", "章节ID")
                                 .required("workId", "chapterId")
                                 .build(),
-                        args -> chapterService.detail(args.id("workId"), args.id("chapterId"))),
+                        args -> getStructuredChapterDetail(args.id("workId"), args.id("chapterId"))),
 
                 new ScribeMcpToolSpec(
                         "create_work",
@@ -295,6 +298,42 @@ public class WorkChapterMcpToolProvider implements ScribeMcpToolProvider {
                             return chapterService.save(args.id("workId"), args.id("chapterId"), req);
                         })
         );
+    }
+
+    /**
+     * 读取单章详情并附带精确 1-indexed 段落编号列表与上下章导航锚点，避免大模型数错段落或遗漏上下文
+     *
+     * @param workId    作品ID
+     * @param chapterId 章节ID
+     * @return 结构化章节视图
+     */
+    private Map<String, Object> getStructuredChapterDetail(Long workId, Long chapterId) {
+        ChapterDetailVO detail = chapterService.detail(workId, chapterId);
+        Map<String, Object> out = ChapterParagraphs.toStructuredChapter(detail);
+
+        List<ChapterListVO> toc = chapterService.list(workId);
+        if (toc != null && !toc.isEmpty()) {
+            int idx = -1;
+            for (int i = 0; i < toc.size(); i++) {
+                if (chapterId.equals(toc.get(i).getId())) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx >= 0) {
+                out.put("chapterIndex", idx + 1);
+                out.put("totalChapters", toc.size());
+                if (idx > 0) {
+                    ChapterListVO prev = toc.get(idx - 1);
+                    out.put("prevChapter", Map.of("id", String.valueOf(prev.getId()), "title", prev.getTitle() != null ? prev.getTitle() : ""));
+                }
+                if (idx + 1 < toc.size()) {
+                    ChapterListVO next = toc.get(idx + 1);
+                    out.put("nextChapter", Map.of("id", String.valueOf(next.getId()), "title", next.getTitle() != null ? next.getTitle() : ""));
+                }
+            }
+        }
+        return out;
     }
 
     /**

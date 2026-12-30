@@ -129,6 +129,58 @@ export interface ShotTake {
   createTime?: string | null
 }
 
+/** 单镜视频生成模式 */
+export type VideoGenMode = 'i2v' | 'first_last_frame' | 'v2v_depth_control'
+
+export const VIDEO_GEN_MODE_LABEL: Record<VideoGenMode, string> = {
+  i2v: '纯首帧 I2V',
+  first_last_frame: '首尾帧控速',
+  v2v_depth_control: '3D 深度图强控',
+}
+
+/** 运动速度档位 */
+export type MotionSpeed = 'very_slow' | 'slow' | 'normal'
+
+export const MOTION_SPEED_LABEL: Record<MotionSpeed, string> = {
+  very_slow: '极慢（最稳）',
+  slow: '慢速（推荐）',
+  normal: '正常',
+}
+
+/** 视频提示词语言路由 */
+export type VideoPromptLang = 'auto' | 'zh' | 'en'
+
+export const VIDEO_PROMPT_LANG_LABEL: Record<VideoPromptLang, string> = {
+  auto: '自动（欧美角色切英文）',
+  zh: '中文',
+  en: 'English（防欧变亚）',
+}
+
+/** 单镜生视频结构化控速与防漂移配置（M1） */
+export interface ShotVideoConfig {
+  mode: VideoGenMode
+  speed: MotionSpeed
+  /** 运动幅度 0.1~1.0（越低越稳） */
+  motionStrength: number
+  /** 原图忠实度 0.1~1.0（越高越贴首帧） */
+  imageFidelity: number
+  promptLang: VideoPromptLang
+  /** 极短身份/空间物理锁词，如 "the same European man" / "车轮始终紧贴轨道上方" */
+  stabilityAnchor?: string | null
+  /** 是否自动透传角色定妆正脸图作为主体参考 */
+  attachCastingRefs?: boolean
+}
+
+export const DEFAULT_SHOT_VIDEO_CONFIG: ShotVideoConfig = {
+  mode: 'i2v',
+  speed: 'slow',
+  motionStrength: 0.35,
+  imageFidelity: 0.85,
+  promptLang: 'auto',
+  stabilityAnchor: null,
+  attachCastingRefs: true,
+}
+
 /** 单个分镜镜头 */
 export interface StoryboardShot {
   id: string
@@ -168,8 +220,12 @@ export interface StoryboardShot {
   voiceMode: VoiceMode
   sfx?: string | null
 
-  /** 生视频提示词（可自动拼装也可人工微调） */
+  /** 首帧生图提示词（融合定妆外貌、场景材质与全剧画风圣经，专用于生成/精修首帧） */
+  imagePrompt?: string | null
+  /** 生视频提示词（I2V 动静分离，仅描述单动作、微物理、运镜与防变形护栏） */
   videoPrompt?: string | null
+  /** 生视频结构化控速与防漂移配置 */
+  videoConfig?: ShotVideoConfig | null
   status: ShotStatus
   /** 多版本抽卡池 */
   takes: ShotTake[]

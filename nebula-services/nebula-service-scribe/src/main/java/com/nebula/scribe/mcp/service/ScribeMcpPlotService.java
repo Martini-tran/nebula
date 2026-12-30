@@ -8,6 +8,7 @@ import com.nebula.scribe.dto.CharacterVoiceSaveRequest;
 import com.nebula.scribe.dto.LoreRelationSaveRequest;
 import com.nebula.scribe.dto.LoreSaveRequest;
 import com.nebula.scribe.dto.ShotTakeDTO;
+import com.nebula.scribe.dto.ShotVideoConfigDTO;
 import com.nebula.scribe.dto.StoryboardShotsSaveRequest;
 import com.nebula.scribe.dto.TimelineEventSaveRequest;
 import com.nebula.scribe.dto.VolumeSaveRequest;
@@ -560,6 +561,112 @@ public class ScribeMcpPlotService {
     }
 
     /**
+     * 精准更新单个分镜镜头的首帧生图提示词、图生视频提示词及控速防漂移配置（局部更新，未传字段保持原值）
+     *
+     * @param workId      作品ID
+     * @param episodeId   分镜集ID
+     * @param shotId      目标镜头ID
+     * @param imagePrompt 可选首帧生图提示词（null 表示保持不变）
+     * @param videoPrompt 可选图生视频提示词（null 表示保持不变）
+     * @param videoConfig 可选控速与防漂移配置（null 表示保持不变；传入时与原配置按非空字段合并）
+     * @return 更新后的单镜视图
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public StoryboardShotVO updateShotPrompts(Long workId,
+                                              Long episodeId,
+                                              Long shotId,
+                                              String imagePrompt,
+                                              String videoPrompt,
+                                              ShotVideoConfigDTO videoConfig) {
+        if (imagePrompt == null && videoPrompt == null && videoConfig == null) {
+            throw new BizException(HttpStatus.BAD_REQUEST, "请至少提供 imagePrompt、videoPrompt 或 videoConfig 之一");
+        }
+        List<StoryboardEpisodeVO> episodes = storyboardService.listEpisodes(workId);
+        StoryboardEpisodeVO targetEp = episodes.stream()
+                .filter(ep -> String.valueOf(episodeId).equals(ep.getId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "分镜集不存在"));
+
+        String shotIdStr = String.valueOf(shotId);
+        boolean matchedShot = false;
+        List<StoryboardShotsSaveRequest.StoryboardShotItem> nextItems = new ArrayList<>(targetEp.getShots().size());
+
+        for (StoryboardShotVO shot : targetEp.getShots()) {
+            StoryboardShotsSaveRequest.StoryboardShotItem item = toShotItem(shot);
+            if (shotIdStr.equals(shot.getId())) {
+                matchedShot = true;
+                if (imagePrompt != null) {
+                    item.setImagePrompt(imagePrompt);
+                }
+                if (videoPrompt != null) {
+                    item.setVideoPrompt(videoPrompt);
+                }
+                if (videoConfig != null) {
+                    item.setVideoConfig(mergeVideoConfig(shot.getVideoConfig(), videoConfig));
+                }
+            }
+            nextItems.add(item);
+        }
+
+        if (!matchedShot) {
+            throw new BizException(HttpStatus.NOT_FOUND, "指定分镜集下未找到镜头ID: " + shotId);
+        }
+
+        StoryboardShotsSaveRequest saveReq = new StoryboardShotsSaveRequest();
+        saveReq.setShots(nextItems);
+        StoryboardEpisodeVO updatedEp = storyboardService.saveEpisodeShots(workId, episodeId, saveReq);
+
+        log.info("MCP 单镜提示词与控速配置更新成功, workId={}, episodeId={}, shotId={}, updatedImage={}, updatedVideo={}, updatedConfig={}",
+                workId, episodeId, shotId, imagePrompt != null, videoPrompt != null, videoConfig != null);
+        return updatedEp.getShots().stream()
+                .filter(s -> shotIdStr.equals(s.getId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException(HttpStatus.NOT_FOUND, "镜头更新后读取失败"));
+    }
+
+    /**
+     * 按非空字段合并单镜视频控速配置，避免局部更新清空既有参数
+     *
+     * @param existing 原配置
+     * @param incoming 新传入增量配置
+     * @return 合并后的配置
+     */
+    private static ShotVideoConfigDTO mergeVideoConfig(ShotVideoConfigDTO existing, ShotVideoConfigDTO incoming) {
+        ShotVideoConfigDTO merged = new ShotVideoConfigDTO();
+        if (existing != null) {
+            merged.setMode(existing.getMode());
+            merged.setSpeed(existing.getSpeed());
+            merged.setMotionStrength(existing.getMotionStrength());
+            merged.setImageFidelity(existing.getImageFidelity());
+            merged.setPromptLang(existing.getPromptLang());
+            merged.setStabilityAnchor(existing.getStabilityAnchor());
+            merged.setAttachCastingRefs(existing.getAttachCastingRefs());
+        }
+        if (incoming.getMode() != null) {
+            merged.setMode(incoming.getMode());
+        }
+        if (incoming.getSpeed() != null) {
+            merged.setSpeed(incoming.getSpeed());
+        }
+        if (incoming.getMotionStrength() != null) {
+            merged.setMotionStrength(incoming.getMotionStrength());
+        }
+        if (incoming.getImageFidelity() != null) {
+            merged.setImageFidelity(incoming.getImageFidelity());
+        }
+        if (incoming.getPromptLang() != null) {
+            merged.setPromptLang(incoming.getPromptLang());
+        }
+        if (incoming.getStabilityAnchor() != null) {
+            merged.setStabilityAnchor(incoming.getStabilityAnchor());
+        }
+        if (incoming.getAttachCastingRefs() != null) {
+            merged.setAttachCastingRefs(incoming.getAttachCastingRefs());
+        }
+        return merged;
+    }
+
+    /**
      * 批量创建或按标题更新章节
      *
      * @param workId           作品ID
@@ -650,7 +757,9 @@ public class ScribeMcpPlotService {
         item.setSpeakerId(shot.getSpeakerId());
         item.setVoiceMode(shot.getVoiceMode());
         item.setSfx(shot.getSfx());
+        item.setImagePrompt(shot.getImagePrompt());
         item.setVideoPrompt(shot.getVideoPrompt());
+        item.setVideoConfig(shot.getVideoConfig());
         item.setStatus(shot.getStatus());
         item.setTakes(shot.getTakes());
         return item;

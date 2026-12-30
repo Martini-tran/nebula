@@ -7,6 +7,7 @@ import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.dto.EpisodeShotStatsDTO;
 import com.nebula.scribe.dto.ShotCharacterBindingDTO;
 import com.nebula.scribe.dto.ShotTakeDTO;
+import com.nebula.scribe.dto.ShotVideoConfigDTO;
 import com.nebula.scribe.dto.StoryboardEpisodeSaveRequest;
 import com.nebula.scribe.dto.StoryboardEpisodeUpdateRequest;
 import com.nebula.scribe.dto.StoryboardShotsSaveRequest;
@@ -560,7 +561,9 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
         entity.setSpeakerId(item.getSpeakerId());
         entity.setVoiceMode(voiceMode);
         entity.setSfx(trimToNull(item.getSfx()));
+        entity.setImagePrompt(trimToNull(item.getImagePrompt()));
         entity.setVideoPrompt(trimToNull(item.getVideoPrompt()));
+        entity.setVideoConfig(JsonLists.writeObject(normalizeVideoConfig(item.getVideoConfig())));
         entity.setStatus(status);
         entity.setTakes(JsonLists.writeObjects(takes));
         return entity;
@@ -599,7 +602,9 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
                 .set(ScribeStoryboardShot::getSpeakerId, entity.getSpeakerId())
                 .set(ScribeStoryboardShot::getVoiceMode, entity.getVoiceMode())
                 .set(ScribeStoryboardShot::getSfx, entity.getSfx())
+                .set(ScribeStoryboardShot::getImagePrompt, entity.getImagePrompt())
                 .set(ScribeStoryboardShot::getVideoPrompt, entity.getVideoPrompt())
+                .set(ScribeStoryboardShot::getVideoConfig, entity.getVideoConfig())
                 .set(ScribeStoryboardShot::getStatus, entity.getStatus())
                 .set(ScribeStoryboardShot::getTakes, entity.getTakes());
     }
@@ -776,7 +781,9 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
                 && Objects.equals(existing.getSpeakerId(), incoming.getSpeakerId())
                 && Objects.equals(existing.getVoiceMode(), incoming.getVoiceMode())
                 && Objects.equals(existing.getSfx(), incoming.getSfx())
+                && Objects.equals(existing.getImagePrompt(), incoming.getImagePrompt())
                 && Objects.equals(existing.getVideoPrompt(), incoming.getVideoPrompt())
+                && Objects.equals(existing.getVideoConfig(), incoming.getVideoConfig())
                 && Objects.equals(existing.getStatus(), incoming.getStatus())
                 && Objects.equals(existing.getTakes(), incoming.getTakes());
     }
@@ -986,7 +993,9 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
         vo.setSpeakerId(shot.getSpeakerId());
         vo.setVoiceMode(shot.getVoiceMode());
         vo.setSfx(shot.getSfx());
+        vo.setImagePrompt(shot.getImagePrompt());
         vo.setVideoPrompt(shot.getVideoPrompt());
+        vo.setVideoConfig(JsonLists.readObject(shot.getVideoConfig(), ShotVideoConfigDTO.class));
         vo.setStatus(shot.getStatus());
         vo.setTakes(rewriteDataUriTakesForDisplay(shot.getId(), JsonLists.readObjects(shot.getTakes(), TAKE_LIST)));
         vo.setUpdateTime(shot.getUpdateTime());
@@ -1037,6 +1046,38 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
         } catch (NumberFormatException ignored) {
             return null;
         }
+    }
+
+    /**
+     * 规范化单镜图生视频控速与防漂移配置（全空时返回 null 避免存冗余 JSON）
+     *
+     * @param raw 原始配置对象
+     * @return 清洗后的配置对象或 null
+     */
+    private static ShotVideoConfigDTO normalizeVideoConfig(ShotVideoConfigDTO raw) {
+        if (raw == null) {
+            return null;
+        }
+        String mode = trimToNull(raw.getMode());
+        String speed = trimToNull(raw.getSpeed());
+        String promptLang = trimToNull(raw.getPromptLang());
+        String anchor = trimToNull(raw.getStabilityAnchor());
+        Double motionStrength = raw.getMotionStrength();
+        Double imageFidelity = raw.getImageFidelity();
+        Boolean attachCastingRefs = raw.getAttachCastingRefs();
+        if (mode == null && speed == null && promptLang == null && anchor == null
+                && motionStrength == null && imageFidelity == null && attachCastingRefs == null) {
+            return null;
+        }
+        ShotVideoConfigDTO clean = new ShotVideoConfigDTO();
+        clean.setMode(mode != null ? mode : "i2v");
+        clean.setSpeed(speed != null ? speed : "slow");
+        clean.setMotionStrength(motionStrength != null ? Math.max(0.1, Math.min(1.0, motionStrength)) : 0.35);
+        clean.setImageFidelity(imageFidelity != null ? Math.max(0.1, Math.min(1.0, imageFidelity)) : 0.85);
+        clean.setPromptLang(promptLang != null ? promptLang : "auto");
+        clean.setStabilityAnchor(anchor);
+        clean.setAttachCastingRefs(attachCastingRefs != null ? attachCastingRefs : Boolean.TRUE);
+        return clean;
     }
 
     /**

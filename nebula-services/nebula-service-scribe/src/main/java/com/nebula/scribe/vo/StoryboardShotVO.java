@@ -2,6 +2,7 @@ package com.nebula.scribe.vo;
 
 import com.nebula.scribe.dto.ShotCharacterBindingDTO;
 import com.nebula.scribe.dto.ShotTakeDTO;
+import com.nebula.scribe.dto.ShotVideoConfigDTO;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -134,9 +135,19 @@ public class StoryboardShotVO {
     private String sfx;
 
     /**
-     * 单镜生视频提示词
+     * 单镜首帧生图提示词（融合定妆外貌、场景材质与画风圣经）
+     */
+    private String imagePrompt;
+
+    /**
+     * 单镜生视频提示词（I2V 动静分离）
      */
     private String videoPrompt;
+
+    /**
+     * 单镜生视频结构化控速与防漂移配置
+     */
+    private ShotVideoConfigDTO videoConfig;
 
     /**
      * 单镜出片状态编码

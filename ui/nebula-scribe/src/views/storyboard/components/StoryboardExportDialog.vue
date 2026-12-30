@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { ElButton, ElDialog, ElMessage, ElSegmented } from 'element-plus'
 import {
+  assembleShotImagePrompt,
   assembleShotVideoPrompt,
   buildEpisodeSrt,
   formatShotCode,
@@ -71,7 +72,15 @@ const pipelineManifest = computed(() => {
         const startSec = cursor
         cursor += shot.durationSec
         const selectedTake = getSelectedTake(shot)
-        const prompt =
+        const imagePrompt =
+          shot.imagePrompt?.trim() ||
+          assembleShotImagePrompt({
+            shot,
+            styleBible: props.styleBible,
+            loreMap: loreMap.value,
+            groupMap: groupMap.value,
+          })
+        const videoPrompt =
           shot.videoPrompt?.trim() ||
           assembleShotVideoPrompt({
             shot,
@@ -98,7 +107,10 @@ const pipelineManifest = computed(() => {
           speaker: shot.speakerId ? loreMap.value.get(String(shot.speakerId))?.name ?? '' : '',
           dialogue: shot.dialogue ?? '',
           sfx: shot.sfx ?? '',
-          assembledPrompt: prompt,
+          imagePrompt,
+          videoPrompt,
+          videoConfig: shot.videoConfig ?? null,
+          assembledPrompt: videoPrompt,
           selectedKeyframeUrl: selectedTake?.imageUrl ?? null,
           characterReferences: shot.characterBindings.map((b) => {
             const grp = b.groupId ? groupMap.value.get(b.groupId) : undefined

@@ -196,4 +196,37 @@ public final class JsonLists {
             return Collections.emptyList();
         }
     }
+
+    /**
+     * 序列化单个对象为 JSON 文本，空对象返回 null
+     *
+     * @param value 待序列化对象
+     * @return JSON 文本或 null
+     */
+    public static String writeObject(Object value) {
+        if (value == null) {
+            return null;
+        }
+        return JSON.writeValueAsString(value);
+    }
+
+    /**
+     * 按目标类型反序列化单个 JSON 对象，解析失败按 null 降级处理
+     *
+     * @param json JSON 对象文本
+     * @param type 目标类型
+     * @param <T>  返回值类型
+     * @return 解析结果或 null
+     */
+    public static <T> T readObject(String json, Class<T> type) {
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        try {
+            return JSON.readValue(json, type);
+        } catch (JacksonException e) {
+            log.warn("JSON 对象字段解析失败，按空处理");
+            return null;
+        }
+    }
 }

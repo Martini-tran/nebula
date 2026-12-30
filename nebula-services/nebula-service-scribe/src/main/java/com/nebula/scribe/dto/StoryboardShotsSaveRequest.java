@@ -163,10 +163,22 @@ public class StoryboardShotsSaveRequest {
         private String sfx;
 
         /**
-         * 单镜生视频提示词
+         * 单镜首帧生图提示词（融合定妆外貌、场景材质与画风圣经）
+         */
+        @Size(max = 6000, message = "生图提示词过长")
+        private String imagePrompt;
+
+        /**
+         * 单镜生视频提示词（I2V 动静分离）
          */
         @Size(max = 6000, message = "生视频提示词过长")
         private String videoPrompt;
+
+        /**
+         * 单镜生视频结构化控速与防漂移配置
+         */
+        @Valid
+        private ShotVideoConfigDTO videoConfig;
 
         /**
          * 单镜出片状态编码
