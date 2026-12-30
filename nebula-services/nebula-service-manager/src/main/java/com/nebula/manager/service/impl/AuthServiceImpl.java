@@ -223,7 +223,7 @@ public class AuthServiceImpl implements AuthService {
         if (roleMapper == null || userRoleMapper == null || userId == null) {
             return;
         }
-        String configuredCode = configService.getString(
+        String configuredCode = configService.getOrDefault(
                 ManagerConfigKeys.REGISTER_DEFAULT_ROLE_CODE,
                 ManagerConfigKeys.DEFAULT_REGISTER_ROLE_CODE);
         String roleCode = notBlank(configuredCode)
