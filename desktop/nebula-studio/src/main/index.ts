@@ -87,11 +87,11 @@ async function createWorkspaceWindow(workspace: WorkspaceApp): Promise<BrowserWi
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0f172a',
-      symbolColor: '#e2e8f0',
+      color: '#fafafa',
+      symbolColor: '#3f3f46',
       height: 36,
     },
-    backgroundColor: '#0f172a',
+    backgroundColor: '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

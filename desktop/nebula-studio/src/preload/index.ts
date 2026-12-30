@@ -85,8 +85,8 @@ function mountUnifiedTitlebar(): void {
       right: 0;
       height: 36px;
       z-index: 2147483640;
-      background: #0f172a;
-      color: #e2e8f0;
+      background: #fafafa;
+      color: #3f3f46;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -95,7 +95,7 @@ function mountUnifiedTitlebar(): void {
       font-size: 12px;
       user-select: none;
       -webkit-app-region: drag;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      border-bottom: 1px solid #e4e4e7;
       box-sizing: border-box;
     }
     #nebula-desktop-titlebar .nb-left {
@@ -109,15 +109,15 @@ function mountUnifiedTitlebar(): void {
       align-items: center;
       gap: 7px;
       font-weight: 600;
-      color: #f8fafc;
-      letter-spacing: 0.2px;
+      color: #18181b;
+      letter-spacing: 0.1px;
       white-space: nowrap;
     }
     #nebula-desktop-titlebar .nb-tabs {
       display: flex;
       align-items: center;
-      gap: 4px;
-      background: rgba(30, 41, 59, 0.9);
+      gap: 2px;
+      background: #f0f0f2;
       padding: 2px;
       border-radius: 7px;
       -webkit-app-region: no-drag;
@@ -125,7 +125,7 @@ function mountUnifiedTitlebar(): void {
     #nebula-desktop-titlebar .nb-tab {
       border: none;
       background: transparent;
-      color: #94a3b8;
+      color: #71717a;
       padding: 3px 10px;
       border-radius: 5px;
       font-size: 12px;
@@ -133,13 +133,13 @@ function mountUnifiedTitlebar(): void {
       transition: all 0.15s ease;
     }
     #nebula-desktop-titlebar .nb-tab:hover {
-      color: #f1f5f9;
-      background: rgba(51, 65, 85, 0.7);
+      color: #18181b;
     }
     #nebula-desktop-titlebar .nb-tab.active {
-      color: #ffffff;
-      background: #4f46e5;
+      color: #18181b;
+      background: #ffffff;
       font-weight: 500;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
     }
     #nebula-desktop-titlebar .nb-actions {
       display: flex;
@@ -148,18 +148,19 @@ function mountUnifiedTitlebar(): void {
       -webkit-app-region: no-drag;
     }
     #nebula-desktop-titlebar .nb-btn {
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      background: rgba(30, 41, 59, 0.7);
-      color: #cbd5e1;
-      padding: 2px 8px;
+      border: 1px solid #e4e4e7;
+      background: #ffffff;
+      color: #52525b;
+      padding: 2px 9px;
       border-radius: 5px;
       font-size: 11px;
       cursor: pointer;
+      transition: all 0.15s ease;
     }
     #nebula-desktop-titlebar .nb-btn:hover {
-      color: #ffffff;
-      border-color: rgba(129, 140, 248, 0.7);
-      background: rgba(79, 70, 229, 0.35);
+      color: #18181b;
+      border-color: #d4d4d8;
+      background: #f4f4f5;
     }
     :root {
       --nebula-titlebar-height: 36px;
@@ -177,6 +178,26 @@ function mountUnifiedTitlebar(): void {
       height: calc(100vh - 36px) !important;
       overflow: auto;
     }
+    /* 全局极简细滚动条（去掉 Windows 默认粗灰滚动条与上下箭头） */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(113, 113, 122, 0.25);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(113, 113, 122, 0.45);
+    }
   `
   document.head.appendChild(style)
 
@@ -186,8 +207,8 @@ function mountUnifiedTitlebar(): void {
     <div class="nb-left">
       <div class="nb-brand">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-          <rect width="24" height="24" rx="6" fill="#4f46e5"/>
-          <path d="M12 4.5L14.1 9.9L19.5 12L14.1 14.1L12 19.5L9.9 14.1L4.5 12L9.9 9.9L12 4.5Z" fill="#ffffff"/>
+          <rect width="24" height="24" rx="6" fill="#18181b"/>
+          <path d="M12 4.5L14.1 9.9L19.5 12L14.1 14.1L12 19.5L9.9 14.1L4.5 12L9.9 9.9L12 4.5Z" fill="#fafafa"/>
         </svg>
         <span>Nebula Studio</span>
       </div>

@@ -1,9 +1,9 @@
 <template>
   <el-container
-    class="bg-[#f5f7fb] overflow-hidden"
+    class="bg-[#fafafa] overflow-hidden"
     style="height: calc(100vh - var(--nebula-titlebar-height, 0px))"
   >
-    <el-aside width="228px" class="bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden">
+    <el-aside width="228px" class="bg-white border-r border-zinc-200 flex flex-col h-full overflow-hidden">
       <div class="px-5 py-5 border-b border-slate-100">
         <div class="text-base font-bold text-slate-900 tracking-tight">Nebula Commerce</div>
         <div class="text-xs text-slate-500 mt-1">电商带货视频工业化工作台</div>
@@ -38,11 +38,11 @@
     </el-aside>
 
     <el-container class="min-w-0">
-      <el-header height="56px" class="bg-white border-b border-slate-200 flex items-center justify-between px-6">
-        <div class="font-semibold text-slate-800">{{ route.meta.title || '工作台' }}</div>
-        <div class="flex items-center gap-3 text-xs text-slate-500">
-          <el-tag type="success" effect="plain" size="small">E1~E5 电商闸门已就绪</el-tag>
-          <el-tag type="warning" effect="plain" size="small">9:16 安全区护栏</el-tag>
+      <el-header height="52px" class="bg-white border-b border-zinc-200 flex items-center justify-between px-6">
+        <div class="font-semibold text-zinc-900 text-sm">{{ route.meta.title || '工作台' }}</div>
+        <div class="flex items-center gap-2 text-xs text-zinc-500">
+          <el-tag type="info" effect="plain" size="small">E1~E5 质量闸门</el-tag>
+          <el-tag type="info" effect="plain" size="small">9:16 安全区护栏</el-tag>
         </div>
       </el-header>
 

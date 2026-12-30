@@ -717,13 +717,20 @@ const onLogout = async () => {
   letter-spacing: 0.02em;
 }
 
-/* 中间独立滚动容器，防止菜单过多挤压底部账号区 */
+/* 中间独立滚动容器，隐藏系统粗滚动条，保留滚轮平滑滚动 */
 .aside__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 2px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.aside__body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .aside__primary {
