@@ -6,6 +6,8 @@ import type {
   CaptchaType,
   LoginRequest,
   LoginResult,
+  RegisterRequest,
+  RegisterResult,
   TrustedLoginRequest,
 } from '../types/auth'
 
@@ -42,6 +44,21 @@ export const login = (body: LoginRequest) => {
     return delay(buildMockLoginResult(body.username || 'demo', Boolean(body.trustDevice)), 180)
   }
   return post<LoginResult>(`${BASE}/auth/login`, body)
+}
+
+/** 自助注册新账号（服务端强制校验滑块并自动分配 scribe 创作者角色）。 */
+export const register = (body: RegisterRequest) => {
+  if (useMockFor('auth')) {
+    return delay(
+      {
+        userId: 1001,
+        username: body.username || 'demo',
+        nickname: body.nickname || body.username || '新作者',
+      } as RegisterResult,
+      180,
+    )
+  }
+  return post<RegisterResult>(`${BASE}/auth/register`, body)
 }
 
 /** 受信任设备无感自动续登。 */

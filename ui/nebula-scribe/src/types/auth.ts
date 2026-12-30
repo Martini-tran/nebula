@@ -21,6 +21,22 @@ export interface LoginRequest {
   trustedDeviceToken?: string
 }
 
+/** 自助注册入参（强制滑块验证，服务端自动分配 scribe 普通创作者角色）。 */
+export interface RegisterRequest {
+  username: string
+  password: string
+  nickname?: string
+  captchaType: CaptchaType
+  captchaVerifyToken: string
+}
+
+/** 自助注册返回。 */
+export interface RegisterResult {
+  userId: number | string
+  username: string
+  nickname?: string | null
+}
+
 /** 受信任设备自动续登 / 登出吊销入参。 */
 export interface TrustedLoginRequest {
   deviceId: string

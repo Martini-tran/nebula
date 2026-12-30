@@ -23,9 +23,18 @@ public final class ManagerConfigKeys {
     public static final String REGISTER_ENABLED = "auth.register.enabled";
     /**
      * 注册功能默认状态
-     * 默认情况下禁用注册功能
+     * 默认开放注册（可通过 sys_config 动态关闭）
      */
-    public static final boolean DEFAULT_REGISTER_ENABLED = false;
+    public static final boolean DEFAULT_REGISTER_ENABLED = true;
+
+    /**
+     * 新用户注册默认分配的角色编码配置键
+     */
+    public static final String REGISTER_DEFAULT_ROLE_CODE = "auth.register.default.role.code";
+    /**
+     * 新用户注册默认角色编码（仅授予写作台创作者权限，严禁默认赋予管理员角色）
+     */
+    public static final String DEFAULT_REGISTER_ROLE_CODE = "scribe";
 
     /**
      * 用户名最小长度配置键

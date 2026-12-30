@@ -10,6 +10,7 @@ import {
   ElForm,
   ElFormItem,
   ElInput,
+  ElMessage,
   ElSegmented,
   ElTag,
   ElTooltip,
@@ -17,7 +18,7 @@ import {
   type FormRules,
   type InputInstance,
 } from 'element-plus'
-import { buildMockLoginResult, login } from '../../api/auth'
+import { buildMockLoginResult, login, register } from '../../api/auth'
 import { isMockMode, setMockMode } from '../../api/mock'
 import BrandMark from '../../components/BrandMark.vue'
 import SliderCaptcha from '../../components/SliderCaptcha.vue'
@@ -40,9 +41,18 @@ const formRef = ref<FormInstance>()
 const usernameInputRef = ref<InputInstance>()
 const passwordInputRef = ref<InputInstance>()
 
+type AuthMode = 'login' | 'register'
+const authMode = ref<AuthMode>(route.query.mode === 'register' ? 'register' : 'login')
+const authModeOptions = [
+  { label: '登录', value: 'login' },
+  { label: '注册新账号', value: 'register' },
+]
+
 const form = reactive({
   username: '',
+  nickname: '',
   password: '',
+  confirmPassword: '',
 })
 
 const readTrustPref = (): boolean => {
@@ -63,8 +73,57 @@ const submitting = ref(false)
 const errorMessage = ref('')
 
 const rules: FormRules<typeof form> = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    {
+      validator: (_rule, value: string, cb) => {
+        if (authMode.value === 'register' && value && (value.trim().length < 4 || value.trim().length > 32)) {
+          cb(new Error('用户名长度需在 4~32 个字符之间'))
+          return
+        }
+        cb()
+      },
+      trigger: 'blur',
+    },
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    {
+      validator: (_rule, value: string, cb) => {
+        if (authMode.value === 'register' && value && (value.length < 6 || value.length > 64)) {
+          cb(new Error('密码长度需在 6~64 个字符之间'))
+          return
+        }
+        cb()
+      },
+      trigger: 'blur',
+    },
+  ],
+  confirmPassword: [
+    {
+      validator: (_rule, value: string, cb) => {
+        if (authMode.value !== 'register') {
+          cb()
+          return
+        }
+        if (!value) {
+          cb(new Error('请再次输入密码'))
+          return
+        }
+        if (value !== form.password) {
+          cb(new Error('两次输入的密码不一致'))
+          return
+        }
+        cb()
+      },
+      trigger: 'blur',
+    },
+  ],
+}
+
+const switchAuthMode = () => {
+  errorMessage.value = ''
+  formRef.value?.clearValidate()
 }
 
 const themeOptions = THEME_PRESETS.map((item) => ({
@@ -126,6 +185,29 @@ const executeLogin = async (captcha?: { captchaType: CaptchaType; verifyToken: s
   }
 }
 
+const executeRegister = async (captcha: { captchaType: CaptchaType; verifyToken: string }) => {
+  submitting.value = true
+  try {
+    const trimmedUsername = form.username.trim()
+    await register({
+      username: trimmedUsername,
+      nickname: form.nickname.trim() || undefined,
+      password: form.password,
+      captchaType: captcha.captchaType,
+      captchaVerifyToken: captcha.verifyToken,
+    })
+    captchaOpen.value = false
+    ElMessage.success('注册成功，正在为你登录写作台…')
+    // 注册成功后直接免密复用刚提交的账号密码登录
+    await executeLogin()
+  } catch (error) {
+    captchaOpen.value = false
+    errorMessage.value = error instanceof Error ? error.message : '注册失败，请检查输入信息后重试'
+  } finally {
+    submitting.value = false
+  }
+}
+
 const submit = async () => {
   errorMessage.value = ''
   if (submitting.value || !formRef.value) {
@@ -136,12 +218,24 @@ const submit = async () => {
     return
   }
   persistLoginPreferences(form.username.trim())
+  if (authMode.value === 'register') {
+    if (isMockMode.value) {
+      await executeRegister({ captchaType: 'blockPuzzle', verifyToken: 'mock' })
+      return
+    }
+    captchaOpen.value = true
+    return
+  }
   await executeLogin()
 }
 
-/** 风控触发的拼图验证通过后携一次性 verifyToken 完成登录 */
+/** 滑块验证通过后按当前模式执行登录或注册 */
 const onCaptchaPassed = async (payload: { captchaType: CaptchaType; verifyToken: string }) => {
   errorMessage.value = ''
+  if (authMode.value === 'register') {
+    await executeRegister(payload)
+    return
+  }
   await executeLogin(payload)
 }
 
@@ -249,19 +343,34 @@ onMounted(() => {
 
             <figcaption class="manuscript-sheet__footer">
               <span>支持浅色 / 护眼纸张 / 暮夜三主题</span>
-              <span>开放 37 项 MCP 工具直连本地 AI</span>
+              <span>开放 24 项意图级 MCP 工具直连本地 AI</span>
             </figcaption>
           </figure>
         </aside>
 
-        <section class="auth-pane" aria-label="账号登录">
+        <section class="auth-pane" aria-label="账号登录与注册">
           <div class="auth-card">
             <header class="auth-card__head">
               <div class="auth-card__title-row">
-                <h2 class="auth-card__title">欢迎回到书桌</h2>
+                <h2 class="auth-card__title">
+                  {{ authMode === 'register' ? '创建你的创作账号' : '欢迎回到书桌' }}
+                </h2>
                 <ElTag v-if="isMockMode" size="small" type="warning" effect="light">Mock 模式</ElTag>
               </div>
-              <p class="auth-card__subtitle">使用 Nebula 账号登录，继续你的长篇创作与分镜编排。</p>
+              <p class="auth-card__subtitle">
+                {{
+                  authMode === 'register'
+                    ? '免费注册 Nebula Scribe 创作者账号，数据独立隔离，开箱即用写作与短剧分镜。'
+                    : '使用 Nebula 账号登录，继续你的长篇创作与分镜编排。'
+                }}
+              </p>
+              <ElSegmented
+                v-model="authMode"
+                :options="authModeOptions"
+                block
+                style="margin-top: 0.75rem"
+                @change="switchAuthMode"
+              />
             </header>
 
             <ElForm
@@ -292,16 +401,25 @@ onMounted(() => {
                 </ElInput>
               </ElFormItem>
 
-              <ElFormItem label="密码" prop="password">
+              <ElFormItem v-if="authMode === 'register'" label="笔名 / 昵称（可选）" prop="nickname">
+                <ElInput
+                  v-model="form.nickname"
+                  size="large"
+                  placeholder="展示在写作台的作者名（留空默认同用户名）"
+                  clearable
+                />
+              </ElFormItem>
+
+              <ElFormItem :label="authMode === 'register' ? '设置密码（6~64 位）' : '密码'" prop="password">
                 <ElInput
                   ref="passwordInputRef"
                   v-model="form.password"
                   type="password"
                   size="large"
-                  placeholder="请输入登录密码"
-                  autocomplete="current-password"
+                  :placeholder="authMode === 'register' ? '请设置 6~64 位登录密码' : '请输入登录密码'"
+                  :autocomplete="authMode === 'register' ? 'new-password' : 'current-password'"
                   show-password
-                  @keyup.enter="submit"
+                  @keyup.enter="authMode === 'login' && submit()"
                 >
                   <template #prefix>
                     <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -312,6 +430,18 @@ onMounted(() => {
                 </ElInput>
               </ElFormItem>
 
+              <ElFormItem v-if="authMode === 'register'" label="确认密码" prop="confirmPassword">
+                <ElInput
+                  v-model="form.confirmPassword"
+                  type="password"
+                  size="large"
+                  placeholder="请再次输入密码"
+                  autocomplete="new-password"
+                  show-password
+                  @keyup.enter="submit"
+                />
+              </ElFormItem>
+
               <div class="auth-form__meta">
                 <div class="auth-form__checks">
                   <ElTooltip
@@ -320,10 +450,16 @@ onMounted(() => {
                   >
                     <ElCheckbox v-model="trustDevice">信任此设备（30 天免重复登录）</ElCheckbox>
                   </ElTooltip>
-                  <ElCheckbox v-model="rememberUsername">记住用户名</ElCheckbox>
+                  <ElCheckbox v-if="authMode === 'login'" v-model="rememberUsername">记住用户名</ElCheckbox>
                 </div>
                 <span class="auth-form__security-hint">
-                  {{ isMockMode ? '离线体验模式免验证码' : '常规登录免验证码，异常输错时自动启用滑块校验' }}
+                  {{
+                    isMockMode
+                      ? '离线体验模式免验证码'
+                      : authMode === 'register'
+                        ? '注册需完成一次滑块安全验证，默认授予 Scribe 创作者角色'
+                        : '常规登录免验证码，异常输错时自动启用滑块校验'
+                  }}
                 </span>
               </div>
 
@@ -343,7 +479,17 @@ onMounted(() => {
                 :loading="submitting"
                 class="auth-form__submit"
               >
-                {{ submitting ? '正在进入工作台…' : isMockMode ? '使用 Mock 模式登录' : '登录工作台' }}
+                {{
+                  submitting
+                    ? authMode === 'register'
+                      ? '正在创建账号…'
+                      : '正在进入工作台…'
+                    : authMode === 'register'
+                      ? '完成滑块验证并注册'
+                      : isMockMode
+                        ? '使用 Mock 模式登录'
+                        : '登录工作台'
+                }}
               </ElButton>
             </ElForm>
 

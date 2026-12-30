@@ -12,16 +12,22 @@ import com.nebula.manager.dto.LoginRequest;
 import com.nebula.manager.dto.RegisterRequest;
 import com.nebula.manager.dto.TrustedLoginRequest;
 import com.nebula.manager.enums.ManagerResultCode;
+import com.nebula.manager.mapper.SysRoleMapper;
 import com.nebula.manager.mapper.SysUserMapper;
+import com.nebula.manager.mapper.SysUserRoleMapper;
 import com.nebula.manager.service.AuthService;
 import com.nebula.manager.vo.LoginResponse;
+import com.nebula.system.entity.SysRole;
 import com.nebula.system.entity.SysUser;
+import com.nebula.system.entity.SysUserRole;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -106,33 +112,62 @@ public class AuthServiceImpl implements AuthService {
     private final RedisUtils redisUtils;
 
     /**
-     * 构造函数注入依赖
+     * 角色数据访问层（注册时查询默认创作者角色）
+     */
+    private final SysRoleMapper roleMapper;
+
+    /**
+     * 用户-角色关联数据访问层（注册时绑定默认创作者角色）
+     */
+    private final SysUserRoleMapper userRoleMapper;
+
+    /**
+     * 构造函数注入依赖（Spring 自动装配入口）
      *
      * @param userMapper      用户数据访问层
      * @param configService   系统配置服务
      * @param captchaService  验证码服务
      * @param passwordEncoder 密码编码器
      * @param redisUtils      Redis 工具
+     * @param roleMapper      角色数据访问层
+     * @param userRoleMapper  用户角色关联数据访问层
+     */
+    @Autowired
+    public AuthServiceImpl(SysUserMapper userMapper,
+                           SysConfigService configService,
+                           CaptchaService captchaService,
+                           PasswordEncoder passwordEncoder,
+                           RedisUtils redisUtils,
+                           SysRoleMapper roleMapper,
+                           SysUserRoleMapper userRoleMapper) {
+        this.userMapper = userMapper;
+        this.configService = configService;
+        this.captchaService = captchaService;
+        this.passwordEncoder = passwordEncoder;
+        this.redisUtils = redisUtils;
+        this.roleMapper = roleMapper;
+        this.userRoleMapper = userRoleMapper;
+    }
+
+    /**
+     * 兼容构造器（供不依赖角色表的既有单元测试使用）
      */
     public AuthServiceImpl(SysUserMapper userMapper,
                            SysConfigService configService,
                            CaptchaService captchaService,
                            PasswordEncoder passwordEncoder,
                            RedisUtils redisUtils) {
-        this.userMapper = userMapper;
-        this.configService = configService;
-        this.captchaService = captchaService;
-        this.passwordEncoder = passwordEncoder;
-        this.redisUtils = redisUtils;
+        this(userMapper, configService, captchaService, passwordEncoder, redisUtils, null, null);
     }
 
     /**
-     * 用户注册实现方法（注册仍强制校验滑块验证码防止批量机刷）
+     * 用户注册实现方法（注册强制校验滑块验证码防止批量机刷，并自动绑定默认普通创作者角色）
      *
      * @param req 注册请求对象，包含用户名、密码等注册信息
      * @return 创建成功的用户实体对象
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public SysUser register(RegisterRequest req) {
         log.info("用户注册请求, username={}", req.getUsername());
 
@@ -172,10 +207,51 @@ public class AuthServiceImpl implements AuthService {
         user.setStatus(1);
 
         userMapper.insert(user);
+        assignDefaultRegisterRole(user.getId());
         log.info("用户注册成功, userId={}", user.getId());
 
         user.setPassword(null);
         return user;
+    }
+
+    /**
+     * 为自助注册的新用户绑定默认普通角色（默认 scribe，硬拦截管理员/超管角色以防越权）
+     *
+     * @param userId 新建用户 ID
+     */
+    private void assignDefaultRegisterRole(Long userId) {
+        if (roleMapper == null || userRoleMapper == null || userId == null) {
+            return;
+        }
+        String configuredCode = configService.getString(
+                ManagerConfigKeys.REGISTER_DEFAULT_ROLE_CODE,
+                ManagerConfigKeys.DEFAULT_REGISTER_ROLE_CODE);
+        String roleCode = notBlank(configuredCode)
+                ? configuredCode.trim()
+                : ManagerConfigKeys.DEFAULT_REGISTER_ROLE_CODE;
+
+        // 安全红线：自助注册严禁分配任何管理员/超管角色
+        String lower = roleCode.toLowerCase(Locale.ROOT);
+        if ("super_admin".equals(lower) || "admin".equals(lower)) {
+            log.error("拒绝为自助注册用户分配高危角色, roleCode={}, 已强制回退为 {}",
+                    roleCode, ManagerConfigKeys.DEFAULT_REGISTER_ROLE_CODE);
+            roleCode = ManagerConfigKeys.DEFAULT_REGISTER_ROLE_CODE;
+        }
+
+        SysRole role = roleMapper.selectOne(new QueryWrapper<SysRole>()
+                .eq("role_code", roleCode)
+                .eq("status", 1)
+                .last("LIMIT 1"));
+        if (role == null) {
+            log.warn("未找到启用的默认注册角色, roleCode={}, userId={}", roleCode, userId);
+            return;
+        }
+
+        SysUserRole rel = new SysUserRole();
+        rel.setUserId(userId);
+        rel.setRoleId(role.getId());
+        userRoleMapper.insert(rel);
+        log.info("已为新注册用户绑定默认角色, userId={}, roleCode={}, roleId={}", userId, roleCode, role.getId());
     }
 
     /**
