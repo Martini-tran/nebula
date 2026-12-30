@@ -33,6 +33,12 @@ const router = createRouter({
           component: () => import('../views/ComplianceView.vue'),
           meta: { title: '广告法合规体检' },
         },
+        {
+          path: 'local-studio',
+          name: 'LocalStudio',
+          component: () => import('../views/LocalStudioView.vue'),
+          meta: { title: '桌面本地工作站' },
+        },
       ],
     },
   ],

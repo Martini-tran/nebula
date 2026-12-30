@@ -23,6 +23,9 @@
         <el-menu-item index="/compliance">
           <span>广告法合规体检</span>
         </el-menu-item>
+        <el-menu-item index="/local-studio">
+          <span>桌面本地工作站</span>
+        </el-menu-item>
       </el-menu>
 
       <div class="p-4 border-t border-slate-100 text-xs text-slate-400">
