@@ -15,6 +15,7 @@ import { logout as logoutApi } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
 import { THEME_PRESETS, type ThemeMode } from '../utils/theme'
+import { getDesktopBridge } from '../utils/desktopBridge'
 import {
   resolveWorkType,
   WORK_TYPE_SHORT_LABEL,
@@ -136,7 +137,9 @@ const navGroups: WorkspaceNavGroup[] = [
       { label: '制片技能', href: '/skills', icon: 'lucide:book-open-check' },
       { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
       { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
-      { label: '桌面工作站', href: '/local-studio', icon: 'lucide:monitor-play' },
+      ...(getDesktopBridge()
+        ? [{ label: '桌面工作站', href: '/local-studio', icon: 'lucide:monitor-play' }]
+        : []),
     ],
   },
 ]

@@ -7,6 +7,10 @@ import { product } from '../../../data/product'
 
 const router = useRouter()
 
+function scrollToDesktopDownload() {
+  document.getElementById('desktop-download')?.scrollIntoView({ behavior: 'smooth' })
+}
+
 type ShowcaseMode = 'video' | 'writing'
 const showcaseMode = ref<ShowcaseMode>('video')
 
@@ -76,6 +80,10 @@ const demoShots = [
           <ElButton size="large" text @click="router.push('/mcp-guide')">
             <Icon icon="lucide:plug-zap" class="hero__btn-icon" />
             接入 MCP
+          </ElButton>
+          <ElButton size="large" text @click="scrollToDesktopDownload">
+            <Icon icon="lucide:monitor-down" class="hero__btn-icon" />
+            下载桌面端
           </ElButton>
         </div>
       </div>
