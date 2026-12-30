@@ -1,0 +1,92 @@
+server:
+  port: 8086
+  servlet:
+    context-path: /commerce
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 105MB
+  application:
+    name: nebula-service-commerce
+  config:
+    import:
+      - optional:classpath:nebula-commerce-local.yml
+      - optional:file:./nebula-commerce-local.yml
+      - optional:file:./nebula-services/nebula-service-commerce/nebula-commerce-local.yml
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:13306}/${MYSQL_DATABASE:nebula}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USERNAME:nebula}
+    password: ${MYSQL_PASSWORD:$8mKpL9#qR2&xVwN4@yT}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:16379}
+      password: ${REDIS_PASSWORD:N3bula_Redis@2026#K8xP}
+      database: 0
+      timeout: 5s
+
+nebula:
+  redis:
+    namespace: nebula
+  security:
+    api-key:
+      secret: ${API_KEY_SECRET:${AI_PROFILE_SECRET:nebula-ai-profile-default-secret}}
+  ai:
+    enabled: ${COMMERCE_AI_ENABLED:${AI_ENABLED:false}}
+    provider: ${COMMERCE_AI_PROVIDER:${AI_PROVIDER:openai}}
+    openai:
+      provider: ${COMMERCE_AI_PROVIDER:${AI_PROVIDER:openai}}
+      base-url: ${COMMERCE_AI_BASE_URL:${AI_BASE_URL:https://www.geek2api.com/v1}}
+      api-key: ${COMMERCE_AI_API_KEY:${AI_API_KEY:}}
+      model: ${COMMERCE_AI_MODEL:${AI_MODEL:gpt-6.2-sol}}
+      temperature: ${COMMERCE_AI_TEMPERATURE:0.7}
+      max-tokens: ${COMMERCE_AI_MAX_TOKENS:4096}
+      timeout-ms: ${COMMERCE_AI_TIMEOUT_MS:120000}
+  minio:
+    enabled: ${COMMERCE_MINIO_ENABLED:true}
+    endpoint: ${MINIO_ENDPOINT:127.0.0.1:9000}
+    access-key: ${MINIO_ACCESS_KEY:nebulaadmin}
+    secret-key: ${MINIO_SECRET_KEY:N3bula_MinIO@2026#K7qL9xP4vT}
+    default-bucket: ${MINIO_PUBLIC_BUCKET:public}
+    use-ssl: false
+    region: ${MINIO_REGION:us-east-1}
+    connect-timeout-ms: 10000
+    write-timeout-ms: 300000
+    read-timeout-ms: 300000
+    buckets:
+      public:
+        bucket-name: ${MINIO_PUBLIC_BUCKET:public}
+        domain: ${MINIO_PUBLIC_DOMAIN:}
+        auto-create: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+sa-token:
+  token-name: Authorization
+  timeout: 2592000
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: true
+
+logging:
+  level:
+    root: INFO
+    com.nebula: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

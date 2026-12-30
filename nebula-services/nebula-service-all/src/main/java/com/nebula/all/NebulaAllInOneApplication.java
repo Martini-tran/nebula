@@ -3,6 +3,7 @@ package com.nebula.all;
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.stp.StpInterface;
 import com.nebula.blog.BlogApplication;
+import com.nebula.commerce.CommerceApplication;
 import com.nebula.forge.ForgeApplication;
 import com.nebula.manager.ManagerApplication;
 import com.nebula.scribe.ScribeApplication;
@@ -66,6 +67,7 @@ public final class NebulaAllInOneApplication {
         register(new Service("space", SpaceApplication.class, SpaceApplication.CONFIG_NAME));
         register(new Service("forge", ForgeApplication.class, ForgeApplication.CONFIG_NAME));
         register(new Service("scribe", ScribeApplication.class, ScribeApplication.CONFIG_NAME));
+        register(new Service("commerce", CommerceApplication.class, CommerceApplication.CONFIG_NAME));
     }
 
     private static void register(Service service) {

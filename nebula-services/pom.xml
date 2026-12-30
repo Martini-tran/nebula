@@ -21,7 +21,8 @@
         <module>nebula-service-space</module>
         <module>nebula-service-forge</module>
         <module>nebula-service-scribe</module>
-        <!-- 单进程聚合启动器：把上面 4 个业务服务合并到一个 JVM 运行，降低部署成本（不含 gateway） -->
+        <module>nebula-service-commerce</module>
+        <!-- 单进程聚合启动器：把上面业务服务合并到一个 JVM 运行，降低部署成本（不含 gateway） -->
         <module>nebula-service-all</module>
     </modules>
 </project>
