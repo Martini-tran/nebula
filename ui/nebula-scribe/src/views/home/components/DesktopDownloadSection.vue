@@ -1,8 +1,22 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { Icon } from '@iconify/vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElMessage, ElTag } from 'element-plus'
 
-const RELEASES_URL = 'https://gitee.com/forwardable/nebula/releases'
+interface DesktopReleaseManifest {
+  version: string
+  releaseDate?: string
+  notes?: string
+  windowsUrl?: string
+  windowsSize?: string
+  macUrl?: string
+  macSize?: string
+}
+
+const MANIFEST_URL = 'https://s3.orccode.com/public/releases/nebula-studio/latest.json'
+
+const release = ref<DesktopReleaseManifest | null>(null)
+const loading = ref(true)
 
 const highlights = [
   {
@@ -22,9 +36,36 @@ const highlights = [
   },
 ]
 
-function openReleases() {
-  window.open(RELEASES_URL, '_blank', 'noopener,noreferrer')
+async function loadManifest() {
+  try {
+    const resp = await fetch(`${MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' })
+    if (resp.ok) {
+      release.value = (await resp.json()) as DesktopReleaseManifest
+    }
+  } catch {
+    // 尚未发布或网络异常时保持优雅降级状态
+  } finally {
+    loading.value = false
+  }
 }
+
+function triggerDownload(url: string | undefined, platformLabel: string) {
+  if (!url) {
+    ElMessage.info(`${platformLabel} 安装包正在整理发布中，敬请期待`)
+    return
+  }
+  const link = document.createElement('a')
+  link.href = url
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+onMounted(() => {
+  void loadManifest()
+})
 </script>
 
 <template>
@@ -35,18 +76,39 @@ function openReleases() {
           <div class="desktop-dl__copy">
             <div class="desktop-dl__badges">
               <ElTag type="primary" effect="light" round size="small">Nebula Studio 桌面端</ElTag>
-              <ElTag type="info" effect="plain" round size="small">Electron · Windows / macOS</ElTag>
+              <ElTag v-if="release?.version" type="success" effect="plain" round size="small">
+                v{{ release.version }}
+              </ElTag>
+              <ElTag type="info" effect="plain" round size="small">官方直链分发 · Windows / macOS</ElTag>
             </div>
             <h2 class="desktop-dl__title">需要本地 GPU 合成或 ComfyUI 调度？下载桌面工作站</h2>
             <p class="desktop-dl__desc">
               网页版专注随时随地的云端写作、定妆、分镜与 MCP 协作；安装 Nebula Studio 桌面端后，即可解锁「桌面工作站」菜单，直连本机显卡与本地素材目录。
             </p>
+            <p v-if="release?.notes" class="desktop-dl__notes">
+              最新版本说明{{ release.releaseDate ? `（${release.releaseDate}）` : '' }}：{{ release.notes }}
+            </p>
           </div>
 
           <div class="desktop-dl__actions">
-            <ElButton type="primary" size="large" @click="openReleases">
+            <ElButton
+              type="primary"
+              size="large"
+              :loading="loading"
+              :disabled="!loading && !release?.windowsUrl"
+              @click="triggerDownload(release?.windowsUrl, 'Windows')"
+            >
               <Icon icon="lucide:download" class="desktop-dl__btn-icon" />
-              下载桌面工作站（Windows / macOS）
+              {{ release?.windowsUrl ? `Windows 安装包${release.windowsSize ? ` (${release.windowsSize})` : ''}` : 'Windows 版即将发布' }}
+            </ElButton>
+            <ElButton
+              size="large"
+              plain
+              :disabled="!loading && !release?.macUrl"
+              @click="triggerDownload(release?.macUrl, 'macOS')"
+            >
+              <Icon icon="lucide:laptop" class="desktop-dl__btn-icon" />
+              {{ release?.macUrl ? `macOS 安装包${release.macSize ? ` (${release.macSize})` : ''}` : 'macOS 版即将发布' }}
             </ElButton>
           </div>
         </div>
@@ -95,7 +157,7 @@ function openReleases() {
 }
 
 .desktop-dl__copy {
-  max-width: 680px;
+  max-width: 640px;
 }
 
 .desktop-dl__badges {
@@ -118,6 +180,12 @@ function openReleases() {
   font-size: 0.925rem;
   line-height: 1.65;
   color: var(--color-text-secondary);
+}
+
+.desktop-dl__notes {
+  margin: 0.5rem 0 0;
+  font-size: 0.825rem;
+  color: var(--color-text-muted);
 }
 
 .desktop-dl__actions {
