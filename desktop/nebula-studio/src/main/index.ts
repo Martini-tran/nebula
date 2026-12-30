@@ -16,15 +16,17 @@ import { DualLaneTaskQueue } from './services/taskQueue'
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp'])
 
-const WORKSPACE_META: Record<WorkspaceApp, { title: string; defaultDevUrl: string; distRelPath: string }> = {
+const WORKSPACE_META: Record<WorkspaceApp, { title: string; defaultDevUrl: string; defaultProdUrl: string; distRelPath: string }> = {
   scribe: {
     title: 'Nebula Studio · 小说与短剧桌面工作站',
     defaultDevUrl: 'http://localhost:28259',
+    defaultProdUrl: 'https://scribe.orccode.com',
     distRelPath: '../../../../ui/nebula-scribe/dist/index.html',
   },
   commerce: {
     title: 'Nebula Studio · 电商带货桌面工作站',
     defaultDevUrl: 'http://localhost:28260',
+    defaultProdUrl: 'https://scribe.orccode.com',
     distRelPath: '../../../../ui/nebula-commerce/dist/index.html',
   },
 }
@@ -53,16 +55,16 @@ async function loadWorkspaceIntoWindow(win: BrowserWindow, workspace: WorkspaceA
   const envUrl = workspace === 'scribe'
     ? process.env.NEBULA_SCRIBE_URL
     : process.env.NEBULA_COMMERCE_URL
-  const devUrl = envUrl || meta.defaultDevUrl
+  const targetUrl = envUrl || (app.isPackaged ? meta.defaultProdUrl : meta.defaultDevUrl)
   const builtIndex = path.resolve(__dirname, meta.distRelPath)
 
-  if (process.env.NEBULA_USE_DIST === '1' && fs.existsSync(builtIndex)) {
+  if (!app.isPackaged && process.env.NEBULA_USE_DIST === '1' && fs.existsSync(builtIndex)) {
     await win.loadFile(builtIndex)
     return
   }
 
   try {
-    await win.loadURL(devUrl)
+    await win.loadURL(targetUrl)
   } catch {
     if (fs.existsSync(builtIndex)) {
       await win.loadFile(builtIndex)

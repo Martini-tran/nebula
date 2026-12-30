@@ -6,11 +6,41 @@
   "main": "dist/main/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:win": "tsc -p tsconfig.json && electron-builder --win zip",
     "dev": "tsc -p tsconfig.json && electron .",
     "dev:scribe": "tsc -p tsconfig.json && cmd /c \"set NEBULA_WORKSPACE=scribe&& electron .\"",
     "dev:commerce": "tsc -p tsconfig.json && cmd /c \"set NEBULA_WORKSPACE=commerce&& electron .\"",
     "start": "electron .",
     "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js"
+  },
+  "build": {
+    "appId": "com.orccode.nebula.studio",
+    "productName": "Nebula Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "Nebula-Studio-${version}-win-x64.zip"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
