@@ -130,6 +130,7 @@ def main() -> None:
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     print(f"[deploy] Connecting to {user}@{host} ...", flush=True)
     ssh.connect(host, username=user, password=pwd, timeout=15)
+    ssh.get_transport().set_keepalive(15)
 
     try:
         if args.sync_compose:
