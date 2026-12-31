@@ -7,10 +7,14 @@ spring:
   application:
     name: nebula-service-manager
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:13306}/${MYSQL_DATABASE:nebula}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
-    username: ${MYSQL_USERNAME:nebula}
-    password: ${MYSQL_PASSWORD:$8mKpL9#qR2&xVwN4@yT}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:13306}/${MYSQL_DATABASE:nebula}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:${MYSQL_USERNAME:nebula}}
+    password: ${DB_PASSWORD:${MYSQL_PASSWORD:$8mKpL9#qR2&xVwN4@yT}}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:8}
+      minimum-idle: ${DB_POOL_MIN:2}
+      idle-timeout: 60000
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}

@@ -18,5 +18,11 @@
             <groupId>com.nebula</groupId>
             <artifactId>nebula-sdk-mybatis</artifactId>
         </dependency>
+        <!-- PostgreSQL JDBC 驱动（runtime）：支持 MySQL / PostgreSQL 双库平滑切换 -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
     </dependencies>
 </project>

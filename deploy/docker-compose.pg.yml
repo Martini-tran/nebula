@@ -1,0 +1,57 @@
+# PostgreSQL 17 (+ pgvector) 轻量部署叠加编排文件
+#
+# 用法：
+#   1. 先生成 PG 初始化脚本：./deploy/scripts/init-pg-db.sh
+#   2. 启动 PostgreSQL 并行预演/导数：
+#        docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.pg.yml up -d postgres
+#   3. 割接完成后，在 .env 中设置：
+#        DB_DRIVER=org.postgresql.Driver
+#        DB_URL=jdbc:postgresql://postgres:5432/nebula?TimeZone=Asia/Shanghai&stringtype=unspecified
+#        DB_USERNAME=nebula
+#        DB_PASSWORD=<你的 PG 密码>
+#        DB_POOL_MAX=8
+#      重启业务容器即可无缝切流；旧 mysql-data 卷建议保留 7 天兜底回滚。
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: nebula-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PG_DATABASE:-nebula}
+      POSTGRES_USER: ${PG_USERNAME:-nebula}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD 必须在 .env 中设置}
+      TZ: Asia/Shanghai
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=160MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=60
+      - -c
+      - log_timezone=Asia/Shanghai
+      - -c
+      - timezone=Asia/Shanghai
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./pg-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USERNAME:-nebula} -d ${PG_DATABASE:-nebula}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - nebula-net
+
+volumes:
+  pg-data:

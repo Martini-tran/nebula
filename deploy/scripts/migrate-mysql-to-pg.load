@@ -1,0 +1,35 @@
+-- ============================================================================
+-- Nebula 线上 MySQL 8.4 -> PostgreSQL 17 仅导数配置（pgloader）
+--
+-- 使用前提：
+--   1. 已通过 deploy/scripts/init-pg-db.sh + PostgreSQL 首次启动建好全部表结构；
+--   2. 割接窗口内已停止所有写入 MySQL 的 Java 业务容器并完成 mysqldump 冷备。
+--
+-- 示例执行命令（在 deploy/ 目录下，接入同 docker 网络 nebula-net）：
+--   docker run --rm --network deploy_nebula-net \
+--     -e MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+--     -e PG_PASSWORD="$PG_PASSWORD" \
+--     -v "$PWD/scripts/migrate-mysql-to-pg.load:/migrate.load:ro" \
+--     dimitri/pgloader:latest pgloader /migrate.load
+-- ============================================================================
+
+LOAD DATABASE
+  FROM mysql://nebula:{{MYSQL_PASSWORD}}@mysql:3306/nebula
+  INTO postgresql://nebula:{{PG_PASSWORD}}@postgres:5432/nebula
+
+WITH
+  data only,
+  truncate,
+  disable triggers,
+  reset sequences,
+  batch rows = 2000,
+  prefetch rows = 2000
+
+SET
+  MySQL PARAMETERS
+    net_read_timeout  = '120',
+    net_write_timeout = '120'
+
+CAST
+  type tinyint when (= precision 1) to smallint using integer-to-string,
+  type datetime to timestamp drop default zero dates;

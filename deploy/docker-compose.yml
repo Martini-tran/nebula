@@ -42,6 +42,12 @@ x-java-env: &java-env
   MYSQL_DATABASE: ${MYSQL_DATABASE:-nebula}
   MYSQL_USERNAME: ${MYSQL_USERNAME:-nebula}
   MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD 必须在 .env 中设置}
+  # 双库切换透传：未配置 DB_* 时默认保持 MySQL；切 PostgreSQL 时在 .env 覆写 DB_URL / DB_DRIVER / DB_USERNAME / DB_PASSWORD
+  DB_URL: ${DB_URL:-jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-nebula}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+  DB_DRIVER: ${DB_DRIVER:-com.mysql.cj.jdbc.Driver}
+  DB_USERNAME: ${DB_USERNAME:-${MYSQL_USERNAME:-nebula}}
+  DB_PASSWORD: ${DB_PASSWORD:-${MYSQL_PASSWORD}}
+  DB_POOL_MAX: ${DB_POOL_MAX:-8}
   REDIS_HOST: redis
   REDIS_PORT: 6379
   REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 .env 中设置}
