@@ -42,9 +42,10 @@ INSERT INTO sys_menu (id, parent_id, menu_type, menu_name, perms, sort, visible,
 INSERT INTO sys_role_menu (role_id, menu_id) SELECT role_id, 2204 FROM sys_role_menu WHERE menu_id = 22;
 
 UPDATE blog_series_catalog c
-  JOIN blog_series s ON s.id = c.series_id
-   SET c.node_type = 1
- WHERE s.chain_id IS NOT NULL
+   SET node_type = 1
+  FROM blog_series s
+ WHERE s.id = c.series_id
+   AND s.chain_id IS NOT NULL
    AND c.node_type = 0
    AND c.title = '正文'
    AND c.children_count = 0;

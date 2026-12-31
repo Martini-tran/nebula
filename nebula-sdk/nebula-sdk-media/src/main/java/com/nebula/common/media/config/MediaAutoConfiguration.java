@@ -61,15 +61,19 @@ public class MediaAutoConfiguration {
     /**
      * 注册公共 OpenAI 兼容 AI 生图网关
      *
-     * @param properties             生图配置属性
+     * @param propertiesProvider     生图配置属性提供器（精准匹配基类避免与业务子类冲突）
      * @param customResolverProvider 可选用户级自定义生图解析器提供器
      * @return AI 生图网关实例
      */
     @Bean
     @ConditionalOnMissingBean(ImageGenerationGateway.class)
     public ImageGenerationGateway imageGenerationGateway(
-            MediaImageProperties properties,
+            ObjectProvider<MediaImageProperties> propertiesProvider,
             ObjectProvider<CustomImageConfigResolver> customResolverProvider) {
+        MediaImageProperties properties = propertiesProvider.stream()
+                .filter(p -> p.getClass() == MediaImageProperties.class)
+                .findFirst()
+                .orElseGet(MediaImageProperties::new);
         CustomImageConfigResolver customResolver = customResolverProvider.getIfAvailable();
         OpenAiCompatibleImageGateway gateway = new OpenAiCompatibleImageGateway(properties, customResolver);
         log.info("Nebula 公共 AI 生图网关初始化完成, available={}, provider={}, defaultSize={}, byokEnabled={}",

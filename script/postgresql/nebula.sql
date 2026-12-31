@@ -790,7 +790,7 @@ CREATE TABLE blog_file_asset (
   update_time TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
 );
-CREATE INDEX IF NOT EXISTS idx_blog_file_asset_idx_blog_file_storage_key ON blog_file_asset (storage_type ASC, object_key(100) ASC);
+CREATE INDEX IF NOT EXISTS idx_blog_file_asset_idx_blog_file_storage_key ON blog_file_asset (storage_type ASC, object_key ASC);
 CREATE INDEX IF NOT EXISTS idx_blog_file_asset_idx_blog_file_hash ON blog_file_asset (hash_sha256 ASC);
 CREATE INDEX IF NOT EXISTS idx_blog_file_asset_idx_blog_file_type ON blog_file_asset (file_type ASC);
 
@@ -943,7 +943,7 @@ CREATE TABLE blog_series_catalog (
 CREATE INDEX IF NOT EXISTS idx_blog_series_catalog_idx_series_id ON blog_series_catalog (series_id ASC);
 CREATE INDEX IF NOT EXISTS idx_blog_series_catalog_idx_parent_id ON blog_series_catalog (parent_id ASC);
 CREATE INDEX IF NOT EXISTS idx_blog_series_catalog_idx_series_parent_sort ON blog_series_catalog (series_id ASC, parent_id ASC, sort_order ASC);
-CREATE INDEX IF NOT EXISTS idx_blog_series_catalog_idx_path ON blog_series_catalog (path(191) ASC);
+CREATE INDEX IF NOT EXISTS idx_blog_series_catalog_idx_path ON blog_series_catalog (path ASC);
 
 DROP TABLE IF EXISTS blog_series_catalog_post;
 
@@ -1376,7 +1376,7 @@ CREATE TABLE scribe_work (
   title varchar(100) NOT NULL,
   summary varchar(200) NULL DEFAULT NULL,
   logline varchar(300) NULL DEFAULT NULL,
-  INTEGERro text NULL,
+  intro text NULL,
   audience varchar(16) NULL DEFAULT NULL,
   genre varchar(32) NULL DEFAULT NULL,
   tags JSONB NULL,
@@ -3932,7 +3932,7 @@ CREATE TABLE space_bookmark_folder (
 );
 CREATE INDEX IF NOT EXISTS idx_space_bookmark_folder_idx_space_bookmark_folder_user_parent ON space_bookmark_folder (user_id ASC, parent_id ASC, deleted ASC);
 CREATE INDEX IF NOT EXISTS idx_space_bookmark_folder_idx_space_bookmark_folder_user_sort ON space_bookmark_folder (user_id ASC, sort_order ASC);
-CREATE INDEX IF NOT EXISTS idx_space_bookmark_folder_idx_space_bookmark_folder_ancestors ON space_bookmark_folder (ancestors(191) ASC);
+CREATE INDEX IF NOT EXISTS idx_space_bookmark_folder_idx_space_bookmark_folder_ancestors ON space_bookmark_folder (ancestors ASC);
 
 INSERT INTO space_bookmark_folder VALUES (1, 2052290101098295297, 0, '0', '书签栏', 1, 0, 'chrome', NULL, NULL, 2052290101098295297, '2026-09-28 15:49:51', 2052290101098295297, '2026-09-28 19:27:55', 1, NULL);
 
@@ -4500,7 +4500,7 @@ CREATE TABLE space_focus_session (
   planned_min INTEGER NOT NULL,
   actual_min INTEGER NOT NULL,
   status varchar(16) NOT NULL,
-  INTEGERerruptions INTEGER NOT NULL DEFAULT 0,
+  interruptions INTEGER NOT NULL DEFAULT 0,
   create_by BIGINT NULL DEFAULT NULL,
   create_time TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_by BIGINT NULL DEFAULT NULL,
@@ -4766,7 +4766,7 @@ CREATE TABLE space_person (
   color varchar(16) NOT NULL DEFAULT '#0d9488',
   birthday char(5) NULL DEFAULT NULL,
   contact_every INTEGER NULL DEFAULT NULL,
-  INTEGERro varchar(200) NOT NULL DEFAULT '',
+  intro varchar(200) NOT NULL DEFAULT '',
   facts text NULL,
   memo text NULL,
   contacts TEXT NULL,
