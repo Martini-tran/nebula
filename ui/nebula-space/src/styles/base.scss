@@ -15,10 +15,15 @@ body {
   font-family: var(--font-sans);
   background: var(--color-bg-canvas);
   color: var(--color-text-primary);
-  line-height: 1.6;
+  line-height: 1.55;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
 }
 
 button,
@@ -27,6 +32,11 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+input,
+textarea {
+  caret-color: var(--color-brand);
 }
 
 h1,
@@ -52,10 +62,10 @@ html.theme-transitioning *,
 html.theme-transitioning *::before,
 html.theme-transitioning *::after {
   transition:
-    background-color 0.32s ease,
-    color 0.22s ease,
-    border-color 0.28s ease,
-    box-shadow 0.28s ease !important;
+    background-color 0.28s ease,
+    color 0.2s ease,
+    border-color 0.24s ease,
+    box-shadow 0.24s ease !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

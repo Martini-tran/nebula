@@ -1,33 +1,33 @@
 <script setup lang="ts">
 /**
- * 今天：登录后的首页，只回答「今天我要做什么、记下了什么」。
- * 左列要做的：今日任务（过期标红）+ 会议时间线；右列记下的：随手记（回车即存）+ 今天收藏。
- * 顶部黄条处理昨天没做完的；下午 6 点后换成晚间回顾（?review=1 可随时打开）。
+ * 今天：12 栏建筑 Bento 个人工作台，只回答「今天我要做什么、记下了什么」。
+ * - 顶栏：建筑日期块 + 当日摘要 + 完成进度条 + 快捷回顾开关
+ * - 情境提示带：晚间回顾 / 周回顾提示 / 逾期未完成迁移条
+ * - 12 栏非对称 Bento 主区：左 7 栏（今日任务 + 会议时间轴）、右 5 栏（随手记便签墙 + 今天收藏）
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import StateBlock from '../../components/StateBlock.vue'
-import TaskRow from '../tasks/components/TaskRow.vue'
-import TaskQuickAdd from '../tasks/components/TaskQuickAdd.vue'
+import TodayHeader from './components/TodayHeader.vue'
+import TodayTasksCard from './components/TodayTasksCard.vue'
+import TodayNotesCard from './components/TodayNotesCard.vue'
+import TodayBookmarksCard from './components/TodayBookmarksCard.vue'
 import MeetingTimeline from './components/MeetingTimeline.vue'
 import EveningReview from './components/EveningReview.vue'
 import { completeTask, updateTask } from '../../api/tasks'
-import { createNote } from '../../api/notes'
 import { fetchToday } from '../../api/overview'
+import { fetchReport } from '../../api/reviews'
 import { useAuthStore } from '../../stores/auth'
 import { useTaskStore } from '../../stores/tasks'
 import { useFocusStore } from '../../stores/focus'
 import { useBadgeStore } from '../../stores/badges'
+import { useSettingsStore } from '../../stores/settings'
 import { useMyNames } from '../../composables/useMeetingSync'
 import { errorText, toast } from '../../composables/useToast'
-import { diffDays, hmOf, relativeDay, startOfWeek, todayYmd, weekdayOf, ymdOf } from '../../utils/date'
-import { firstLine } from '../../utils/markdown'
+import { diffDays, relativeDay, startOfWeek, todayYmd, weekdayOf, ymdOf } from '../../utils/date'
 import { parseMeetingItems } from '../../utils/meetingItems'
-import { lifeLabel } from '../notes/noteLife'
-import { type Note } from '../../types/notes'
-import { noteTtl, notesLongByDefault, useSettingsStore } from '../../stores/settings'
-import { fetchReport } from '../../api/reviews'
+import type { Note } from '../../types/notes'
 import type { Bookmark } from '../../types/space'
 import type { Meeting } from '../../types/meetings'
 import type { Task } from '../../types/tasks'
@@ -43,6 +43,8 @@ const settings = useSettingsStore()
 const on = settings.isEnabled
 
 const today = todayYmd()
+const weekStart = startOfWeek(today)
+
 const tasks = ref<Task[]>([])
 const meetings = ref<Meeting[]>([])
 const notes = ref<Note[]>([])
@@ -67,17 +69,19 @@ const load = async () => {
   badges.refresh()
 }
 
-// ── 顶部 ──
+// ── 顶部日期与问候 ──
+
+const nowDate = new Date()
+const dayNum = String(nowDate.getDate()).padStart(2, '0')
+const monthLabel = `${nowDate.getMonth() + 1} 月`
+const weekLabel = `星期${'日一二三四五六'[weekdayOf(today)]}`
 
 const greeting = computed(() => {
   const h = new Date().getHours()
   return h < 5 ? '夜深了' : h < 11 ? '上午好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好'
 })
 
-const dateTitle = computed(() => {
-  const d = new Date()
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[weekdayOf(today)]}`
-})
+// ── 数据切片 ──
 
 /** 今天的任务：日期是今天的全部 + 过期未完成 */
 const todayTasks = computed(() => tasks.value.filter((t) => t.dueDate === today || (!t.done && t.dueDate && t.dueDate < today)))
@@ -109,7 +113,7 @@ const moveAllToToday = async () => {
   }
 }
 
-// ── 任务 ──
+// ── 任务交互 ──
 
 const toggle = async (task: Task) => {
   const done = !task.done
@@ -117,7 +121,11 @@ const toggle = async (task: Task) => {
   if (index >= 0) tasks.value[index] = { ...task, done, doneTime: done ? `${today} ${nowHm()}:00` : null }
   try {
     const result = await completeTask(task.id, done)
-    if (done) toast.ok(result.next ? `已完成，下一次：${relativeDay(result.next.dueDate!)}` : `已完成「${task.title}」`, { action: { label: '撤销', run: () => toggle(result.task) } })
+    if (done) {
+      toast.ok(result.next ? `已完成，下一次：${relativeDay(result.next.dueDate!)}` : `已完成「${task.title}」`, {
+        action: { label: '撤销', run: () => toggle(result.task) },
+      })
+    }
     load()
   } catch (error) {
     toast.error(errorText(error, '操作失败'))
@@ -126,32 +134,7 @@ const toggle = async (task: Task) => {
 }
 
 const openTask = (task: Task) => router.push({ path: '/tasks', query: { v: 'all', task: String(task.id) } })
-
-// ── 随手记 ──
-
-const draft = ref('')
-const savingNote = ref(false)
-const saveNote = async () => {
-  const content = draft.value.trim()
-  if (!content || savingNote.value) return
-  savingNote.value = true
-  try {
-    await createNote({ content })
-    draft.value = ''
-    load()
-  } catch (error) {
-    toast.error(errorText(error, '保存失败'))
-  } finally {
-    savingNote.value = false
-  }
-}
-const onNoteKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-    event.preventDefault()
-    saveNote()
-  }
-}
-const recentNotes = computed(() => notes.value.slice(0, 5))
+const focusTask = (task: Task) => focusStore.openSetup(task.id, task.title)
 
 // ── 晚间回顾 ──
 
@@ -163,13 +146,24 @@ const reviewDismissed = ref((() => {
     return false
   }
 })())
+const manualReview = ref(false)
+
 const showReview = computed(() => {
-  if (route.query.review === '1') return true
+  if (manualReview.value || route.query.review === '1') return true
   const { enabled, time } = settings.data.eveningReview
   return enabled && nowHm() >= time && !reviewDismissed.value
 })
 
+const toggleReview = () => {
+  if (showReview.value) {
+    closeReview(false)
+  } else {
+    manualReview.value = true
+  }
+}
+
 const closeReview = (saved: boolean) => {
+  manualReview.value = false
   reviewDismissed.value = true
   try {
     localStorage.setItem(REVIEW_KEY, '1')
@@ -189,9 +183,8 @@ const reviewStats = computed(() => ({
 
 const tempNotesToday = computed(() => notesToday.value.filter((n) => !n.pinned && !n.archived && !n.tags.includes('日记')))
 
-// ── 周回顾提示：设置里的那天那个点之后，到这周结束前都显示；写过周报或点过关闭就不再出现 ──
+// ── 周回顾提示 ──
 
-const weekStart = startOfWeek(today)
 const WEEK_KEY = `nebula-space:review:week:${weekStart}`
 const weekDismissed = ref((() => {
   try {
@@ -204,7 +197,6 @@ const reportSaved = ref(true)
 const weekCardDue = computed(() => {
   const { enabled, weekday, time } = settings.data.weeklyReview
   if (!enabled || weekDismissed.value) return false
-  // 在这周里的第几天（周从哪天开始跟设置走）
   const dayIndex = diffDays(weekStart, today)
   const targetIndex = (weekday - weekdayOf(weekStart) + 7) % 7
   return dayIndex > targetIndex || (dayIndex === targetIndex && nowHm() >= time)
@@ -220,6 +212,11 @@ const dismissWeekCard = () => {
   }
 }
 
+// ── 自适应 Bento 栅格：左右任一侧全关闭时另一侧占满 12 栏 ──
+
+const hasLeftCol = computed(() => on('tasks') || on('meetings'))
+const hasRightCol = computed(() => on('notes') || (bookmarks.value !== null && on('bookmarks')))
+
 onMounted(async () => {
   load()
   if (weekCardDue.value) reportSaved.value = Boolean(await fetchReport('week', weekStart).catch(() => true))
@@ -228,29 +225,39 @@ onMounted(async () => {
 
 <template>
   <div class="today page">
-    <header class="hero">
-      <div>
-        <p class="hero__date">{{ dateTitle }}</p>
-        <h1 class="page-title">{{ greeting }}，{{ auth.displayName || '你好' }}</h1>
-      </div>
-      <div class="hero__stats">
-        <router-link v-if="on('tasks')" to="/tasks" class="stat"><b>{{ doneToday.length }} / {{ taskTotal }}</b><span>任务完成</span></router-link>
-        <router-link v-if="on('meetings')" to="/meetings" class="stat">
-          <b>{{ meetings.length }} 个会议</b><span>{{ nextMeeting ? `下一个 ${nextMeeting.startTime}` : '今天没有更多会议' }}</span>
-        </router-link>
-        <router-link v-if="on('notes')" to="/notes" class="stat"><b>{{ notesToday.length }} 条随手记</b><span>今天记下</span></router-link>
-      </div>
-    </header>
+    <TodayHeader
+      :day-num="dayNum"
+      :month-label="monthLabel"
+      :weekday-label="weekLabel"
+      :greeting="greeting"
+      :display-name="auth.displayName"
+      :done-count="doneToday.length"
+      :total-count="taskTotal"
+      :open-count="openToday.length"
+      :overdue-count="overdue.length"
+      :meetings-count="meetings.length"
+      :next-meeting="nextMeeting"
+      :notes-today-count="notesToday.length"
+      :tasks-enabled="on('tasks')"
+      :meetings-enabled="on('meetings')"
+      :notes-enabled="on('notes')"
+      :review-open="showReview"
+      @toggle-review="toggleReview"
+    />
 
-    <div v-if="showWeekCard" class="weekcard">
-      <span class="weekcard__ico"><Icon icon="lucide:calendar-check" /></span>
-      <span class="weekcard__text">
+    <div v-if="showWeekCard" class="strip strip--brand surface">
+      <span class="strip__ico"><Icon icon="lucide:calendar-check" /></span>
+      <span class="strip__text">
         <b>这周快过完了，花两分钟回顾一下？</b>
         <small>本周完成 {{ doneThisWeek }} 项任务。回顾给自己看，周报可以直接复制给别人。</small>
       </span>
-      <router-link class="btn btn--primary" to="/review">看周回顾</router-link>
-      <router-link class="btn btn--ghost" :to="{ path: '/review/report', query: { type: 'week' } }">写周报</router-link>
-      <button class="btn btn--quiet weekcard__x" type="button" aria-label="这周不再提醒" title="这周不再提醒" @click="dismissWeekCard"><Icon icon="lucide:x" /></button>
+      <div class="strip__acts">
+        <router-link class="btn btn--primary strip__btn" to="/review">看周回顾</router-link>
+        <router-link class="btn btn--ghost strip__btn" :to="{ path: '/review/report', query: { type: 'week' } }">写周报</router-link>
+        <button class="btn btn--quiet strip__x" type="button" aria-label="这周不再提醒" title="这周不再提醒" @click="dismissWeekCard">
+          <Icon icon="lucide:x" />
+        </button>
+      </div>
     </div>
 
     <EveningReview
@@ -264,87 +271,81 @@ onMounted(async () => {
       @close="closeReview"
     />
 
-    <div v-else-if="overdue.length && on('tasks')" class="leftover">
-      <Icon icon="lucide:history" />
-      <span>
-        之前还有 <b>{{ overdue.length }} 项</b>没做完：{{ overdue.slice(0, 2).map((t) => `「${t.title}」`).join('') }}<template v-if="overdue.length > 2"> 等</template>
+    <div v-else-if="overdue.length && on('tasks') && !loading" class="strip strip--warn surface">
+      <span class="strip__ico strip__ico--warn"><Icon icon="lucide:history" /></span>
+      <span class="strip__text">
+        <b>之前还有 {{ overdue.length }} 项未完成</b>
+        <small>
+          {{ overdue.slice(0, 2).map((t) => `「${t.title}」`).join(' ') }}<template v-if="overdue.length > 2"> 等 {{ overdue.length }} 项</template>
+        </small>
       </span>
-      <button class="btn btn--primary" type="button" @click="moveAllToToday">全部移到今天</button>
-      <router-link class="btn btn--ghost" :to="{ path: '/tasks' }">逐条处理</router-link>
+      <div class="strip__acts">
+        <button class="btn btn--primary strip__btn" type="button" @click="moveAllToToday">全部移到今天</button>
+        <router-link class="btn btn--ghost strip__btn" :to="{ path: '/tasks' }">逐条处理</router-link>
+      </div>
     </div>
 
-    <StateBlock v-if="loading" state="loading" />
+    <!-- Bento 骨架屏 -->
+    <div v-if="loading" class="bento bento--skeleton" aria-busy="true" aria-label="正在加载今日工作台">
+      <div class="bento__left">
+        <div class="skel surface skel--tall" />
+        <div class="skel surface skel--mid" />
+      </div>
+      <div class="bento__right">
+        <div class="skel surface skel--tall" />
+        <div class="skel surface skel--short" />
+      </div>
+    </div>
+
     <StateBlock v-else-if="loadError" state="error" :description="loadError" action-label="重试" @action="load" />
 
-    <div v-else class="cols">
-      <div class="col">
-        <section v-if="on('tasks')" class="card surface">
-          <header class="card__head">
-            <h2><Icon icon="lucide:square-check-big" />今日任务</h2>
-            <span class="card__meta">{{ doneToday.length }} / {{ taskTotal }}</span>
-          </header>
-          <p v-if="!taskTotal" class="empty">今天还没有任务。在下面加一条，或者去<router-link to="/tasks?v=inbox">收件箱</router-link>挑几件。</p>
-          <ul class="rows">
-            <TaskRow v-for="t in openToday" :key="t.id" :task="t" :show-date="t.dueDate !== today" @open="openTask(t)" @toggle="toggle(t)"
-              @focus="focusStore.openSetup(t.id, t.title)" />
-            <TaskRow v-for="t in doneToday" :key="t.id" :task="t" :show-date="false" @open="openTask(t)" @toggle="toggle(t)"
-              @focus="focusStore.openSetup(t.id, t.title)" />
-          </ul>
-          <TaskQuickAdd :default-date="today" :default-list-id="null" placeholder="添加任务，例如「下午3点 回电话 !2」" @added="load" />
-        </section>
+    <div
+      v-else
+      class="bento"
+      :class="{
+        'bento--single': !(hasLeftCol && hasRightCol),
+      }"
+    >
+      <div v-if="hasLeftCol" class="bento__left">
+        <TodayTasksCard
+          v-if="on('tasks')"
+          :today="today"
+          :open-tasks="openToday"
+          :done-tasks="doneToday"
+          :overdue-count="overdue.length"
+          @open="openTask"
+          @toggle="toggle"
+          @focus="focusTask"
+          @added="load"
+        />
 
-        <section v-if="on('meetings')" class="card surface">
-          <header class="card__head">
-            <h2><Icon icon="lucide:users" />今天的会议</h2>
-            <router-link class="card__link" :to="{ path: '/meetings', query: { new: '1' } }"><Icon icon="lucide:plus" />新会议</router-link>
+        <section v-if="on('meetings')" class="tile surface">
+          <header class="tile__head">
+            <div class="tile__title-wrap">
+              <h2><Icon icon="lucide:users" />今天的会议</h2>
+              <span class="tile__count">{{ meetings.length }}</span>
+            </div>
+            <router-link class="tile__action" :to="{ path: '/meetings', query: { new: '1' } }">
+              <Icon icon="lucide:plus" />新会议
+            </router-link>
           </header>
-          <p v-if="!meetings.length" class="empty">今天没有会议。</p>
-          <MeetingTimeline v-else :meetings="meetings" />
+
+          <div class="tile__body">
+            <div v-if="!meetings.length" class="empty">
+              <Icon icon="lucide:calendar-clock" class="empty__ico" />
+              <div>
+                <b>今天没有安排会议</b>
+                <p>有临时沟通需要记决议或待办时，点右上角「新会议」随时开记。</p>
+              </div>
+            </div>
+            <MeetingTimeline v-else :meetings="meetings" />
+          </div>
         </section>
       </div>
 
-      <div class="col">
-        <section v-if="on('notes')" class="card surface">
-          <header class="card__head">
-            <h2><Icon icon="lucide:pencil-line" />随手记</h2>
-            <router-link class="card__link" to="/notes">全部笔记 →</router-link>
-          </header>
-          <div class="compose">
-            <textarea v-model="draft" rows="2" placeholder="记点什么…回车即存" aria-label="随手记" @keydown="onNoteKeydown" />
-            <div class="compose__foot">
-              <span><Icon icon="lucide:hourglass" />{{ notesLongByDefault() ? '长期' : `临时 · ${noteTtl()} 天` }}</span>
-              <button class="btn btn--primary" type="button" :disabled="!draft.trim() || savingNote" @click="saveNote">记下</button>
-            </div>
-          </div>
-          <ul class="notes">
-            <li v-for="n in recentNotes" :key="n.id">
-              <router-link :to="{ name: 'note-editor', params: { id: String(n.id) } }" :class="`note--${n.color}`">
-                <span class="notes__text">{{ firstLine(n.content) || '（空笔记）' }}</span>
-                <small>
-                  {{ ymdOf(n.updateTime) === today ? hmOf(n.updateTime) : relativeDay(ymdOf(n.updateTime)) }} ·
-                  <em :class="`life--${lifeLabel(n).tone}`">{{ lifeLabel(n).text }}</em>
-                </small>
-              </router-link>
-            </li>
-          </ul>
-        </section>
-
-        <section v-if="bookmarks && on('bookmarks')" class="card surface">
-          <header class="card__head">
-            <h2><Icon icon="lucide:bookmark" />今天收藏</h2>
-            <span class="card__meta">{{ bookmarks.length }}</span>
-          </header>
-          <p v-if="!bookmarks.length" class="empty">今天还没有收藏。随时按 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> 粘贴网址就能存。</p>
-          <ul class="bms">
-            <li v-for="b in bookmarks" :key="b.id">
-              <a :href="b.url" target="_blank" rel="noopener noreferrer">
-                <span class="bms__ico">{{ (b.title || b.domain || '?').charAt(0).toUpperCase() }}</span>
-                <span class="bms__text">{{ b.title }}</span>
-                <small>{{ b.createTime ? hmOf(b.createTime) : '' }}</small>
-              </a>
-            </li>
-          </ul>
-        </section>
+      <div v-if="hasRightCol" class="bento__right">
+        <TodayNotesCard v-if="on('notes')" :today="today" :notes="notes" @saved="load" />
+        <TodayBookmarksCard v-if="bookmarks && on('bookmarks')" :bookmarks="bookmarks" />
       </div>
     </div>
   </div>
@@ -354,346 +355,264 @@ onMounted(async () => {
 .today {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
-.hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem 2rem;
-}
-
-.hero__date {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.hero__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  min-width: 8.5rem;
-  padding: 0.6rem 0.9rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface);
-}
-
-.stat:hover {
-  border-color: var(--color-brand);
-}
-
-.stat b {
-  font-size: 1.05rem;
-}
-
-.stat span {
-  font-size: 0.76rem;
-  color: var(--color-text-secondary);
-}
-
-.weekcard {
+.strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 0.75rem;
+  gap: 0.7rem 0.9rem;
   padding: 0.75rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 35%, var(--color-border));
-  border-radius: var(--radius-lg);
+}
+
+.strip--brand {
+  border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border));
   background: var(--color-brand-soft);
 }
 
-.weekcard__ico {
+.strip--warn {
+  border-color: color-mix(in srgb, var(--color-warn) 38%, var(--color-border));
+  background: var(--color-warn-soft);
+}
+
+.strip__ico {
   display: grid;
   place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
+  flex: none;
+  width: 2.15rem;
+  height: 2.15rem;
   border-radius: var(--radius-md);
   background: var(--color-bg-surface);
   color: var(--color-brand);
 }
 
-.weekcard__text {
+.strip__ico--warn {
+  color: var(--color-warn);
+}
+
+.strip__text {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-width: 14rem;
+  flex: 1 1 16rem;
+  min-width: 0;
 }
 
-.weekcard__text small {
-  font-size: 0.8rem;
+.strip__text b {
+  font-size: 0.88rem;
+  color: var(--color-text-primary);
+}
+
+.strip__text small {
+  font-size: 0.78rem;
   color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.weekcard .btn {
-  padding: 0.35rem 0.8rem;
-  font-size: 0.84rem;
-}
-
-.weekcard__x {
-  padding: 0.35rem !important;
-}
-
-.leftover {
+.strip__acts {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 0.75rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--color-border));
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, #f59e0b 10%, var(--color-bg-surface));
-  font-size: 0.9rem;
+  gap: 0.45rem;
+  flex: none;
 }
 
-.leftover > svg {
-  color: #d97706;
+.strip__btn {
+  padding: 0.34rem 0.75rem;
+  font-size: 0.8rem;
 }
 
-.leftover > span {
-  flex: 1;
-  min-width: 14rem;
+.strip__x {
+  padding: 0.34rem;
 }
 
-.leftover .btn {
-  padding: 0.35rem 0.8rem;
-  font-size: 0.84rem;
-}
-
-.cols {
+/* 12 栏建筑 Bento 主栅格：左 7 栏执行区（任务+会议），右 5 栏记录区（随手记+收藏） */
+.bento {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1rem;
   align-items: start;
 }
 
-.col {
+.bento__left {
+  grid-column: span 7;
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1rem;
   min-width: 0;
 }
 
-.card {
+.bento__right {
+  grid-column: span 5;
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  padding: 1rem 1.1rem;
-  border-radius: var(--radius-lg);
+  gap: 1rem;
+  min-width: 0;
 }
 
-.card__head {
+.bento--single .bento__left,
+.bento--single .bento__right {
+  grid-column: span 12;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tile__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.card__head h2 {
+.tile__title-wrap {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.98rem;
-  font-weight: 800;
 }
 
-.card__head h2 svg {
-  color: var(--color-brand);
-}
-
-.card__meta {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--color-text-secondary);
-}
-
-.card__link {
+.tile__title-wrap h2 {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  font-size: 0.82rem;
-  font-weight: 600;
+  gap: 0.45rem;
+  font-size: 0.94rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.tile__title-wrap h2 svg {
+  width: 1rem;
+  height: 1rem;
   color: var(--color-brand);
 }
 
-.empty {
-  font-size: 0.86rem;
-  line-height: 1.7;
+.tile__count {
+  padding: 0.05rem 0.42rem;
+  border-radius: 999px;
+  background: var(--color-bg-soft);
   color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.empty a {
-  color: var(--color-brand);
-}
-
-.rows {
-  margin: 0 -0.35rem;
-  padding: 0;
-  list-style: none;
-}
-
-.compose {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px dashed color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
-  border-radius: var(--radius-md);
-}
-
-.compose:focus-within {
-  border-style: solid;
-  border-color: var(--color-brand);
-}
-
-.compose textarea {
-  border: 0;
-  outline: none;
-  resize: none;
-  background: none;
-  color: var(--color-text-primary);
-  font-size: 0.92rem;
-  line-height: 1.6;
-}
-
-.compose__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.76rem;
-  color: var(--color-text-secondary);
-}
-
-.compose__foot span {
+.tile__action {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-}
-
-.compose__foot .btn {
-  padding: 0.25rem 0.75rem;
-  font-size: 0.82rem;
-}
-
-.notes,
-.bms {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.notes a {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.65rem;
-  border-radius: var(--radius-md);
-  background: var(--note-plain);
+  padding: 0.24rem 0.58rem;
   border: 1px solid var(--color-border);
-  font-size: 0.88rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition:
+    border-color 0.14s ease,
+    color 0.14s ease;
 }
 
-.notes a:hover {
+.tile__action:hover {
   border-color: var(--color-brand);
-}
-
-.note--yellow {
-  background: var(--note-yellow) !important;
-}
-
-.note--green {
-  background: var(--note-green) !important;
-}
-
-.note--blue {
-  background: var(--note-blue) !important;
-}
-
-.note--pink {
-  background: var(--note-pink) !important;
-}
-
-.note--purple {
-  background: var(--note-purple) !important;
-}
-
-.notes__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notes small {
-  flex: none;
-  font-size: 0.74rem;
-  color: var(--color-text-secondary);
-}
-
-.notes em {
-  font-style: normal;
-}
-
-.life--danger {
-  color: var(--color-danger);
-}
-
-.life--pinned {
   color: var(--color-brand);
 }
 
-.bms a {
+.tile__action svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.tile__body {
+  padding: 0.95rem 1.1rem 1.05rem;
+}
+
+.empty {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.35rem 0.25rem;
-  font-size: 0.88rem;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg-canvas) 55%, var(--color-bg-surface));
 }
 
-.bms a:hover .bms__text {
+.empty__ico {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.1rem;
   color: var(--color-brand);
-}
-
-.bms__ico {
-  display: grid;
   flex: none;
-  place-items: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
-  font-size: 0.74rem;
-  font-weight: 800;
 }
 
-.bms__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.empty b {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--color-text-primary);
 }
 
-.bms small {
-  font-size: 0.74rem;
+.empty p {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 900px) {
-  .cols {
-    grid-template-columns: 1fr;
+/* 骨架屏 */
+.skel {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
+
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-bg-soft) 70%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skel--tall {
+  height: 22rem;
+}
+
+.skel--mid {
+  height: 13rem;
+}
+
+.skel--short {
+  height: 10rem;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (max-width: 1080px) {
+  .bento__left,
+  .bento__right {
+    grid-column: span 12;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel::after {
+    animation: none;
   }
 }
 </style>
