@@ -45,6 +45,21 @@ nebula:
       temperature: ${COMMERCE_AI_TEMPERATURE:0.7}
       max-tokens: ${COMMERCE_AI_MAX_TOKENS:4096}
       timeout-ms: ${COMMERCE_AI_TIMEOUT_MS:120000}
+  media:
+    storage:
+      public-bucket: ${MINIO_PUBLIC_BUCKET:public}
+      default-namespace: commerce
+      max-image-bytes: 20971520
+      max-video-bytes: 104857600
+      max-base64-bytes: 15728640
+    image:
+      enabled: ${COMMERCE_IMAGE_ENABLED:${SCRIBE_IMAGE_ENABLED:false}}
+      provider: ${COMMERCE_IMAGE_PROVIDER:${SCRIBE_IMAGE_PROVIDER:rova}}
+      base-url: ${COMMERCE_IMAGE_BASE_URL:${ROVA_BASE_URL:https://api.rova.chat/v1}}
+      api-key: ${COMMERCE_IMAGE_API_KEY:${ROVA_API_KEY:}}
+      model: ${COMMERCE_IMAGE_MODEL:}
+      default-size: ${COMMERCE_IMAGE_DEFAULT_SIZE:1024x1792}
+      timeout-ms: ${COMMERCE_IMAGE_TIMEOUT_MS:240000}
   minio:
     enabled: ${COMMERCE_MINIO_ENABLED:true}
     endpoint: ${MINIO_ENDPOINT:127.0.0.1:9000}

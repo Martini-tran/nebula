@@ -50,6 +50,11 @@
             <groupId>com.nebula</groupId>
             <artifactId>nebula-sdk-oss</artifactId>
         </dependency>
+        <!-- 公共媒体制片引擎 SDK：统一上传归档、AI 生图网关、多模态缩略图与签名 -->
+        <dependency>
+            <groupId>com.nebula</groupId>
+            <artifactId>nebula-sdk-media</artifactId>
+        </dependency>
         <!-- MCP 服务端：POST /scribe/mcp，面向本地 AI 写作/编导/剧情上传客户端 -->
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>

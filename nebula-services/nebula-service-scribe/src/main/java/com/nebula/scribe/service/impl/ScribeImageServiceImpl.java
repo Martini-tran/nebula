@@ -2,6 +2,7 @@ package com.nebula.scribe.service.impl;
 
 import com.nebula.common.core.constant.HttpStatus;
 import com.nebula.common.core.exception.BizException;
+import com.nebula.common.media.image.AspectRatioSizeMapper;
 import com.nebula.scribe.ai.ScribeImageGateway;
 import com.nebula.scribe.dto.ImageGenerateRequest;
 import com.nebula.scribe.dto.ShotTakeDTO;
@@ -42,17 +43,6 @@ public class ScribeImageServiceImpl implements ScribeImageService {
      */
     private static final TypeReference<List<ShotTakeDTO>> TAKE_LIST = new TypeReference<>() {
     };
-
-    /**
-     * 常用短剧画幅到 OpenAI 兼容像素尺寸的映射表
-     */
-    private static final Map<String, String> ASPECT_RATIO_SIZE_MAP = Map.of(
-            "9:16", "1024x1792",
-            "16:9", "1792x1024",
-            "3:4", "896x1152",
-            "4:3", "1152x896",
-            "1:1", "1024x1024"
-    );
 
     /**
      * 底层 AI 生图网关
@@ -172,42 +162,25 @@ public class ScribeImageServiceImpl implements ScribeImageService {
     }
 
     /**
-     * 拼接正向提示词与可选负向排除约束
+     * 拼接正向提示词与可选负向排除约束（委托公共工具）
      *
      * @param prompt         正向提示词
      * @param negativePrompt 负向排除词
      * @return 最终提示词
      */
     private static String buildFinalPrompt(String prompt, String negativePrompt) {
-        String cleanPrompt = prompt.trim();
-        if (!StringUtils.hasText(negativePrompt)) {
-            return cleanPrompt;
-        }
-        return cleanPrompt + "\n严格避免出现：" + negativePrompt.trim();
+        return AspectRatioSizeMapper.mergePrompt(prompt, negativePrompt);
     }
 
     /**
-     * 优先解析显式像素尺寸，否则按画幅比例映射，最后回退默认尺寸
+     * 优先解析显式像素尺寸，否则按画幅比例映射，最后回退默认尺寸（委托公共工具）
      *
      * @param explicitSize 显式尺寸（如 1024x1792）
      * @param aspectRatio  画幅比例（如 9:16）
      * @return 规范化后的像素尺寸
      */
     private String resolveSize(String explicitSize, String aspectRatio) {
-        if (StringUtils.hasText(explicitSize)) {
-            String clean = explicitSize.trim();
-            if (!clean.matches("\\d{3,4}x\\d{3,4}")) {
-                throw new BizException(HttpStatus.BAD_REQUEST, "图片尺寸格式无效，应为 宽x高（如 1024x1792）");
-            }
-            return clean;
-        }
-        if (StringUtils.hasText(aspectRatio)) {
-            String mapped = ASPECT_RATIO_SIZE_MAP.get(aspectRatio.trim());
-            if (mapped != null) {
-                return mapped;
-            }
-        }
-        return imageGateway.defaultSize();
+        return AspectRatioSizeMapper.resolveSize(explicitSize, aspectRatio, imageGateway.defaultSize());
     }
 
     /**

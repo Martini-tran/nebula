@@ -24,6 +24,7 @@
         <module>nebula-sdk-config</module>
         <module>nebula-sdk-captcha</module>
         <module>nebula-sdk-oss</module>
+        <module>nebula-sdk-media</module>
         <module>nebula-sdk-meilisearch</module>
         <module>nebula-sdk-ai</module>
         <module>nebula-sdk-ai-flow</module>

@@ -1,23 +1,20 @@
 package com.nebula.scribe.media;
 
+import com.nebula.common.media.sign.HmacMediaSigner;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * 写作台二进制媒体直链签名工具
- * 1. 为定妆参考图与分镜抽卡首帧生成带 HMAC-SHA256 签名的可缓存直链，避免列表接口传输 MB 级 Base64
+ * 1. 基于公共 {@link HmacMediaSigner} 为定妆参考图与分镜抽卡首帧生成带 HMAC-SHA256 签名的可缓存直链
  * 2. 支持恒定时间验签及从签名直链反向解析图片/抽卡主键，供保存回写与图生图参考图无感还原
  *
  * @date: 2026-12-27 00:24:00
@@ -25,11 +22,6 @@ import java.util.regex.Pattern;
  */
 @Component
 public class ScribeMediaSigner {
-
-    /**
-     * 签名截断长度（24 位十六进制 = 96 bit，兼顾短链美观与不可猜解性）
-     */
-    private static final int SIG_HEX_LEN = 24;
 
     /**
      * 匹配站内定妆图签名直链的正则（兼容带 /api 前缀与不带前缀两种路径）
@@ -44,15 +36,15 @@ public class ScribeMediaSigner {
             Pattern.compile("^(?:/api)?/scribe/media/storyboard/(\\d+)\\?(.+)$");
 
     /**
-     * HMAC 密钥（复用 API Key 配置密钥，不额外引入部署变量）
+     * 底层公共 HMAC-SHA256 签名器
      */
-    private final byte[] secretBytes;
+    private final HmacMediaSigner hmacSigner;
 
     /**
      * 构造默认签名器（单测或默认配置回退）
      */
     public ScribeMediaSigner() {
-        this("nebula-ai-profile-default-secret");
+        this(HmacMediaSigner.DEFAULT_SECRET);
     }
 
     /**
@@ -62,9 +54,8 @@ public class ScribeMediaSigner {
      */
     @Autowired
     public ScribeMediaSigner(
-            @Value("${nebula.security.api-key.secret:nebula-ai-profile-default-secret}") String secret) {
-        String key = StringUtils.hasText(secret) ? secret.trim() : "nebula-ai-profile-default-secret";
-        this.secretBytes = key.getBytes(StandardCharsets.UTF_8);
+            @Value("${nebula.security.api-key.secret:" + HmacMediaSigner.DEFAULT_SECRET + "}") String secret) {
+        this.hmacSigner = new HmacMediaSigner(secret);
     }
 
     /**
@@ -77,7 +68,7 @@ public class ScribeMediaSigner {
         if (imageId == null) {
             return "";
         }
-        return hmacHex("scribe:casting:" + imageId);
+        return hmacSigner.sign("scribe:casting:" + imageId);
     }
 
     /**
@@ -101,10 +92,7 @@ public class ScribeMediaSigner {
         if (imageId == null || !StringUtils.hasText(sig)) {
             return false;
         }
-        String expected = signCastingImage(imageId);
-        return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                sig.trim().toLowerCase().getBytes(StandardCharsets.UTF_8));
+        return hmacSigner.verify("scribe:casting:" + imageId, sig);
     }
 
     /**
@@ -140,7 +128,7 @@ public class ScribeMediaSigner {
         if (shotId == null || !StringUtils.hasText(takeId)) {
             return "";
         }
-        return hmacHex("scribe:shot-take:" + shotId + ":" + takeId.trim());
+        return hmacSigner.sign("scribe:shot-take:" + shotId + ":" + takeId.trim());
     }
 
     /**
@@ -169,10 +157,7 @@ public class ScribeMediaSigner {
         if (shotId == null || !StringUtils.hasText(takeId) || !StringUtils.hasText(sig)) {
             return false;
         }
-        String expected = signShotTake(shotId, takeId);
-        return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                sig.trim().toLowerCase().getBytes(StandardCharsets.UTF_8));
+        return hmacSigner.verify("scribe:shot-take:" + shotId + ":" + takeId.trim(), sig);
     }
 
     /**
@@ -236,22 +221,5 @@ public class ScribeMediaSigner {
              */
             String takeId
     ) {
-    }
-
-    /**
-     * 计算 HMAC-SHA256 十六进制摘要并截取前 {@link #SIG_HEX_LEN} 位
-     *
-     * @param payload 待签名文本
-     * @return 十六进制签名
-     */
-    private String hmacHex(String payload) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secretBytes, "HmacSHA256"));
-            byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest).substring(0, SIG_HEX_LEN);
-        } catch (Exception e) {
-            throw new IllegalStateException("初始化 HMAC-SHA256 签名失败", e);
-        }
     }
 }
