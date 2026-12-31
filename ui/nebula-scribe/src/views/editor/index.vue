@@ -21,6 +21,8 @@ import {
   type EntityId,
   type Volume,
 } from '../../types/work'
+import { useWebMcpTools } from '../../composables/useWebMcpTool'
+import { webMcpErr, webMcpOk } from '../../webmcp/registry'
 
 /**
  * 写作台（纯文本版）：左栏章节目录，中间标题 + 梗概 + 正文。
@@ -614,6 +616,144 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
 })
+
+// ------------------------------------------------------------------ Chrome WebMCP 页面上下文工具
+
+const VALID_CHAPTER_STATUSES: readonly ChapterStatus[] = ['outline', 'drafting', 'revising', 'done']
+
+useWebMcpTools(
+  [
+    {
+      name: 'editor_get_current_draft',
+      title: '读取当前写作台草稿',
+      description:
+        '读取当前写作台正在编辑的章节标题、梗概、正文、状态、字数、修订号以及今日码字进度。仅在写作台页面可用。',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true },
+      execute: () => {
+        if (!chapter.value) {
+          return webMcpErr('当前写作台尚未加载任何章节')
+        }
+        return webMcpOk({
+          workId: workId.value,
+          workTitle: workTitle.value,
+          chapterId: String(chapter.value.id),
+          title: draft.title,
+          synopsis: draft.synopsis,
+          content: draft.content,
+          status: draft.status,
+          wordCount: words.value,
+          revision: revision.value,
+          dirty: dirty.value,
+          conflict: conflict.value,
+          dailyWords: dailyWords.value,
+          dailyGoal: prefs.value.dailyGoal,
+        })
+      },
+    },
+    {
+      name: 'editor_update_draft',
+      title: '更新当前写作台草稿',
+      description:
+        '在当前打开的写作台稿纸中修改标题、梗概、状态或正文（支持 append 追加续写或 replace 整章替换），并可选立即保存到服务端。若当前章存在并发修订冲突将拒绝静默覆盖。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '新的章节标题（可选）' },
+          synopsis: { type: 'string', description: '新的章节梗概（可选）' },
+          content: { type: 'string', description: '要写入的正文内容（可选）' },
+          mode: {
+            type: 'string',
+            description: '正文写入模式：append（在文末分段追加，默认）或 replace（替换整章正文）',
+            enum: ['append', 'replace'],
+          },
+          status: {
+            type: 'string',
+            description: '章节状态（可选）',
+            enum: ['outline', 'drafting', 'revising', 'done'],
+          },
+          saveImmediately: {
+            type: 'boolean',
+            description: '写入后是否立即触发保存（默认 true）',
+          },
+        },
+      },
+      execute: async (args) => {
+        if (!chapter.value) {
+          return webMcpErr('当前写作台尚未加载任何章节')
+        }
+        if (conflict.value) {
+          return webMcpErr('当前章节存在多端修订冲突，请先在页面上确认载入最新或强制覆盖')
+        }
+        if (typeof args.title === 'string' && args.title.trim()) {
+          draft.title = args.title.trim()
+        }
+        if (typeof args.synopsis === 'string') {
+          draft.synopsis = args.synopsis
+        }
+        if (typeof args.status === 'string' && VALID_CHAPTER_STATUSES.includes(args.status as ChapterStatus)) {
+          draft.status = args.status as ChapterStatus
+        }
+        if (typeof args.content === 'string') {
+          const mode = args.mode === 'replace' ? 'replace' : 'append'
+          if (mode === 'replace' || !draft.content.trim()) {
+            draft.content = args.content
+          } else {
+            const sep = draft.content.endsWith('\n') ? '\n' : '\n\n'
+            draft.content = `${draft.content}${sep}${args.content}`
+          }
+        }
+        autosizeAll()
+        const shouldSave = args.saveImmediately !== false
+        const savedOk = shouldSave ? await flush() : true
+        return webMcpOk(
+          {
+            chapterId: String(chapter.value.id),
+            title: draft.title,
+            status: draft.status,
+            wordCount: words.value,
+            revision: revision.value,
+            saved: shouldSave ? savedOk : false,
+          },
+          savedOk ? '已更新当前章节草稿' : '草稿已写入本地稿纸，但服务端保存失败',
+        )
+      },
+    },
+    {
+      name: 'editor_toggle_workspace',
+      title: '调整写作台专注模式与侧栏',
+      description: '在当前写作台切换专注模式（隐藏导航干扰）或展开/收起右侧创作参考栏（人物/设定/时间线）。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          focusMode: { type: 'boolean', description: '是否开启专注模式' },
+          sidePanelOpen: { type: 'boolean', description: '是否展开右侧创作参考栏' },
+        },
+      },
+      annotations: { idempotentHint: true },
+      execute: (args) => {
+        if (typeof args.focusMode === 'boolean') {
+          focusMode.value = args.focusMode
+          if (focusMode.value) settingsOpen.value = false
+        }
+        if (typeof args.sidePanelOpen === 'boolean') {
+          sidePanelOpen.value = args.sidePanelOpen
+        }
+        return webMcpOk({
+          focusMode: focusMode.value,
+          sidePanelOpen: sidePanelOpen.value,
+        })
+      },
+    },
+  ],
+  {
+    scope: 'page',
+    scopeLabel: '写作台页面上下文',
+  },
+)
 </script>
 
 <template>

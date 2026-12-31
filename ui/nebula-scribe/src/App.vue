@@ -1,3 +1,9 @@
+<script setup lang="ts">
+import { useGlobalScribeWebMcp } from './webmcp/globalTools'
+
+useGlobalScribeWebMcp()
+</script>
+
 <template>
   <router-view v-slot="{ Component, route }">
     <transition name="layout-fade" mode="out-in">
