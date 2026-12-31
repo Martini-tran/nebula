@@ -43,8 +43,10 @@ nebula:
         - /forge/front/**
         # 个人空间的分享页：拿到链接的人不需要登录
         - /space/public/**
-        # 写作台 MCP 能力目录与说明页：供前台说明页展示，不涉用户私有数据
+        # 写作台 MCP 能力目录与公开接入文档（mcp.md / llms.txt）：供前台与 AI Agent 免登录读取
         - /scribe/mcp/catalog
+        - /scribe/mcp/mcp.md
+        - /scribe/mcp/llms.txt
         # 写作台远程 MCP OAuth 2.0 发现、动态注册与换取 Token 端点（供 Gemini/Claude/ChatGPT 网页版连接器调用）
         - /scribe/oauth/metadata/**
         - /scribe/oauth/register

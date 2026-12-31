@@ -123,6 +123,6 @@ export const features = [
   {
     icon: 'lucide:plug-zap',
     title: '开放 MCP 协议，AI 编导自动接管全流程',
-    desc: '提供免登录公开接入规范（/mcp-guide 与 /mcp.md）及 6 组 44 个标准工具，接入 Claude Code、Codex 或 Antigravity 后即可自动写稿、生定妆、拆镜出图。',
+    desc: '提供免登录公开接入规范（/mcp-guide 与 /mcp.md）及实时意图级工具集，接入 Claude Code、Codex 或 Antigravity 后即可自动记灵感、写稿、生定妆与拆镜出图。',
   },
 ]

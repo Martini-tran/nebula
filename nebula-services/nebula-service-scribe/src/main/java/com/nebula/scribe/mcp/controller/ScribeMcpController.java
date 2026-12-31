@@ -3,17 +3,21 @@ package com.nebula.scribe.mcp.controller;
 import cn.dev33.satoken.apikey.annotation.SaCheckApiKey;
 import com.nebula.common.core.domain.R;
 import com.nebula.scribe.mcp.protocol.ScribeMcpConfig;
+import com.nebula.scribe.mcp.protocol.ScribeMcpDocsRenderer;
 import com.nebula.scribe.mcp.protocol.ScribeMcpPromptResourceRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTelemetry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpToolRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTransport;
 import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -53,6 +57,11 @@ public class ScribeMcpController {
     private final ScribeMcpPromptResourceRegistry promptResourceRegistry;
 
     /**
+     * MCP 公开 Markdown / llms.txt 实时渲染器
+     */
+    private final ScribeMcpDocsRenderer docsRenderer;
+
+    /**
      * MCP 调用观测与 Token 统计组件
      */
     @Autowired(required = false)
@@ -88,6 +97,43 @@ public class ScribeMcpController {
      */
     @GetMapping("/catalog")
     public R<ScribeMcpCatalogVO> catalog() {
+        return R.success(buildFullCatalog());
+    }
+
+    /**
+     * 动态渲染公开的 {@code mcp.md} 接入规范（免鉴权，内容与注册中心单一事实来源实时同步）
+     *
+     * @param request HTTP 请求（用于解析当前对外访问域名）
+     * @return UTF-8 Markdown 文档
+     */
+    @GetMapping(value = "/mcp.md", produces = "text/markdown;charset=UTF-8")
+    public ResponseEntity<String> mcpMarkdown(HttpServletRequest request) {
+        String markdown = docsRenderer.renderMcpMd(buildFullCatalog(), resolveBaseUrl(request));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(markdown);
+    }
+
+    /**
+     * 动态渲染公开的 {@code llms.txt} 导航文档（免鉴权，内容与注册中心实时同步）
+     *
+     * @param request HTTP 请求（用于解析当前对外访问域名）
+     * @return UTF-8 纯文本文档
+     */
+    @GetMapping(value = "/llms.txt", produces = "text/plain;charset=UTF-8")
+    public ResponseEntity<String> llmsTxt(HttpServletRequest request) {
+        String text = docsRenderer.renderLlmsTxt(buildFullCatalog(), resolveBaseUrl(request));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(text);
+    }
+
+    /**
+     * 汇总全量工具、原生 Prompts 与只读 Resources 目录
+     *
+     * @return 完整目录视图
+     */
+    private ScribeMcpCatalogVO buildFullCatalog() {
         ScribeMcpCatalogVO catalog = registry.buildCatalog(
                 ScribeMcpConfig.SERVER_NAME,
                 ScribeMcpConfig.SERVER_VERSION,
@@ -99,7 +145,30 @@ public class ScribeMcpController {
         catalog.setTotalPrompts(prompts.size());
         catalog.setResources(resources);
         catalog.setTotalResources(resources.size());
-        return R.success(catalog);
+        return catalog;
+    }
+
+    /**
+     * 根据反向代理转发头解析对外访问基础地址
+     *
+     * @param request HTTP 请求
+     * @return 如 {@code https://scribe.orccode.com}
+     */
+    private String resolveBaseUrl(HttpServletRequest request) {
+        if (request == null) {
+            return "https://scribe.orccode.com";
+        }
+        String proto = request.getHeader("X-Forwarded-Proto");
+        String host = request.getHeader("X-Forwarded-Host");
+        if (!StringUtils.hasText(host)) {
+            host = request.getHeader("Host");
+        }
+        if (!StringUtils.hasText(host) || host.startsWith("127.0.0.1") || host.startsWith("localhost")
+                || host.startsWith("nebula-")) {
+            return "https://scribe.orccode.com";
+        }
+        String scheme = StringUtils.hasText(proto) ? proto.trim() : "https";
+        return scheme + "://" + host.trim();
     }
 
     /**

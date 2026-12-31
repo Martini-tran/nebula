@@ -40,6 +40,7 @@ import {
 } from '../../api/apiKey'
 import { isMockMode, MOCK_TOKEN, setMockMode } from '../../api/mock'
 import { useAuthStore } from '../../stores/auth'
+import WebMcpPanel from '../../components/WebMcpPanel.vue'
 import type { McpCatalog, McpToolGroup, McpToolMeta } from '../../types/mcp'
 
 const router = useRouter()
@@ -361,7 +362,7 @@ const copyText = async (text: string, label: string) => {
         <div class="mcp-head__badges">
           <ElTag type="primary" effect="light" size="small">MCP 协议 2025-03-26</ElTag>
           <ElTag type="success" effect="light" size="small">
-            {{ catalog?.totalTools ?? 31 }} 个可扩展工具
+            {{ catalog?.totalTools ? `${catalog.totalTools} 个可扩展工具` : '实时同步工具数…' }}
           </ElTag>
           <ElTag :type="catalog?.scopeEnforced ? 'warning' : 'info'" effect="plain" size="small">
             {{ catalog?.scopeEnforced ? '细粒度权限已开启' : '暂不区分细粒度权限' }}
@@ -435,6 +436,9 @@ const copyText = async (text: string, label: string) => {
         </ul>
       </article>
     </section>
+
+    <!-- Chrome WebMCP 浏览器原生接入与调试 -->
+    <WebMcpPanel />
 
     <!-- 我的 SK（API Key）自助管理 -->
     <section class="mcp-section" aria-label="我的 SK 密钥管理">
@@ -567,7 +571,7 @@ const copyText = async (text: string, label: string) => {
             <pre><code>{{ codexTomlSnippet }}</code></pre>
           </div>
           <p class="tab-tip">
-            接入后 Codex 会自动发现全部 {{ catalog?.totalTools ?? 44 }} 个工具（含 <code>get_image_generation_capability</code>、<code>list_prompt_templates</code>、<code>generate_casting_image</code>、<code>generate_storyboard_keyframe</code>）。你可以直接对 Codex 说：「先查一下写作台的提示词模板和画风圣经，给主角生成正脸和全身定妆图，再把第 1 集前 3 个分镜首帧直接生图入库」。
+            接入后 Codex 会自动发现全部 {{ catalog?.totalTools ? `${catalog.totalTools} 个` : '实时注册' }}工具（含 <code>save_idea</code>、<code>get_prompt_templates</code>、<code>generate_casting_image</code>、<code>generate_storyboard_keyframe</code>）。你可以直接对 Codex 说：「先查一下写作台的灵感池、提示词模板和画风圣经，给主角生成正脸和全身定妆图，再把第 1 集前 3 个分镜首帧直接生图入库」。
           </p>
         </ElTabPane>
 
@@ -633,7 +637,7 @@ const copyText = async (text: string, label: string) => {
             <pre><code>{{ clientJsonSnippet }}</code></pre>
           </div>
           <p class="tab-tip">
-            将上述配置添加到客户端的 MCP 配置文件（如 Cursor <code>.cursor/mcp.json</code>）即可自动发现全部 {{ catalog?.totalTools ?? 31 }} 个工具。
+            将上述配置添加到客户端的 MCP 配置文件（如 Cursor <code>.cursor/mcp.json</code>）即可自动发现全部 {{ catalog?.totalTools ? `${catalog.totalTools} 个` : '实时注册' }}工具。
           </p>
         </ElTabPane>
 

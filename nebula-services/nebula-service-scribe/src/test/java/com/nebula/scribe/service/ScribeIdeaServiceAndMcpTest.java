@@ -12,11 +12,13 @@ import com.nebula.scribe.mapper.ScribeIdeaMapper;
 import com.nebula.scribe.mapper.ScribeWorkMapper;
 import com.nebula.scribe.mcp.protocol.DefaultScribeMcpAccessGuard;
 import com.nebula.scribe.mcp.protocol.ScribeMcpConfig;
+import com.nebula.scribe.mcp.protocol.ScribeMcpDocsRenderer;
 import com.nebula.scribe.mcp.protocol.ScribeMcpToolRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTransport;
 import com.nebula.scribe.mcp.provider.IdeaMcpToolProvider;
 import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
+import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
 import com.nebula.scribe.service.impl.ScribeIdeaServiceImpl;
 import com.nebula.scribe.vo.IdeaVO;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
@@ -227,6 +229,36 @@ class ScribeIdeaServiceAndMcpTest {
         assertFalse(queryResult.path("isError").asBoolean(false));
         String queryPayload = queryResult.path("content").get(0).path("text").asText();
         assertTrue(queryPayload.contains("双主角轻群像构思"));
+    }
+
+    /**
+     * 验证动态 mcp.md 与 llms.txt 渲染器严格以实时目录为单一事实来源
+     */
+    @Test
+    void dynamicDocsRendererReflectsLiveCatalogCounts() {
+        ScribeMcpAccessGuard openGuard = new DefaultScribeMcpAccessGuard(false);
+        ScribeMcpToolContext ctx = new ScribeMcpToolContext(mapper, validator, openGuard);
+        ScribeMcpToolRegistry registry = new ScribeMcpToolRegistry(
+                List.of(new IdeaMcpToolProvider(ideaService)),
+                ctx,
+                openGuard
+        );
+        ScribeMcpCatalogVO catalog = registry.buildCatalog(
+                ScribeMcpConfig.SERVER_NAME,
+                ScribeMcpConfig.SERVER_VERSION,
+                ScribeMcpConfig.ENDPOINT_PATH,
+                ScribeMcpConfig.INSTRUCTIONS);
+        catalog.setTotalPrompts(12);
+        catalog.setTotalResources(6);
+
+        ScribeMcpDocsRenderer renderer = new ScribeMcpDocsRenderer();
+        String md = renderer.renderMcpMd(catalog, "https://scribe.orccode.com");
+        String llms = renderer.renderLlmsTxt(catalog, "https://scribe.orccode.com");
+
+        assertTrue(md.contains("1 Groups · 2 Tools · 12 Prompts · 6 Resources"));
+        assertTrue(md.contains("`query_ideas`, `save_idea`"));
+        assertTrue(llms.contains("1 组 2 个意图级工具"));
+        assertTrue(llms.contains("1 groups, 2 tools, 12 native Prompts"));
     }
 
     /**
