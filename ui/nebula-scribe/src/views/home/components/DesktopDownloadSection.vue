@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { Icon } from '@iconify/vue'
-import { ElButton, ElMessage, ElTag } from 'element-plus'
+import { ElButton, ElMessage } from 'element-plus'
 
 interface DesktopReleaseManifest {
   version: string
@@ -70,23 +70,20 @@ onMounted(() => {
 
 <template>
   <section id="desktop-download" class="desktop-dl">
-    <div class="desktop-dl__inner">
-      <div class="desktop-dl__card">
+    <div class="desktop-dl__inner page">
+      <div class="desktop-dl__surface">
         <div class="desktop-dl__head">
           <div class="desktop-dl__copy">
-            <div class="desktop-dl__badges">
-              <ElTag type="primary" effect="light" round size="small">Nebula Studio 桌面端</ElTag>
-              <ElTag v-if="release?.version" type="success" effect="plain" round size="small">
-                v{{ release.version }}
-              </ElTag>
-              <ElTag type="info" effect="plain" round size="small">官方直链分发 · Windows / macOS</ElTag>
-            </div>
-            <h2 class="desktop-dl__title">需要本地 GPU 合成或 ComfyUI 调度？下载桌面工作站</h2>
+            <h2 class="desktop-dl__title">需要本地 GPU 合成或 ComfyUI 调度？下载 Nebula Studio 桌面工作站</h2>
             <p class="desktop-dl__desc">
               网页版专注随时随地的云端写作、定妆、分镜与 MCP 协作；安装 Nebula Studio 桌面端后，即可解锁「桌面工作站」菜单，直连本机显卡与本地素材目录。
             </p>
-            <p v-if="release?.notes" class="desktop-dl__notes">
-              最新版本说明{{ release.releaseDate ? `（${release.releaseDate}）` : '' }}：{{ release.notes }}
+            <p class="desktop-dl__meta">
+              <span>官方直链分发 · Windows / macOS</span>
+              <span v-if="release?.version" class="desktop-dl__ver">v{{ release.version }}</span>
+              <span v-if="release?.notes">
+                {{ release.releaseDate ? `${release.releaseDate} · ` : '' }}{{ release.notes }}
+              </span>
             </p>
           </div>
 
@@ -115,13 +112,11 @@ onMounted(() => {
 
         <div class="desktop-dl__grid">
           <div v-for="item in highlights" :key="item.title" class="desktop-dl__item">
-            <div class="desktop-dl__icon-box">
+            <div class="desktop-dl__item-head">
               <Icon :icon="item.icon" class="desktop-dl__icon" />
-            </div>
-            <div>
               <h3 class="desktop-dl__item-title">{{ item.title }}</h3>
-              <p class="desktop-dl__item-desc">{{ item.desc }}</p>
             </div>
+            <p class="desktop-dl__item-desc">{{ item.desc }}</p>
           </div>
         </div>
       </div>
@@ -131,19 +126,15 @@ onMounted(() => {
 
 <style scoped lang="scss">
 .desktop-dl {
-  padding: 2rem 1.5rem 4.5rem;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-canvas);
 }
 
-.desktop-dl__inner {
-  max-width: 1120px;
-  margin: 0 auto;
-}
-
-.desktop-dl__card {
+.desktop-dl__surface {
   border: 1px solid var(--color-border);
-  border-radius: 16px;
-  background: var(--color-surface);
-  padding: 2rem;
+  border-radius: var(--radius-2xl);
+  background: var(--color-bg-surface);
+  overflow: hidden;
 }
 
 .desktop-dl__head {
@@ -151,41 +142,51 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1.5rem;
-  padding-bottom: 1.5rem;
+  gap: 1.5rem 2rem;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
   border-bottom: 1px solid var(--color-border);
 }
 
 .desktop-dl__copy {
-  max-width: 640px;
-}
-
-.desktop-dl__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  max-width: 41rem;
 }
 
 .desktop-dl__title {
   margin: 0;
-  font-size: 1.375rem;
-  line-height: 1.35;
+  font-family: var(--font-serif);
+  font-size: clamp(1.3rem, 2.2vw, 1.6rem);
+  line-height: 1.32;
   font-weight: 700;
-  color: var(--color-text);
+  letter-spacing: -0.015em;
+  color: var(--color-text-primary);
+  text-wrap: balance;
 }
 
 .desktop-dl__desc {
-  margin: 0.6rem 0 0;
-  font-size: 0.925rem;
-  line-height: 1.65;
+  margin: 0.65rem 0 0;
+  font-size: 0.92rem;
+  line-height: 1.68;
   color: var(--color-text-secondary);
 }
 
-.desktop-dl__notes {
-  margin: 0.5rem 0 0;
-  font-size: 0.825rem;
-  color: var(--color-text-muted);
+.desktop-dl__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.desktop-dl__ver {
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 
 .desktop-dl__actions {
@@ -195,58 +196,66 @@ onMounted(() => {
 }
 
 .desktop-dl__btn-icon {
-  margin-right: 0.45rem;
-  font-size: 1rem;
+  width: 0.98rem;
+  height: 0.98rem;
+  margin-right: 0.42rem;
 }
 
 .desktop-dl__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin-top: 1.5rem;
-
-  @media (max-width: 860px) {
-    grid-template-columns: 1fr;
-  }
+  background: var(--color-bg-soft);
 }
 
 .desktop-dl__item {
-  display: flex;
-  gap: 0.85rem;
-  align-items: flex-start;
-  padding: 1rem;
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
+  padding: 1.35rem 1.5rem;
+  border-right: 1px solid var(--color-border);
+
+  &:last-child {
+    border-right: 0;
+  }
 }
 
-.desktop-dl__icon-box {
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: inline-flex;
+.desktop-dl__item-head {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
 }
 
 .desktop-dl__icon {
-  font-size: 1.1rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--color-brand);
+  flex-shrink: 0;
 }
 
 .desktop-dl__item-title {
-  margin: 0 0 0.35rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--color-text);
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
 .desktop-dl__item-desc {
   margin: 0;
-  font-size: 0.825rem;
-  line-height: 1.6;
+  font-size: 0.84rem;
+  line-height: 1.65;
   color: var(--color-text-secondary);
+}
+
+@media (max-width: 860px) {
+  .desktop-dl__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .desktop-dl__item {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
 }
 </style>

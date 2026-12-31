@@ -128,20 +128,17 @@ const formatTime = (iso: string) => iso.slice(11, 19)
   <section class="webmcp-panel" aria-label="Chrome WebMCP 浏览器原生接入">
     <div class="webmcp-panel__head">
       <div>
-        <div class="webmcp-panel__badges">
+        <div class="webmcp-panel__title-row">
+          <h3>Chrome WebMCP 状态</h3>
           <ElTag :type="surfaceTag.type" effect="light" size="small">
             {{ surfaceTag.label }}
-          </ElTag>
-          <ElTag type="primary" effect="plain" size="small">
-            已注册 {{ tools.length }} 个客户端工具
           </ElTag>
           <ElTag v-if="supported" type="success" effect="plain" size="small">
             原生绑定 {{ nativeBoundCount }} / {{ tools.length }}
           </ElTag>
         </div>
-        <h2>Chrome WebMCP（谷歌网页版 MCP）</h2>
         <p class="webmcp-panel__sub">
-          基于 W3C / Chrome WebMCP 标准，网页直接通过 <code>document.modelContext.registerTool()</code> 向浏览器内置 AI 助手暴露结构化工具，共享当前登录态与页面上下文，无需额外配置 AK 密钥。
+          基于 W3C / Chrome WebMCP 标准，通过 <code>document.modelContext.registerTool()</code> 向浏览器内置 AI 暴露结构化工具，共享当前登录态，无需配置 AK 密钥。
         </p>
       </div>
 
@@ -297,16 +294,17 @@ const formatTime = (iso: string) => iso.slice(11, 19)
   flex-wrap: wrap;
 }
 
-.webmcp-panel__badges {
+.webmcp-panel__title-row {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-bottom: 0.5rem;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
 }
 
-.webmcp-panel__head h2 {
-  margin: 0 0 0.35rem;
-  font-size: 1.15rem;
+.webmcp-panel__title-row h3 {
+  margin: 0;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--color-text-primary);
 }

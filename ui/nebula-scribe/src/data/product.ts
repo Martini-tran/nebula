@@ -25,13 +25,9 @@ export const product = {
 export const navItems: NavItem[] = [
   { label: '首页', href: '/', icon: 'lucide:home', kind: 'route' },
   { label: '我的作品', href: '/works', icon: 'lucide:library', kind: 'route' },
-  { label: '人物', href: '/characters', icon: 'lucide:users', kind: 'route' },
+  { label: '灵感池', href: '/ideas', icon: 'lucide:lightbulb', kind: 'route' },
   { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', kind: 'route' },
   { label: '分镜台', href: '/storyboard', icon: 'lucide:film', kind: 'route' },
-  { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', kind: 'route' },
-  { label: '设定库', href: '/lore', icon: 'lucide:book-marked', kind: 'route' },
-  { label: '时间线', href: '/timeline', icon: 'lucide:clock-3', kind: 'route' },
-  { label: '灵感', href: '/discover', icon: 'lucide:lightbulb', kind: 'route' },
   { label: '接入 MCP', href: '/mcp-guide', icon: 'lucide:plug-zap', kind: 'route' },
 ]
 

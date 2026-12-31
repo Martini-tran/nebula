@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton } from 'element-plus'
 import { compatibleVideoTools, videoPipelineSteps } from '../../../data/product'
 
 const router = useRouter()
@@ -11,9 +11,10 @@ const router = useRouter()
   <section class="pipeline" aria-labelledby="pipeline-heading">
     <div class="pipeline__inner page">
       <header class="pipeline__head">
-        <div>
-          <p class="pipeline__kicker">AI 视频辅助制片链路</p>
-          <h2 id="pipeline-heading" class="pipeline__heading">从一行小说到一条短剧成片，每一步都有据可依</h2>
+        <div class="pipeline__head-copy">
+          <h2 id="pipeline-heading" class="pipeline__heading">
+            从一行小说到一条短剧成片，每一步都有据可依
+          </h2>
           <p class="page-subtitle">
             不再靠零散聊天窗口反复抽卡——把文字剧情、定妆锚点、分镜首帧与运镜提示词串成可复用、可追踪的制片流水线。
           </p>
@@ -24,11 +25,12 @@ const router = useRouter()
         </ElButton>
       </header>
 
-      <div class="pipeline__grid">
-        <article v-for="item in videoPipelineSteps" :key="item.step" class="step-card">
-          <div class="step-card__top">
+      <ol class="pipeline__grid">
+        <li v-for="item in videoPipelineSteps" :key="item.step" class="step-card">
+          <div class="step-card__meta">
             <span class="step-card__num">{{ item.step }}</span>
-            <ElTag size="small" effect="plain" type="info">{{ item.tag }}</ElTag>
+            <span class="step-card__dot" aria-hidden="true">·</span>
+            <span class="step-card__tag">{{ item.tag }}</span>
           </div>
 
           <div class="step-card__title-row">
@@ -51,25 +53,19 @@ const router = useRouter()
               <Icon icon="lucide:arrow-right" class="step-card__arrow" />
             </ElButton>
           </div>
-        </article>
-      </div>
+        </li>
+      </ol>
 
       <div class="pipeline__compat">
         <span class="pipeline__compat-label">
           <Icon icon="lucide:sparkles" />
-          分镜首帧与提示词包可直接衔接主流视频生成工作流：
+          分镜首帧与提示词包可直接衔接：
         </span>
-        <div class="pipeline__compat-tags">
-          <ElTag
-            v-for="tool in compatibleVideoTools"
-            :key="tool"
-            size="small"
-            effect="light"
-            type="info"
-          >
+        <ul class="pipeline__compat-list" aria-label="兼容的下游视频工具">
+          <li v-for="tool in compatibleVideoTools" :key="tool" class="pipeline__compat-item">
             {{ tool }}
-          </ElTag>
-        </div>
+          </li>
+        </ul>
       </div>
     </div>
   </section>
@@ -77,7 +73,6 @@ const router = useRouter()
 
 <style scoped lang="scss">
 .pipeline {
-  border-top: 1px solid var(--color-border);
   background: var(--color-bg-canvas);
 }
 
@@ -87,71 +82,79 @@ const router = useRouter()
   justify-content: space-between;
   gap: 1.25rem;
   flex-wrap: wrap;
-  margin-bottom: 1.85rem;
+  margin-bottom: 2rem;
 }
 
-.pipeline__kicker {
-  margin: 0 0 0.45rem;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--color-brand);
+.pipeline__head-copy {
+  max-width: 42rem;
 }
 
 .pipeline__heading {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+  font-size: clamp(1.45rem, 2.5vw, 1.85rem);
   font-weight: 700;
-  line-height: 1.32;
+  line-height: 1.3;
   letter-spacing: -0.015em;
   color: var(--color-text-primary);
+  text-wrap: balance;
 }
 
 .pipeline__btn-icon {
   width: 0.95rem;
   height: 0.95rem;
-  margin-right: 0.35rem;
+  margin-right: 0.38rem;
 }
 
 .pipeline__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .step-card {
   display: flex;
   flex-direction: column;
-  padding: 1.15rem 1.15rem 0.95rem;
+  padding: 1.25rem 1.2rem 1rem;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-xs);
   transition:
     border-color 0.2s var(--ease-soft),
     transform 0.2s var(--ease-soft);
 }
 
 .step-card:hover {
-  border-color: var(--color-border-strong);
+  border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
   transform: translateY(-2px);
 }
 
-.step-card__top {
+.step-card__meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  gap: 0.35rem;
+  margin-bottom: 0.8rem;
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
 }
 
 .step-card__num {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-card__dot {
+  opacity: 0.45;
+}
+
+.step-card__tag {
+  font-weight: 600;
 }
 
 .step-card__title-row {
@@ -169,16 +172,16 @@ const router = useRouter()
 
 .step-card__title {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 1rem;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--color-text-primary);
 }
 
 .step-card__desc {
-  margin: 0.55rem 0 0;
-  font-size: 0.85rem;
-  line-height: 1.65;
+  margin: 0.6rem 0 0;
+  font-size: 0.86rem;
+  line-height: 1.68;
   color: var(--color-text-secondary);
   flex: 1;
 }
@@ -186,18 +189,18 @@ const router = useRouter()
 .step-card__list {
   display: flex;
   flex-direction: column;
-  gap: 0.32rem;
-  margin: 0.85rem 0 0;
-  padding: 0.75rem 0 0;
+  gap: 0.36rem;
+  margin: 0.95rem 0 0;
+  padding: 0.8rem 0 0;
   list-style: none;
-  border-top: 1px dashed var(--color-border);
+  border-top: 1px solid var(--color-border);
 }
 
 .step-card__list li {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.78rem;
+  gap: 0.42rem;
+  font-size: 0.8rem;
   color: var(--color-text-primary);
 }
 
@@ -209,8 +212,8 @@ const router = useRouter()
 }
 
 .step-card__foot {
-  margin-top: 0.75rem;
-  margin-left: -0.4rem;
+  margin-top: 0.85rem;
+  margin-left: -0.45rem;
 }
 
 .step-card__arrow {
@@ -220,37 +223,48 @@ const router = useRouter()
 }
 
 .pipeline__compat {
-  margin-top: 1.25rem;
-  padding: 0.9rem 1.15rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
+  margin-top: 1.5rem;
+  padding: 0.9rem 0 0;
+  border-top: 1px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.85rem;
+  gap: 0.75rem 1.25rem;
   flex-wrap: wrap;
 }
 
 .pipeline__compat-label {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.42rem;
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--color-text-secondary);
+
+  svg {
+    width: 0.92rem;
+    height: 0.92rem;
+    color: var(--color-brand);
+  }
 }
 
-.pipeline__compat-label svg {
-  width: 0.95rem;
-  height: 0.95rem;
-  color: var(--color-brand);
-}
-
-.pipeline__compat-tags {
+.pipeline__compat-list {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pipeline__compat-item {
+  padding: 0.24rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 @media (max-width: 1080px) {

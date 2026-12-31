@@ -20,16 +20,16 @@ interface DemoShot {
 
 const showcaseMode = ref<ShowcaseMode>('video')
 const showcaseOptions = [
-  { label: '短剧分镜与视频辅助', value: 'video' },
-  { label: '长篇写作与设定', value: 'writing' },
+  { label: '短剧分镜与视频', value: 'video' },
+  { label: '长篇写作与记忆', value: 'writing' },
 ]
 
 // 模拟浏览器步骤：0 写作并触发拆镜 -> 1 锁定道具锚点 -> 2 选中 S03 生成首帧与视频词 -> 3 一键导出交付包
 const DEMO_STEPS = [
-  { id: 0, label: '1. 写作拆镜', url: 'scribe.orccode.com/works/6/editor', mode: 'writing' as ShowcaseMode },
-  { id: 1, label: '2. 锁定定妆', url: 'scribe.orccode.com/works/6/casting', mode: 'video' as ShowcaseMode },
-  { id: 2, label: '3. 生图与 I2V', url: 'scribe.orccode.com/works/6/storyboard', mode: 'video' as ShowcaseMode },
-  { id: 3, label: '4. 交付排期', url: 'scribe.orccode.com/works/6/episodes', mode: 'video' as ShowcaseMode },
+  { id: 0, num: '01', label: '写作拆镜', url: 'scribe.orccode.com/works/6/editor', mode: 'writing' as ShowcaseMode },
+  { id: 1, num: '02', label: '锁定定妆', url: 'scribe.orccode.com/works/6/casting', mode: 'video' as ShowcaseMode },
+  { id: 2, num: '03', label: '首帧与 I2V', url: 'scribe.orccode.com/works/6/storyboard', mode: 'video' as ShowcaseMode },
+  { id: 3, num: '04', label: '归档交付', url: 'scribe.orccode.com/works/6/episodes', mode: 'video' as ShowcaseMode },
 ]
 
 const currentStep = ref(0)
@@ -87,11 +87,11 @@ const demoShots = computed<DemoShot[]>(() => [
     beat: '集尾卡点',
     beatType: 'success',
     duration: '6s',
-    camera: '大特写 · 闪电闪切',
+    camera: '大特写 · 闪切',
     visual: '停摆三年的 00:07 怀表秒针在两人注视下突然「咔哒」跳动一格。',
     dialogue: '音效：闷雷 + 机械齿轮卡顿声',
-    refs: watchLocked.value ? '三锚点 i2i ✓' : '三锚点 i2i',
-    status: s03Ready.value ? '首帧就绪 ✓' : 'Prompt 就绪',
+    refs: watchLocked.value ? '三锚点 i2i' : '待锁锚点',
+    status: s03Ready.value ? '首帧就绪' : 'Prompt 就绪',
     videoPrompt:
       '微距大特写固定机位：停在 00:07 的黄铜秒针轻微震颤后突然咔哒跳动一格，窗外冷蓝闪电瞬间照亮瓷白表盘，镜面质感稳定。',
   },
@@ -183,7 +183,6 @@ function runStep(stepIdx: number) {
   currentStep.value = stepIdx
 
   if (stepIdx === 0) {
-    // 重置演示态
     watchLocked.value = false
     s03Ready.value = false
     exportDone.value = false
@@ -247,7 +246,7 @@ function runStep(stepIdx: number) {
       if (!isAutoPlaying.value || isHovered.value) return
       void moveCursorTo('[data-demo="export-card"]', 680, () => {
         exportDone.value = true
-        showToast('✓ 已归档首帧与视频提示词包至 MinIO，可直接投产')
+        showToast('已归档首帧与视频提示词包至 MinIO，可直接投产')
       })
     }, 420)
 
@@ -339,7 +338,7 @@ function handleManualExport() {
   clearAllTimers()
   cursorVisible.value = false
   exportDone.value = true
-  showToast('✓ 已导出 9:16 分镜首帧与 I2V 提示词交付包')
+  showToast('已导出 9:16 分镜首帧与 I2V 提示词交付包')
 }
 
 onMounted(() => {
@@ -368,10 +367,10 @@ onBeforeUnmount(() => {
     @mouseenter="onMouseEnter"
     @mouseleave="onMouseLeave"
   >
-    <!-- 仿真浏览器顶栏 -->
+    <!-- 仿真工作台顶栏 -->
     <div class="browser-demo__bar">
       <div class="browser-demo__dots" aria-hidden="true">
-        <span class="dot-red" /><span class="dot-yellow" /><span class="dot-green" />
+        <span /><span /><span />
       </div>
 
       <div class="browser-demo__url">
@@ -401,17 +400,20 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 步骤进度条 -->
-    <div class="browser-demo__steps">
+    <!-- 流程步骤切换条 -->
+    <div class="browser-demo__steps" role="tablist" aria-label="演示流程步骤">
       <button
         v-for="step in DEMO_STEPS"
         :key="step.id"
         type="button"
-        class="step-pill"
+        role="tab"
+        :aria-selected="currentStep === step.id"
+        class="step-tab"
         :class="{ 'is-active': currentStep === step.id }"
         @click="jumpToStep(step.id)"
       >
-        {{ step.label }}
+        <span class="step-tab__num">{{ step.num }}</span>
+        <span>{{ step.label }}</span>
       </button>
     </div>
 
@@ -434,7 +436,8 @@ onBeforeUnmount(() => {
             </div>
             <p>暖琥珀铜罩吊灯 × 窗外青蓝暴雨夜，35mm 电影胶片感。</p>
           </div>
-          <div
+          <button
+            type="button"
             data-demo="anchor-watch"
             class="anchor-item is-clickable"
             :class="{ 'is-locked': watchLocked }"
@@ -442,24 +445,25 @@ onBeforeUnmount(() => {
           >
             <div class="anchor-item__top">
               <strong>青铜怀表 · 00:07</strong>
-              <span>{{ watchLocked ? '已锁定 ✓' : '点击锁定' }}</span>
+              <span>{{ watchLocked ? '已锁定' : '点击锁定' }}</span>
             </div>
             <p>泛黄瓷白表盘与表盖内侧微刻痕，供大特写镜复用。</p>
-          </div>
+          </button>
         </div>
       </aside>
 
       <div class="showcase__stage showcase__stage--video">
         <div class="shots-strip">
-          <div
+          <button
             v-for="shot in demoShots"
             :key="shot.code"
+            type="button"
             :data-demo="`shot-${shot.code}`"
             class="shot-mini is-clickable"
             :class="{ 'is-selected': selectedShotCode === shot.code }"
             @click="handleManualSelectShot(shot.code)"
           >
-            <div class="shot-mini__frame">
+            <div class="shot-mini__frame" :class="`shot-mini__frame--${shot.code.toLowerCase()}`">
               <div class="shot-mini__badges">
                 <span class="shot-mini__code">{{ shot.code }}</span>
                 <ElTag :type="shot.beatType" size="small" effect="light">{{ shot.beat }}</ElTag>
@@ -475,14 +479,14 @@ onBeforeUnmount(() => {
             </div>
             <p class="shot-mini__visual">{{ shot.visual }}</p>
             <p class="shot-mini__line">{{ shot.dialogue }}</p>
-          </div>
+          </button>
         </div>
 
         <div class="prompt-strip">
           <div class="prompt-strip__head">
             <span class="prompt-strip__label">
               <Icon icon="lucide:video" />
-              {{ activeShot.code }} · 动静分离 I2V 视频提示词（可灵 / 即梦 / Seedance 可用）
+              {{ activeShot.code }} · 动静分离 I2V 提示词（可灵 / 即梦 / Seedance）
             </span>
             <span class="prompt-strip__meta">{{ activeShot.duration }} · {{ activeShot.camera }}</span>
           </div>
@@ -510,7 +514,8 @@ onBeforeUnmount(() => {
             </div>
             <p>成片前直接按镜连播首帧、台词字幕与节拍张力曲线，提前修节奏。</p>
           </div>
-          <div
+          <button
+            type="button"
             data-demo="export-card"
             class="lore-mini is-clickable"
             :class="{ 'is-hit': exportDone }"
@@ -518,10 +523,10 @@ onBeforeUnmount(() => {
           >
             <div class="lore-mini__top">
               <strong>导出 &amp; 多平台排期</strong>
-              <em>{{ exportDone ? '已导出 ✓' : 'JSON / CSV' }}</em>
+              <em>{{ exportDone ? '已导出' : 'JSON / CSV' }}</em>
             </div>
             <p>一键导出完整视频提示词清单与 9:16 竖版封面，跟踪红果 / 抖音上线。</p>
-          </div>
+          </button>
         </div>
       </aside>
     </div>
@@ -550,7 +555,7 @@ onBeforeUnmount(() => {
         </ul>
       </aside>
 
-      <div class="showcase__stage">
+      <div class="showcase__stage showcase__stage--writing">
         <article class="showcase__paper">
           <div class="showcase__paper-head">
             <h2 class="showcase__chapter">第三章 空屋里的灯</h2>
@@ -561,7 +566,7 @@ onBeforeUnmount(() => {
               plain
               @click="jumpToStep(1)"
             >
-              <Icon icon="lucide:sparkles" class="mr-1" />
+              <Icon icon="lucide:sparkles" class="btn-icon-left" />
               一键拆分为短剧分镜
             </ElButton>
           </div>
@@ -618,7 +623,7 @@ onBeforeUnmount(() => {
 
     <!-- 模拟操作结果轻提示 -->
     <Transition name="demo-toast">
-      <div v-if="toastMessage" class="browser-demo__toast">
+      <div v-if="toastMessage" class="browser-demo__toast" role="status" aria-live="polite">
         <Icon icon="lucide:check-circle-2" />
         <span>{{ toastMessage }}</span>
       </div>
@@ -643,7 +648,7 @@ onBeforeUnmount(() => {
         <path
           d="M5.5 3.5L18.5 11.2L12.6 12.8L10.3 18.8L5.5 3.5Z"
           fill="var(--color-brand)"
-          stroke="#ffffff"
+          stroke="var(--color-bg-surface)"
           stroke-width="1.8"
           stroke-linejoin="round"
         />
@@ -655,11 +660,11 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .browser-demo {
   position: relative;
-  margin-top: 2.4rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 14px);
+  margin-top: clamp(1.85rem, 3.6vw, 2.5rem);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-2xl);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-lg, 0 18px 40px -24px rgba(15, 23, 42, 0.2));
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   text-align: left;
 }
@@ -669,28 +674,27 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.6rem 1rem;
+  padding: 0.55rem 0.95rem;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-muted);
+  background: var(--color-bg-soft);
 }
 
 .browser-demo__dots {
   display: inline-flex;
-  gap: 6px;
+  gap: 0.35rem;
+  flex-shrink: 0;
+
   span {
-    width: 10px;
-    height: 10px;
+    width: 0.55rem;
+    height: 0.55rem;
     border-radius: 50%;
-    opacity: 0.85;
+    background: var(--color-border-strong);
   }
-  .dot-red { background: #ef4444; }
-  .dot-yellow { background: #f59e0b; }
-  .dot-green { background: #22c55e; }
 }
 
 .browser-demo__url {
   flex: 1;
-  min-width: 200px;
+  min-width: 12rem;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -703,13 +707,14 @@ onBeforeUnmount(() => {
 }
 
 .browser-demo__lock {
-  font-size: 0.8rem;
-  color: var(--color-brand);
+  width: 0.8rem;
+  height: 0.8rem;
+  color: var(--color-accent-text);
   flex-shrink: 0;
 }
 
 .browser-demo__url-text {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -719,17 +724,17 @@ onBeforeUnmount(() => {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.32rem;
   font-size: 0.7rem;
   font-weight: 600;
-  color: var(--color-brand);
+  color: var(--color-accent-text);
   flex-shrink: 0;
 
   i {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--color-brand);
+    background: var(--color-accent);
     animation: pulse-dot 1.4s ease-in-out infinite;
   }
 }
@@ -748,59 +753,98 @@ onBeforeUnmount(() => {
 }
 
 .browser-demo__steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding: 0.45rem 1rem;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-surface);
 }
 
-.step-pill {
-  padding: 0.22rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
+.step-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  padding: 0.52rem 0.65rem;
+  border: 0;
+  border-right: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 0.73rem;
+  font-size: 0.76rem;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    color 0.18s var(--ease-soft),
+    background-color 0.18s var(--ease-soft);
+
+  &:last-child {
+    border-right: 0;
+  }
 
   &:hover {
-    border-color: var(--color-brand);
-    color: var(--color-brand);
+    color: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-bg-soft) 55%, transparent);
   }
 
   &.is-active {
-    background: var(--color-brand-soft);
-    border-color: var(--color-brand);
     color: var(--color-brand);
-    font-weight: 600;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--color-brand-soft) 45%, transparent);
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--color-brand);
+    }
   }
+}
+
+.step-tab__num {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.75;
 }
 
 .showcase__grid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 235px;
-  min-height: 360px;
+  grid-template-columns: 13.75rem minmax(0, 1fr) 14.75rem;
+  min-height: 23rem;
 
-  @media (max-width: 960px) {
-    grid-template-columns: 1fr;
+  @media (max-width: 1020px) {
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+  }
+
+  @media (max-width: 760px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .showcase__rail,
 .showcase__lore {
-  padding: 0.95rem;
-  background: var(--color-bg-muted);
+  padding: 0.95rem 0.85rem;
+  background: var(--color-bg-soft);
 }
 
 .showcase__rail {
   border-right: 1px solid var(--color-border);
+
+  @media (max-width: 760px) {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
 }
 
 .showcase__lore {
   border-left: 1px solid var(--color-border);
+
+  @media (max-width: 1020px) {
+    display: none;
+  }
 }
 
 .showcase__sec-title,
@@ -808,14 +852,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 0 0.7rem;
-  font-size: 0.76rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--color-text-secondary);
 
   small {
     font-weight: 600;
-    color: var(--color-brand);
+    color: var(--color-accent-text);
   }
 }
 
@@ -823,19 +867,24 @@ onBeforeUnmount(() => {
 .showcase__cards {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.55rem;
 }
 
 .anchor-item,
 .lore-mini {
-  padding: 0.65rem 0.7rem;
-  border-radius: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 0.62rem 0.72rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   background: var(--color-bg-surface);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s var(--ease-soft),
+    background-color 0.2s var(--ease-soft);
 
   &.is-clickable {
     cursor: pointer;
+
     &:hover {
       border-color: var(--color-brand);
     }
@@ -843,14 +892,12 @@ onBeforeUnmount(() => {
 
   &.is-locked,
   &.is-hit {
-    border-color: var(--color-brand);
-    background: var(--color-bg-surface);
-    box-shadow: 0 0 0 1px var(--color-brand-soft);
+    border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border));
   }
 
   p {
     margin: 0.3rem 0 0;
-    font-size: 0.73rem;
+    font-size: 0.72rem;
     line-height: 1.5;
     color: var(--color-text-secondary);
   }
@@ -861,18 +908,19 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
+  gap: 0.35rem;
 
   strong {
-    font-size: 0.78rem;
-    color: var(--color-text);
+    font-size: 0.77rem;
+    font-weight: 700;
+    color: var(--color-text-primary);
   }
 
   span,
   em {
     font-style: normal;
-    font-size: 0.68rem;
-    padding: 0.1rem 0.42rem;
+    font-size: 0.66rem;
+    padding: 0.08rem 0.42rem;
     border-radius: 999px;
     background: var(--color-brand-soft);
     color: var(--color-brand);
@@ -881,34 +929,50 @@ onBeforeUnmount(() => {
   }
 }
 
+.lore-mini__top em {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
 .showcase__stage {
-  padding: 0.95rem 1.05rem;
+  padding: 1rem 1.1rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 0.85rem;
-  background: var(--color-bg-surface);
+  background: var(--color-bg-canvas);
+}
+
+.showcase__stage--writing {
+  padding: 1.15rem 1.35rem 0.9rem;
 }
 
 .shots-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.7rem;
 
   @media (max-width: 720px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .shot-mini {
-  padding: 0.65rem;
-  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
-  background: var(--color-bg-muted);
-  transition: all 0.25s ease;
+  background: var(--color-bg-surface);
+  overflow: hidden;
+  transition:
+    border-color 0.2s var(--ease-soft),
+    transform 0.2s var(--ease-soft);
 
   &.is-clickable {
     cursor: pointer;
+
     &:hover {
       border-color: var(--color-brand);
     }
@@ -916,20 +980,39 @@ onBeforeUnmount(() => {
 
   &.is-selected {
     border-color: var(--color-brand);
-    background: var(--color-bg-surface);
-    box-shadow: 0 8px 20px -12px var(--color-brand);
-    transform: translateY(-2px);
+    transform: translateY(-1px);
   }
 }
 
 .shot-mini__frame {
-  padding: 0.55rem;
-  border-radius: 8px;
-  border: 1px dashed var(--color-border);
-  background: var(--color-bg-surface);
+  padding: 0.58rem 0.65rem;
+  min-height: 6.4rem;
+  border-bottom: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 0.5rem;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-brand-soft) 75%, var(--color-bg-soft)) 0%,
+    var(--color-bg-soft) 100%
+  );
+}
+
+.shot-mini__frame--s02 {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-accent-soft) 80%, var(--color-bg-soft)) 0%,
+    var(--color-bg-soft) 100%
+  );
+}
+
+.shot-mini__frame--s03 {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-brand-soft) 65%, var(--color-accent-soft)) 0%,
+    var(--color-bg-soft) 100%
+  );
 }
 
 .shot-mini__badges,
@@ -938,48 +1021,66 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .shot-mini__code {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
   font-weight: 700;
-  color: var(--color-text);
+  padding: 0.06rem 0.38rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
 }
 
 .shot-mini__ratio {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: center;
+  gap: 0.32rem;
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--color-brand);
+  color: var(--color-text-primary);
+
+  svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    color: var(--color-brand);
+  }
 }
 
 .shot-mini__foot em {
   font-style: normal;
   font-weight: 600;
-  color: var(--color-brand);
+  color: var(--color-accent-text);
 }
 
 .shot-mini__visual {
-  margin: 0.55rem 0 0;
+  margin: 0;
+  padding: 0.58rem 0.68rem 0.38rem;
   font-size: 0.74rem;
-  line-height: 1.5;
-  color: var(--color-text);
+  line-height: 1.52;
+  color: var(--color-text-primary);
+  flex: 1;
 }
 
 .shot-mini__line {
-  margin: 0.35rem 0 0;
-  font-size: 0.72rem;
+  margin: 0;
+  padding: 0.35rem 0.68rem 0.58rem;
+  font-size: 0.7rem;
   color: var(--color-text-secondary);
+  border-top: 1px solid var(--color-border);
 }
 
 .prompt-strip {
-  padding: 0.75rem 0.9rem;
-  border-radius: 10px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-muted);
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 28%, var(--color-border));
+  background: var(--color-bg-surface);
 }
 
 .prompt-strip__head {
@@ -989,27 +1090,34 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.74rem;
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.35rem;
 }
 
 .prompt-strip__label {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-brand);
+
+  svg {
+    width: 0.88rem;
+    height: 0.88rem;
+  }
 }
 
 .prompt-strip__meta {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
+  font-weight: 600;
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .prompt-strip__text {
   margin: 0;
   font-size: 0.76rem;
   line-height: 1.6;
-  color: var(--color-text);
+  color: var(--color-text-primary);
 }
 
 .showcase__toc {
@@ -1018,28 +1126,40 @@ onBeforeUnmount(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.25rem;
 
   li {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.45rem 0.6rem;
-    border-radius: 8px;
+    padding: 0.45rem 0.58rem;
+    border-radius: var(--radius-md);
     font-size: 0.76rem;
     color: var(--color-text-secondary);
 
     &.is-active {
-      background: var(--color-brand-soft);
+      background: var(--color-bg-surface);
+      border: 1px solid color-mix(in srgb, var(--color-brand) 32%, var(--color-border));
       color: var(--color-brand);
-      font-weight: 600;
+      font-weight: 700;
     }
 
     small {
       font-size: 0.68rem;
+      font-variant-numeric: tabular-nums;
       opacity: 0.8;
     }
   }
+}
+
+.showcase__paper {
+  max-width: 36rem;
+  width: 100%;
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem 1.15rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
 }
 
 .showcase__paper-head {
@@ -1048,30 +1168,45 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.btn-icon-left {
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: 0.3rem;
 }
 
 .showcase__chapter {
   margin: 0;
-  font-size: 1.05rem;
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
   font-weight: 700;
-  color: var(--color-text);
+  color: var(--color-text-primary);
 }
 
 .showcase__synopsis {
-  margin: 0 0 0.75rem;
-  padding: 0.5rem 0.7rem;
-  border-radius: 8px;
-  background: var(--color-bg-muted);
-  font-size: 0.76rem;
+  margin: 0 0 0.8rem;
+  padding: 0.48rem 0.72rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+  font-size: 0.75rem;
+  line-height: 1.6;
   color: var(--color-text-secondary);
 }
 
 .showcase__para {
-  margin: 0 0 0.65rem;
-  font-size: 0.84rem;
-  line-height: 1.75;
-  color: var(--color-text);
+  margin: 0 0 0.62rem;
+  font-family: var(--font-serif);
+  font-size: 0.88rem;
+  line-height: 1.9;
+  text-indent: 2em;
+  color: var(--color-text-primary);
+
+  &:last-child {
+    margin-bottom: 0;
+  }
 }
 
 .typing-caret {
@@ -1088,17 +1223,24 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--color-border);
-  font-size: 0.74rem;
+  max-width: 36rem;
+  width: 100%;
+  margin: 0 auto;
+  padding-top: 0.25rem;
+  font-size: 0.73rem;
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+
+  b {
+    color: var(--color-text-primary);
+  }
 }
 
 .showcase__progress {
   flex: 1;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--color-bg-muted);
+  background: var(--color-bg-soft);
   overflow: hidden;
 
   i {
@@ -1106,7 +1248,7 @@ onBeforeUnmount(() => {
     width: 71%;
     height: 100%;
     border-radius: 999px;
-    background: var(--color-brand);
+    background: var(--color-accent);
   }
 }
 
@@ -1118,26 +1260,27 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.45rem 0.9rem;
+  padding: 0.45rem 0.95rem;
   border-radius: 999px;
-  background: var(--color-text);
+  background: var(--color-text-primary);
   color: var(--color-bg-surface);
   font-size: 0.76rem;
-  font-weight: 500;
-  box-shadow: 0 10px 24px -8px rgba(15, 23, 42, 0.35);
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
   pointer-events: none;
   z-index: 15;
+  white-space: nowrap;
 }
 
 .demo-toast-enter-active,
 .demo-toast-leave-active {
-  transition: all 0.25s ease;
+  transition: all 0.24s var(--ease-soft);
 }
 
 .demo-toast-enter-from,
 .demo-toast-leave-to {
   opacity: 0;
-  transform: translate(-50%, 10px);
+  transform: translate(-50%, 8px);
 }
 
 .demo-cursor {
@@ -1148,7 +1291,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
   opacity: 0;
   transition:
-    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.62s var(--ease-soft),
     opacity 0.22s ease;
 
   &.is-visible {
@@ -1161,7 +1304,7 @@ onBeforeUnmount(() => {
 
   svg {
     display: block;
-    filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.28));
+    filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--color-text-primary) 28%, transparent));
     transition: transform 0.14s ease;
   }
 }
@@ -1191,12 +1334,36 @@ onBeforeUnmount(() => {
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.75); }
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
 }
 
 @keyframes blink-caret {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .browser-demo__steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .step-tab {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .showcase__paper {
+    padding: 1rem;
+  }
 }
 </style>

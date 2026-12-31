@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import { ElButton } from 'element-plus'
 import { fetchWorks } from '../../../api/work'
 import StateBlock from '../../../components/StateBlock.vue'
 import WorkCard from '../../works/components/WorkCard.vue'
@@ -33,27 +34,47 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="recent page">
+  <!-- 未登录访客：用单行轻提示条替代大块空白占位，避免打断首页浏览节奏 -->
+  <section v-if="!authStore.isLoggedIn" class="resume-strip" aria-label="账号同步提示">
+    <div class="resume-strip__inner">
+      <div class="resume-strip__copy">
+        <Icon icon="lucide:book-open-check" class="resume-strip__icon" />
+        <p class="resume-strip__text">
+          <strong>已有创作进度？</strong>
+          <span>登录后自动同步云端作品、角色定妆与分镜台进度；也可以免登录先逛灵感池。</span>
+        </p>
+      </div>
+      <div class="resume-strip__actions">
+        <ElButton size="small" text @click="router.push('/ideas')">
+          先逛灵感池
+        </ElButton>
+        <ElButton
+          type="primary"
+          size="small"
+          plain
+          @click="router.push({ name: 'login', query: { redirect: '/works' } })"
+        >
+          登录继续写
+          <Icon icon="lucide:arrow-right" class="resume-strip__arrow" />
+        </ElButton>
+      </div>
+    </div>
+  </section>
+
+  <!-- 已登录作者：直接展示最近作品卡片，方便一眼续写 -->
+  <section v-else class="recent page">
     <header class="recent__head">
       <div>
-        <h2 class="page-title">继续未完成的</h2>
+        <h2 class="recent__title">继续未完成的</h2>
         <p class="page-subtitle">上次停笔的地方还在等你。</p>
       </div>
-      <button class="btn btn--ghost" type="button" @click="router.push('/works')">
+      <ElButton text @click="router.push('/works')">
         全部作品
-        <Icon icon="lucide:arrow-right" />
-      </button>
+        <Icon icon="lucide:arrow-right" class="recent__arrow" />
+      </ElButton>
     </header>
 
-    <StateBlock
-      v-if="!authStore.isLoggedIn"
-      state="empty"
-      title="登录后查看你的作品"
-      description="作品按账号保存，换台电脑也能接着写。"
-      action-label="去登录"
-      @action="router.push({ name: 'login', query: { redirect: '/works' } })"
-    />
-    <StateBlock v-else-if="loading" state="loading" />
+    <StateBlock v-if="loading" state="loading" />
     <StateBlock v-else-if="failed" state="error" description="稍后重试，或检查后端服务是否已启动。" />
     <StateBlock
       v-else-if="works.length === 0"
@@ -70,6 +91,62 @@ onMounted(async () => {
 </template>
 
 <style scoped lang="scss">
+.resume-strip {
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-canvas);
+}
+
+.resume-strip__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  max-width: var(--container-max-width);
+  margin: 0 auto;
+  padding: 0.9rem var(--space-page-x);
+}
+
+.resume-strip__copy {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.resume-strip__icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+
+.resume-strip__text {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+
+  strong {
+    margin-right: 0.45rem;
+    font-weight: 700;
+    color: var(--color-text-primary);
+  }
+}
+
+.resume-strip__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.resume-strip__arrow,
+.recent__arrow {
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-left: 0.25rem;
+}
+
 .recent__head {
   display: flex;
   flex-wrap: wrap;
@@ -79,9 +156,13 @@ onMounted(async () => {
   margin-bottom: 1.5rem;
 }
 
-.recent__head svg {
-  width: 1rem;
-  height: 1rem;
+.recent__title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.4rem, 2.5vw, 1.8rem);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--color-text-primary);
 }
 
 .recent__grid {

@@ -1,12 +1,10 @@
 <script setup lang="ts">
 /**
  * 免登录公开 MCP 接入指南页（/mcp-guide）：
- * 1. 无需登录或额外权限，面向访客与 AI Agent 完整公开 Streamable HTTP 端点、鉴权头与多客户端配置；
- * 2. 提供一键复制的「AI 自动接入指令」以及纯文本机器可读入口（/mcp.md、/llms.txt、/api/scribe/mcp/catalog），
- *    让浏览器型 AI 与命令行/网页抓取型 AI 都能直接读懂并自动完成接入；
- * 3. 实时拉取公开接口 GET /api/scribe/mcp/catalog，动态展示全部意图级工具组及完整 JSON Schema。
+ * 采用 Read + Operate 开发者文档双栏布局（左侧清晰阅读流 + 右侧粘性目录与实时状态），
+ * 支持按场景裁剪（full / writing / drama）、本地 SK 预览渲染、6 种客户端一键复制与列对齐实时工具目录。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
@@ -36,21 +34,37 @@ const catalog = ref<McpCatalog | null>(null)
 /** 仅在浏览器本地替换配置示例中的占位密钥，不上传、不持久化 */
 const previewApiKey = ref('')
 const activeProfile = ref<McpProfile>('full')
-const activeClientTab = ref<'claude' | 'codex' | 'antigravity' | 'json' | 'curl'>('claude')
+const activeClientTab = ref<'prompt' | 'claude' | 'codex' | 'antigravity' | 'json' | 'curl'>('prompt')
 const searchKeyword = ref('')
 const kindFilter = ref<'all' | 'read' | 'add' | 'change'>('all')
 const activeGroupId = ref<string>('all')
-const expandedTools = ref<string[]>(['query_ideas', 'get_work_bible', 'upload_plot_package'])
+/** 默认收起全部工具详情，保持目录紧凑可扫读 */
+const expandedTools = ref<string[]>([])
+const activeSection = ref<string>('sec-params')
+
+const tocItems = [
+  { id: 'sec-params', label: '连接参数与场景' },
+  { id: 'sec-clients', label: '客户端接入配置' },
+  { id: 'sec-workflow', label: '推荐创作流' },
+  { id: 'sec-catalog', label: '实时工具目录' },
+  { id: 'sec-webmcp', label: '浏览器 WebMCP' },
+]
 
 const profileOptions: Array<{ label: string; value: McpProfile }> = [
   { label: '全量模式', value: 'full' },
-  { label: '纯小说写作（省 Token）', value: 'writing' },
+  { label: '纯小说写作 · 省 Token', value: 'writing' },
   { label: '短剧制片', value: 'drama' },
 ]
 
-const profileQuery = computed(() =>
-  activeProfile.value === 'full' ? '' : `?profile=${activeProfile.value}`,
-)
+const profileHint = computed(() => {
+  if (activeProfile.value === 'writing') {
+    return '仅暴露灵感池、作品章节、四层记忆与世界观工具，首轮 Context 体积直降约 62%。'
+  }
+  if (activeProfile.value === 'drama') {
+    return '聚焦剧本读取、视觉定妆、分镜双提示词、站内生图与多平台发行工具。'
+  }
+  return '暴露全部已注册能力组，适合同时进行小说创作与短剧视频制作。'
+})
 
 const kindOptions = [
   { label: '全部', value: 'all' },
@@ -63,6 +77,10 @@ const origin = computed(() => {
   if (typeof window === 'undefined') return 'https://scribe.orccode.com'
   return window.location.origin
 })
+
+const profileQuery = computed(() =>
+  activeProfile.value === 'full' ? '' : `?profile=${activeProfile.value}`,
+)
 
 const mcpEndpoint = computed(() => `${origin.value}/api/scribe/mcp${profileQuery.value}`)
 const catalogEndpoint = computed(() => `${origin.value}/api/scribe/mcp/catalog${profileQuery.value}`)
@@ -77,10 +95,37 @@ const effectiveKey = computed(() => {
 
 const hasCustomKey = computed(() => Boolean(previewApiKey.value.trim()))
 
+const paramRows = computed(() => [
+  {
+    label: 'Streamable HTTP 端点',
+    hint: 'POST / GET / DELETE',
+    value: mcpEndpoint.value,
+    copyLabel: ' MCP 端点',
+  },
+  {
+    label: '鉴权请求头',
+    hint: 'HTTP Header',
+    value: `apikey: ${effectiveKey.value}`,
+    copyLabel: '鉴权请求头',
+  },
+  {
+    label: '纯文本规格文档',
+    hint: '零 JS 直读',
+    value: markdownSpecUrl.value,
+    copyLabel: ' mcp.md 地址',
+  },
+  {
+    label: '实时工具目录 JSON',
+    hint: '免鉴权公开',
+    value: catalogEndpoint.value,
+    copyLabel: '目录接口地址',
+  },
+])
+
 const aiAutoConnectPrompt = computed(() => {
   const keyLine = hasCustomKey.value
-    ? `- 我的 API Key：\`${effectiveKey.value}\`（请直接写入请求头 \`apikey\`）`
-    : `- 如果尚未提供 API Key，请先向我索取以 \`AK-\` 开头的个人密钥（我可在 ${origin.value}/mcp 登录后一键新建）`
+    ? `- 我的 API Key：${effectiveKey.value}（请直接写入请求头 apikey）`
+    : `- 如果尚未提供 API Key，请先向我索取以 AK- 开头的个人密钥（可在 ${origin.value}/mcp 登录后一键新建）`
 
   return [
     `请帮我把 Nebula Scribe 写作台接入到你当前的 MCP 配置中：`,
@@ -89,18 +134,18 @@ const aiAutoConnectPrompt = computed(() => {
     `2. 实时工具目录 JSON（免登录）：${catalogEndpoint.value}`,
     `3. MCP Streamable HTTP 端点：${mcpEndpoint.value}`,
     `4. 传输协议：Streamable HTTP（POST / GET / DELETE，无状态 JSON-RPC 2.0）`,
-    `5. 鉴权请求头：\`apikey: ${effectiveKey.value}\``,
+    `5. 鉴权请求头：apikey: ${effectiveKey.value}`,
     keyLine,
     ``,
     `接入要求：`,
-    `- 名称统一使用 \`nebula-scribe\`，按你当前客户端格式（Claude Code / Codex TOML / Antigravity JSON / Cursor JSON）写入配置；`,
-    `- 配置完成后，执行一次 \`initialize\` 与 \`tools/list\` 或调用 \`list_works\` 验证连通性，并告诉我已挂载的工具数量${catalog.value?.totalTools ? `（预期 ${catalog.value.totalTools} 个工具）` : ''}。`,
+    `- 名称统一使用 nebula-scribe，按你当前客户端格式（Claude Code / Codex TOML / Antigravity JSON / Cursor JSON）写入配置；`,
+    `- 配置完成后，执行一次 initialize 与 tools/list 或调用 list_works 验证连通性，并告诉我已挂载的工具数量${catalog.value?.totalTools ? `（预期 ${catalog.value.totalTools} 个工具）` : ''}。`,
   ].join('\n')
 })
 
 const claudeCliSnippet = computed(
   () =>
-    `claude mcp add -s user --transport http nebula-scribe \\\n  ${mcpEndpoint.value} \\\n  --header "apikey: ${effectiveKey.value}"`,
+    `claude mcp add -s user --transport http nebula-scribe \\\n  "${mcpEndpoint.value}" \\\n  --header "apikey: ${effectiveKey.value}"`,
 )
 
 const claudeJsonSnippet = computed(() =>
@@ -169,26 +214,26 @@ const workflowSteps = [
   {
     step: '01',
     title: '签发个人 API Key',
-    desc: '登录写作台后进入「MCP 接入」页面点击「新建密钥」，生成以 AK- 开头的个人密钥（数据严格按作者账号隔离）。',
-    tools: ['POST /api/scribe/api-keys'],
+    desc: '登录写作台后在「MCP 接入」页新建以 AK- 开头的个人密钥，数据按作者账号严格隔离。',
+    tools: ['POST /scribe/api-keys'],
   },
   {
     step: '02',
     title: '让 AI 自动写入配置',
-    desc: '把本页链接或 /mcp.md 连同 AK 密钥发给 Claude Code / Codex / Antigravity / Cursor，AI 读取规范即可自动写入并重载。',
-    tools: ['initialize', 'tools/list', 'list_works'],
+    desc: '选择适合的场景模式（纯写小说推荐 ?profile=writing），把接入指令发给 AI 完成握手自检。',
+    tools: ['initialize', 'tools/list'],
   },
   {
     step: '03',
-    title: '长篇连载与四层记忆',
-    desc: '先调用 get_work_bible + get_writing_context 读入圣经与近期伏笔，写完后用 save_chapter 与 save_chapter_memory 回写。',
-    tools: ['get_work_bible', 'get_writing_context', 'upload_plot_package'],
+    title: '灵感孵化与长篇连载',
+    desc: '随手记脑洞并用四层记忆维护一致性，改章带 revision 防覆盖，写完回写 L0~L2 记忆。',
+    tools: ['save_idea', 'save_chapter', 'save_work_memory'],
   },
   {
     step: '04',
-    title: '视觉定妆与分镜生图',
-    desc: '读取共享提示词模板后生成角色/场景定妆主图，再逐镜调用 generate_storyboard_keyframe 自动图生图锁定画风与脸型。',
-    tools: ['get_prompt_templates', 'generate_casting_image', 'generate_storyboard_keyframe'],
+    title: '视觉定妆与分镜出图',
+    desc: '锁定画风圣经与角色定妆主图，逐镜生成一致化首帧并通过 includePreview=true 多模态选图。',
+    tools: ['generate_casting_image', 'generate_storyboard_keyframe'],
   },
 ]
 
@@ -198,25 +243,41 @@ const filteredGroups = computed<McpToolGroup[]>(() => {
   const kw = searchKeyword.value.trim().toLowerCase()
   return groups.value
     .filter((g) => activeGroupId.value === 'all' || g.groupId === activeGroupId.value)
-    .map((g) => {
-      const tools = g.tools.filter((t) => {
-        if (kindFilter.value !== 'all' && t.kind !== kindFilter.value) return false
+    .map((g) => ({
+      ...g,
+      tools: g.tools.filter((tool) => {
+        if (kindFilter.value !== 'all' && tool.kind !== kindFilter.value) return false
         if (!kw) return true
         return (
-          t.name.toLowerCase().includes(kw) ||
-          t.title.toLowerCase().includes(kw) ||
-          t.description.toLowerCase().includes(kw) ||
-          t.plannedScope.toLowerCase().includes(kw)
+          tool.name.toLowerCase().includes(kw) ||
+          tool.title.toLowerCase().includes(kw) ||
+          tool.description.toLowerCase().includes(kw) ||
+          tool.plannedScope.toLowerCase().includes(kw)
         )
-      })
-      return { ...g, tools }
-    })
+      }),
+    }))
     .filter((g) => g.tools.length > 0)
 })
 
-const matchedToolCount = computed(() =>
-  filteredGroups.value.reduce((sum, g) => sum + g.tools.length, 0),
+const matchedToolNames = computed(() =>
+  filteredGroups.value.flatMap((g) => g.tools.map((t) => t.name)),
 )
+
+const matchedToolCount = computed(() => matchedToolNames.value.length)
+
+const allExpanded = computed(
+  () =>
+    matchedToolNames.value.length > 0 &&
+    matchedToolNames.value.every((name) => expandedTools.value.includes(name)),
+)
+
+const toggleExpandAll = () => {
+  if (allExpanded.value) {
+    expandedTools.value = []
+  } else {
+    expandedTools.value = [...matchedToolNames.value]
+  }
+}
 
 const kindTagType = (kind: McpToolMeta['kind']) => {
   if (kind === 'read') return 'info'
@@ -243,8 +304,16 @@ const goConsole = () => {
   }
 }
 
-const openRawMarkdown = () => {
-  window.open(markdownSpecUrl.value, '_blank', 'noopener')
+const openUrl = (url: string) => {
+  window.open(url, '_blank', 'noopener')
+}
+
+const scrollToSection = (id: string) => {
+  activeSection.value = id
+  const el = document.getElementById(id)
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 }
 
 const loadCatalogForProfile = async (profile: McpProfile) => {
@@ -254,13 +323,31 @@ const loadCatalogForProfile = async (profile: McpProfile) => {
     catalog.value = res.catalog
     isLiveCatalog.value = res.live
     activeGroupId.value = 'all'
+    expandedTools.value = []
   } finally {
     loading.value = false
   }
 }
 
+const handleScroll = () => {
+  const offset = 120
+  let current = tocItems[0]!.id
+  for (const item of tocItems) {
+    const el = document.getElementById(item.id)
+    if (el && el.getBoundingClientRect().top <= offset) {
+      current = item.id
+    }
+  }
+  activeSection.value = current
+}
+
 onMounted(() => {
   void loadCatalogForProfile(activeProfile.value)
+  window.addEventListener('scroll', handleScroll, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', handleScroll)
 })
 
 watch(activeProfile, (next) => {
@@ -277,702 +364,911 @@ watch(activeProfile, (next) => {
     data-mcp-transport="streamable-http"
     data-mcp-auth-header="apikey"
   >
-    <!-- 顶部公开说明 Hero -->
-    <section class="guide-hero">
-      <div class="guide-hero__inner">
-        <div class="guide-hero__eyebrow">
-          <ElTag type="success" effect="light" round size="small">免登录公开文档</ElTag>
-          <ElTag type="info" effect="plain" round size="small">Streamable HTTP · JSON-RPC 2.0</ElTag>
-          <ElTag effect="plain" round size="small">
-            <template v-if="catalog?.totalTools">
-              {{ catalog.totalTools }} 个工具 · {{ groups.length }} 大能力组
-            </template>
-            <template v-else>正在同步实时工具目录…</template>
-          </ElTag>
-        </div>
+    <!-- 极简文档首屏（无冗余标签堆砌） -->
+    <header class="guide-hero">
+      <div class="guide-container">
+        <div class="guide-hero__main">
+          <div class="guide-hero__status">
+            <span :class="['status-dot', { 'status-dot--live': isLiveCatalog }]" />
+            <span v-if="catalog?.totalTools">
+              实时同步 · {{ groups.length }} 组 {{ catalog.totalTools }} 个意图级工具 · Streamable HTTP
+            </span>
+            <span v-else>正在同步实时工具目录 · Streamable HTTP</span>
+          </div>
 
-        <h1 class="guide-hero__title">接入 Nebula Scribe MCP</h1>
-        <p class="guide-hero__lead">
-          无需登录即可完整查阅本接入规范。直接把本页地址或纯文本规格
-          <code>/mcp.md</code>
-          发给 Claude Code、Codex、Antigravity 或 Cursor，AI 读取后即可自动完成配置并接管长篇小说写作、四层记忆维护、定妆与短剧分镜生图。
-        </p>
+          <h1 class="guide-hero__title">接入 Nebula Scribe MCP</h1>
+          <p class="guide-hero__lead">
+            免登录公开接入规格。把本页或机器可读文档
+            <code>/mcp.md</code>
+            发给 Claude Code、Codex、Antigravity 或 Cursor，AI 读取后即可自动完成配置并接管灵感孵化、长篇连载与短剧制片流程。
+          </p>
 
-        <div class="guide-hero__actions">
-          <ElButton type="primary" size="large" @click="copyText(aiAutoConnectPrompt, ' AI 自动接入指令')">
-            <Icon icon="lucide:sparkles" class="btn-icon" />
-            复制 AI 自动接入指令
-          </ElButton>
-          <ElButton size="large" @click="openRawMarkdown">
-            <Icon icon="lucide:file-code-2" class="btn-icon" />
-            打开机器可读文档 (mcp.md)
-          </ElButton>
-          <ElButton size="large" plain @click="goConsole">
-            <Icon icon="lucide:key-round" class="btn-icon" />
-            {{ authStore.isLoggedIn ? '前往控制台管理 SK' : '登录并签发 SK 密钥' }}
-          </ElButton>
-        </div>
-
-        <div class="profile-bar">
-          <span class="profile-bar__label">场景裁剪（按需省 Token）：</span>
-          <ElSegmented v-model="activeProfile" :options="profileOptions" size="small" />
+          <div class="guide-hero__actions">
+            <ElButton type="primary" size="large" @click="copyText(aiAutoConnectPrompt, ' AI 自动接入指令')">
+              <Icon icon="lucide:sparkles" class="btn-icon" />
+              复制 AI 自动接入指令
+            </ElButton>
+            <ElButton size="large" plain @click="openUrl(markdownSpecUrl)">
+              <Icon icon="lucide:file-code-2" class="btn-icon" />
+              查看 mcp.md
+            </ElButton>
+            <ElButton size="large" text @click="goConsole">
+              <Icon icon="lucide:key-round" class="btn-icon" />
+              {{ authStore.isLoggedIn ? '管理 API Key' : '登录签发 API Key' }}
+            </ElButton>
+          </div>
         </div>
       </div>
-    </section>
+    </header>
 
-    <div class="guide-body">
-      <!-- 连接参数总览卡（供人类与 AI 快速解析） -->
-      <section class="panel" aria-labelledby="sec-params">
-        <div class="panel__head">
-          <div>
-            <h2 id="sec-params" class="panel__title">核心连接参数（AI 自动解析入口）</h2>
-            <p class="panel__sub">
-              所有接口均通过统一网关暴露，凭个人 <code>apikey</code> 请求头完成身份绑定与作者数据隔离。
+    <!-- 文档主体：左侧清晰阅读流 + 右侧粘性导览 -->
+    <div class="guide-container guide-layout">
+      <div class="guide-main">
+        <!-- 1. 连接参数与场景配置 -->
+        <section id="sec-params" class="doc-section">
+          <div class="doc-section__head">
+            <h2>连接参数与场景裁剪</h2>
+            <p>
+              所有端点经统一网关暴露，凭个人 <code>apikey</code> 请求头完成作者隔离。纯写小说建议切换至
+              <code>writing</code> 模式大幅减少每轮 Token 消耗。
             </p>
           </div>
-          <ElTag :type="isLiveCatalog ? 'success' : 'warning'" effect="light" size="small">
-            {{ isLiveCatalog ? '已同步线上实时目录' : '内置完整目录快照' }}
-          </ElTag>
-        </div>
 
-        <div class="param-grid">
-          <div class="param-card">
-            <span class="param-card__label">MCP Streamable HTTP 端点（POST / GET / DELETE）</span>
-            <div class="param-card__row">
-              <code class="param-card__code">{{ mcpEndpoint }}</code>
-              <ElButton size="small" text type="primary" @click="copyText(mcpEndpoint, ' MCP 端点')">
-                <Icon icon="lucide:copy" class="btn-icon" />
-                复制
-              </ElButton>
+          <!-- 一体化控制栏：场景裁剪 + 本地 SK 预览 -->
+          <div class="config-strip">
+            <div class="config-strip__profile">
+              <span class="config-strip__label">工具集场景</span>
+              <ElSegmented v-model="activeProfile" :options="profileOptions" size="small" />
+            </div>
+
+            <div class="config-strip__key">
+              <ElInput
+                v-model="previewApiKey"
+                size="small"
+                placeholder="临时填入 AK-xxxx 预览即拷即用配置（仅本地替换，不上传）"
+                clearable
+                show-password
+              >
+                <template #prefix>
+                  <Icon icon="lucide:key-round" class="input-icon" />
+                </template>
+              </ElInput>
             </div>
           </div>
+          <p class="config-strip__hint">{{ profileHint }}</p>
 
-          <div class="param-card">
-            <span class="param-card__label">鉴权请求头（HTTP Header）</span>
-            <div class="param-card__row">
-              <code class="param-card__code">apikey: {{ effectiveKey }}</code>
+          <!-- 干净的键值参数表（取代嵌套灰盒子） -->
+          <div class="kv-table">
+            <div v-for="row in paramRows" :key="row.label" class="kv-row">
+              <div class="kv-row__key">
+                <span class="kv-row__label">{{ row.label }}</span>
+                <span class="kv-row__hint">{{ row.hint }}</span>
+              </div>
+              <code class="kv-row__value">{{ row.value }}</code>
               <ElButton
                 size="small"
                 text
                 type="primary"
-                @click="copyText(`apikey: ${effectiveKey}`, '鉴权请求头')"
+                class="kv-row__copy"
+                @click="copyText(row.value, row.copyLabel)"
               >
                 <Icon icon="lucide:copy" class="btn-icon" />
                 复制
               </ElButton>
             </div>
           </div>
+        </section>
 
-          <div class="param-card">
-            <span class="param-card__label">AI 纯文本接入规范（curl / fetch 零 JS 直读）</span>
-            <div class="param-card__row">
-              <code class="param-card__code">{{ markdownSpecUrl }}</code>
-              <ElButton size="small" text type="primary" @click="copyText(markdownSpecUrl, ' mcp.md 地址')">
-                <Icon icon="lucide:copy" class="btn-icon" />
-                复制
-              </ElButton>
-            </div>
-          </div>
-
-          <div class="param-card">
-            <span class="param-card__label">实时工具目录 JSON（免鉴权公开）</span>
-            <div class="param-card__row">
-              <code class="param-card__code">{{ catalogEndpoint }}</code>
-              <ElButton size="small" text type="primary" @click="copyText(catalogEndpoint, '目录接口地址')">
-                <Icon icon="lucide:copy" class="btn-icon" />
-                复制
-              </ElButton>
-            </div>
-          </div>
-        </div>
-
-        <div class="key-preview-bar">
-          <div class="key-preview-bar__label">
-            <Icon icon="lucide:shield-check" />
-            <span>临时填入 SK 自动渲染下方所有配置（纯前端本地替换，不上传不保存）：</span>
-          </div>
-          <ElInput
-            v-model="previewApiKey"
-            class="key-preview-bar__input"
-            placeholder="可选：粘贴你的 AK-xxxx 密钥以生成即拷即用配置"
-            clearable
-            show-password
-          />
-        </div>
-      </section>
-
-      <!-- 一键发给 AI 的自动接入 Prompt -->
-      <section class="panel" aria-labelledby="sec-ai-prompt">
-        <div class="panel__head">
-          <div>
-            <h2 id="sec-ai-prompt" class="panel__title">让 AI 读取本页自动接入</h2>
-            <p class="panel__sub">
-              直接把下面这段提示词（或直接把 <code>{{ guidePageUrl }}</code> / <code>{{ llmsIndexUrl }}</code>）发给你的 AI 助手，AI 会按规范自动写入配置文件并执行握手自检。
+        <!-- 2. 客户端接入配置（AI 自动指令 + 5 种客户端统一收纳） -->
+        <section id="sec-clients" class="doc-section">
+          <div class="doc-section__head">
+            <h2>客户端接入配置</h2>
+            <p>
+              推荐直接复制「AI 自动接入」发给助手自动配置，也可按需选用对应客户端的配置文件或 cURL 自检命令。
             </p>
           </div>
-          <ElButton type="primary" size="small" @click="copyText(aiAutoConnectPrompt, ' AI 自动接入指令')">
-            <Icon icon="lucide:copy" class="btn-icon" />
-            复制整段指令
-          </ElButton>
-        </div>
 
-        <pre class="code-block"><code>{{ aiAutoConnectPrompt }}</code></pre>
-      </section>
-
-      <!-- 5 种主流客户端配置模板 -->
-      <section class="panel" aria-labelledby="sec-clients">
-        <div class="panel__head">
-          <div>
-            <h2 id="sec-clients" class="panel__title">主流客户端配置模板与连通性自检</h2>
-            <p class="panel__sub">
-              支持所有遵循 MCP Streamable HTTP 协议的客户端；如需手动配置或排查连接，可直接选用对应片段。
-            </p>
-          </div>
-        </div>
-
-        <ElTabs v-model="activeClientTab" class="client-tabs">
-          <ElTabPane label="Claude Code" name="claude">
-            <div class="snippet-group">
-              <div class="snippet-head">
-                <span>命令行一键添加（推荐，写入用户级配置）</span>
-                <ElButton size="small" text type="primary" @click="copyText(claudeCliSnippet, ' Claude Code 命令')">
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
+          <ElTabs v-model="activeClientTab" class="doc-tabs">
+            <ElTabPane label="AI 自动接入（推荐）" name="prompt">
+              <div class="code-shell">
+                <div class="code-shell__bar">
+                  <span>发送给任意 AI 助手即可自动读取 {{ guidePageUrl }} 并完成接入</span>
+                  <ElButton
+                    size="small"
+                    text
+                    type="primary"
+                    @click="copyText(aiAutoConnectPrompt, ' AI 自动接入指令')"
+                  >
+                    <Icon icon="lucide:copy" class="btn-icon" />
+                    复制指令
+                  </ElButton>
+                </div>
+                <pre class="code-shell__body"><code>{{ aiAutoConnectPrompt }}</code></pre>
               </div>
-              <pre class="code-block"><code>{{ claudeCliSnippet }}</code></pre>
+            </ElTabPane>
 
-              <div class="snippet-head">
-                <span>或写入项目根目录 <code>.mcp.json</code></span>
-                <ElButton size="small" text type="primary" @click="copyText(claudeJsonSnippet, ' .mcp.json 配置')">
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
-              </div>
-              <pre class="code-block"><code>{{ claudeJsonSnippet }}</code></pre>
-            </div>
-          </ElTabPane>
-
-          <ElTabPane label="Codex CLI (TOML)" name="codex">
-            <div class="snippet-group">
-              <div class="snippet-head">
-                <span>追加到 <code>~/.codex/config.toml</code></span>
-                <ElButton size="small" text type="primary" @click="copyText(codexTomlSnippet, ' Codex TOML 配置')">
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
-              </div>
-              <pre class="code-block"><code>{{ codexTomlSnippet }}</code></pre>
-            </div>
-          </ElTabPane>
-
-          <ElTabPane label="Antigravity" name="antigravity">
-            <div class="snippet-group">
-              <div class="snippet-head">
-                <span>写入 <code>~/.gemini/config/mcp_config.json</code>（注意字段为 <code>serverUrl</code>）</span>
-                <ElButton
-                  size="small"
-                  text
-                  type="primary"
-                  @click="copyText(antigravityJsonSnippet, ' Antigravity 配置')"
-                >
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
-              </div>
-              <pre class="code-block"><code>{{ antigravityJsonSnippet }}</code></pre>
-            </div>
-          </ElTabPane>
-
-          <ElTabPane label="Cursor / 通用 JSON" name="json">
-            <div class="snippet-group">
-              <div class="snippet-head">
-                <span>写入 <code>.cursor/mcp.json</code> 或任意支持 Streamable HTTP 的客户端</span>
-                <ElButton size="small" text type="primary" @click="copyText(genericJsonSnippet, '通用 JSON 配置')">
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
-              </div>
-              <pre class="code-block"><code>{{ genericJsonSnippet }}</code></pre>
-            </div>
-          </ElTabPane>
-
-          <ElTabPane label="cURL 握手自检" name="curl">
-            <div class="snippet-group">
-              <div class="snippet-head">
-                <span>验证目录接口、MCP <code>initialize</code> 握手与 <code>tools/list</code> 工具清单</span>
-                <ElButton size="small" text type="primary" @click="copyText(curlVerifySnippet, ' cURL 自检命令')">
-                  <Icon icon="lucide:copy" class="btn-icon" />
-                  复制
-                </ElButton>
-              </div>
-              <pre class="code-block"><code>{{ curlVerifySnippet }}</code></pre>
-            </div>
-          </ElTabPane>
-        </ElTabs>
-      </section>
-
-      <!-- Chrome WebMCP 浏览器原生接入状态与试跑 -->
-      <WebMcpPanel />
-
-      <!-- 4 步接入与推荐短剧创作流 -->
-      <section class="panel" aria-labelledby="sec-workflow">
-        <div class="panel__head">
-          <div>
-            <h2 id="sec-workflow" class="panel__title">从零接入到短剧全链路自动化</h2>
-            <p class="panel__sub">
-              给 AI 的标准执行顺序：先建立账号连接与世界观记忆，再锁角色定妆主图，最后逐镜生成一致化分镜首帧。
-            </p>
-          </div>
-        </div>
-
-        <div class="workflow-grid">
-          <div v-for="item in workflowSteps" :key="item.step" class="workflow-card">
-            <span class="workflow-card__step">STEP {{ item.step }}</span>
-            <h3 class="workflow-card__title">{{ item.title }}</h3>
-            <p class="workflow-card__desc">{{ item.desc }}</p>
-            <div class="workflow-card__tools">
-              <ElTag v-for="tool in item.tools" :key="tool" size="small" effect="plain" type="info">
-                {{ tool }}
-              </ElTag>
-            </div>
-          </div>
-        </div>
-
-        <ElAlert
-          class="workflow-tip"
-          type="info"
-          :closable="false"
-          show-icon
-          title="生图并发提示：调用 generate_casting_image / generate_storyboard_keyframe 时建议单张串行执行（每张约 20~50 秒），避免同时并发多张图生图触发上游连接重置。"
-        />
-      </section>
-
-      <!-- 实时全量工具目录 -->
-      <section class="panel" aria-labelledby="sec-catalog">
-        <div class="panel__head">
-          <div>
-            <h2 id="sec-catalog" class="panel__title">
-              全量工具目录（{{ matchedToolCount }} / {{ catalog?.totalTools ?? 0 }}）
-            </h2>
-            <p class="panel__sub">
-              {{ catalog?.authSummary ?? '数据按作者账号严格隔离，凭个人 API Key 即可调用以下全部写作、记忆与短剧生图工具。' }}
-            </p>
-          </div>
-        </div>
-
-        <div class="catalog-toolbar">
-          <div class="group-chips">
-            <ElButton
-              size="small"
-              :type="activeGroupId === 'all' ? 'primary' : 'default'"
-              :plain="activeGroupId !== 'all'"
-              @click="activeGroupId = 'all'"
-            >
-              全部组 ({{ catalog?.totalTools ?? 0 }})
-            </ElButton>
-            <ElButton
-              v-for="g in groups"
-              :key="g.groupId"
-              size="small"
-              :type="activeGroupId === g.groupId ? 'primary' : 'default'"
-              :plain="activeGroupId !== g.groupId"
-              @click="activeGroupId = g.groupId"
-            >
-              {{ g.groupName }} ({{ g.tools.length }})
-            </ElButton>
-          </div>
-
-          <div class="catalog-filters">
-            <ElSegmented v-model="kindFilter" :options="kindOptions" size="small" />
-            <ElInput
-              v-model="searchKeyword"
-              class="catalog-search"
-              size="small"
-              clearable
-              placeholder="搜索工具名 / 用途 / Scope"
-            />
-          </div>
-        </div>
-
-        <div v-if="loading" class="catalog-loading">正在同步写作台 MCP 实时目录……</div>
-
-        <div v-else-if="filteredGroups.length === 0" class="catalog-empty">
-          没有匹配当前筛选条件的工具，请尝试清空关键词。
-        </div>
-
-        <div v-else class="catalog-groups">
-          <div v-for="group in filteredGroups" :key="group.groupId" class="tool-group">
-            <div class="tool-group__head">
-              <h3>{{ group.groupName }}</h3>
-              <p>{{ group.description }}</p>
-            </div>
-
-            <ElCollapse v-model="expandedTools">
-              <ElCollapseItem v-for="tool in group.tools" :key="tool.name" :name="tool.name">
-                <template #title>
-                  <div class="tool-row">
-                    <code class="tool-row__name">{{ tool.name }}</code>
-                    <ElTag :type="kindTagType(tool.kind)" size="small" effect="light">
-                      {{ tool.kindLabel }}
-                    </ElTag>
-                    <ElTag v-if="tool.destructiveHint" type="danger" size="small" effect="plain">
-                      覆写/删除风险
-                    </ElTag>
-                    <ElTag v-if="tool.openWorldHint" type="warning" size="small" effect="plain">
-                      外部/计费调用
-                    </ElTag>
-                    <ElTag size="small" effect="plain" type="info">{{ tool.plannedScope }}</ElTag>
-                    <span class="tool-row__title">{{ tool.title }}</span>
-                  </div>
-                </template>
-
-                <div class="tool-detail">
-                  <p class="tool-detail__desc">{{ tool.description }}</p>
-                  <p v-if="tool.safetyNote" class="tool-detail__safety">
-                    <Icon icon="lucide:info" />
-                    {{ tool.safetyNote }}
-                  </p>
-                  <div class="snippet-head">
-                    <span>参数 JSON Schema</span>
+            <ElTabPane label="Claude Code" name="claude">
+              <div class="code-stack">
+                <div class="code-shell">
+                  <div class="code-shell__bar">
+                    <span>CLI 一键添加（写入用户级配置）</span>
                     <ElButton
                       size="small"
                       text
                       type="primary"
-                      @click="copyText(formatSchema(tool.inputSchema), ` ${tool.name} Schema`)"
+                      @click="copyText(claudeCliSnippet, ' Claude Code 命令')"
                     >
                       <Icon icon="lucide:copy" class="btn-icon" />
-                      复制 Schema
+                      复制
                     </ElButton>
                   </div>
-                  <pre class="code-block code-block--compact"><code>{{ formatSchema(tool.inputSchema) }}</code></pre>
+                  <pre class="code-shell__body"><code>{{ claudeCliSnippet }}</code></pre>
                 </div>
-              </ElCollapseItem>
-            </ElCollapse>
+
+                <div class="code-shell">
+                  <div class="code-shell__bar">
+                    <span>项目级配置 <code>.mcp.json</code></span>
+                    <ElButton
+                      size="small"
+                      text
+                      type="primary"
+                      @click="copyText(claudeJsonSnippet, ' .mcp.json 配置')"
+                    >
+                      <Icon icon="lucide:copy" class="btn-icon" />
+                      复制
+                    </ElButton>
+                  </div>
+                  <pre class="code-shell__body"><code>{{ claudeJsonSnippet }}</code></pre>
+                </div>
+              </div>
+            </ElTabPane>
+
+            <ElTabPane label="Codex CLI" name="codex">
+              <div class="code-shell">
+                <div class="code-shell__bar">
+                  <span>追加至 <code>~/.codex/config.toml</code></span>
+                  <ElButton
+                    size="small"
+                    text
+                    type="primary"
+                    @click="copyText(codexTomlSnippet, ' Codex TOML 配置')"
+                  >
+                    <Icon icon="lucide:copy" class="btn-icon" />
+                    复制
+                  </ElButton>
+                </div>
+                <pre class="code-shell__body"><code>{{ codexTomlSnippet }}</code></pre>
+              </div>
+            </ElTabPane>
+
+            <ElTabPane label="Antigravity" name="antigravity">
+              <div class="code-shell">
+                <div class="code-shell__bar">
+                  <span>写入 <code>~/.gemini/config/mcp_config.json</code>（字段为 <code>serverUrl</code>）</span>
+                  <ElButton
+                    size="small"
+                    text
+                    type="primary"
+                    @click="copyText(antigravityJsonSnippet, ' Antigravity 配置')"
+                  >
+                    <Icon icon="lucide:copy" class="btn-icon" />
+                    复制
+                  </ElButton>
+                </div>
+                <pre class="code-shell__body"><code>{{ antigravityJsonSnippet }}</code></pre>
+              </div>
+            </ElTabPane>
+
+            <ElTabPane label="Cursor / JSON" name="json">
+              <div class="code-shell">
+                <div class="code-shell__bar">
+                  <span>适用于 <code>.cursor/mcp.json</code> 及通用 Streamable HTTP 客户端</span>
+                  <ElButton
+                    size="small"
+                    text
+                    type="primary"
+                    @click="copyText(genericJsonSnippet, '通用 JSON 配置')"
+                  >
+                    <Icon icon="lucide:copy" class="btn-icon" />
+                    复制
+                  </ElButton>
+                </div>
+                <pre class="code-shell__body"><code>{{ genericJsonSnippet }}</code></pre>
+              </div>
+            </ElTabPane>
+
+            <ElTabPane label="cURL 自检" name="curl">
+              <div class="code-shell">
+                <div class="code-shell__bar">
+                  <span>依次验证目录拉取、<code>initialize</code> 握手、<code>tools/list</code> 与大视频流式上传</span>
+                  <ElButton
+                    size="small"
+                    text
+                    type="primary"
+                    @click="copyText(curlVerifySnippet, ' cURL 自检命令')"
+                  >
+                    <Icon icon="lucide:copy" class="btn-icon" />
+                    复制
+                  </ElButton>
+                </div>
+                <pre class="code-shell__body"><code>{{ curlVerifySnippet }}</code></pre>
+              </div>
+            </ElTabPane>
+          </ElTabs>
+        </section>
+
+        <!-- 3. 推荐创作流（无套娃卡片，细顶线步进排版） -->
+        <section id="sec-workflow" class="doc-section">
+          <div class="doc-section__head">
+            <h2>推荐创作与制片调用顺序</h2>
+            <p>按「建连 → 灵感与记忆 → 锁定定妆 → 逐镜出图」推进，减少吃书与返工。</p>
+          </div>
+
+          <ol class="step-list">
+            <li v-for="item in workflowSteps" :key="item.step" class="step-item">
+              <span class="step-item__num">{{ item.step }}</span>
+              <div class="step-item__content">
+                <h3>{{ item.title }}</h3>
+                <p>{{ item.desc }}</p>
+                <div class="step-item__tools">
+                  <code v-for="tool in item.tools" :key="tool">{{ tool }}</code>
+                </div>
+              </div>
+            </li>
+          </ol>
+
+          <ElAlert
+            class="workflow-alert"
+            type="info"
+            :closable="false"
+            show-icon
+            title="生图并发建议：调用 generate_casting_image / generate_storyboard_keyframe 时逐张串行执行（每张约 20~50 秒），避免同时并发触发上游限流。"
+          />
+        </section>
+
+        <!-- 4. 实时工具目录（严格列对齐 + 默认收起） -->
+        <section id="sec-catalog" class="doc-section">
+          <div class="doc-section__head doc-section__head--row">
+            <div>
+              <h2>
+                实时工具目录
+                <span class="head-count">{{ matchedToolCount }} / {{ catalog?.totalTools ?? 0 }}</span>
+              </h2>
+              <p>{{ catalog?.authSummary ?? '凭个人 API Key 即可调用当前场景下的全部工具，数据按作者严格隔离。' }}</p>
+            </div>
+            <ElButton
+              v-if="matchedToolCount > 0"
+              size="small"
+              plain
+              @click="toggleExpandAll"
+            >
+              {{ allExpanded ? '全部收起' : '展开全部 Schema' }}
+            </ElButton>
+          </div>
+
+          <!-- 紧凑筛选条 -->
+          <div class="catalog-controls">
+            <div class="group-bar">
+              <button
+                type="button"
+                :class="['group-pill', { 'group-pill--active': activeGroupId === 'all' }]"
+                @click="activeGroupId = 'all'"
+              >
+                全部 <span>{{ catalog?.totalTools ?? 0 }}</span>
+              </button>
+              <button
+                v-for="g in groups"
+                :key="g.groupId"
+                type="button"
+                :class="['group-pill', { 'group-pill--active': activeGroupId === g.groupId }]"
+                @click="activeGroupId = g.groupId"
+              >
+                {{ g.groupName }} <span>{{ g.tools.length }}</span>
+              </button>
+            </div>
+
+            <div class="filter-bar">
+              <ElSegmented v-model="kindFilter" :options="kindOptions" size="small" />
+              <ElInput
+                v-model="searchKeyword"
+                class="filter-bar__search"
+                size="small"
+                clearable
+                placeholder="筛选工具名、描述或 Scope…"
+              >
+                <template #prefix>
+                  <Icon icon="lucide:search" class="input-icon" />
+                </template>
+              </ElInput>
+            </div>
+          </div>
+
+          <div v-if="loading" class="catalog-empty">正在同步写作台 MCP 实时目录……</div>
+          <div v-else-if="filteredGroups.length === 0" class="catalog-empty">
+            没有匹配当前筛选条件的工具，试试切换场景模式或清空搜索词。
+          </div>
+
+          <div v-else class="catalog-groups">
+            <div v-for="group in filteredGroups" :key="group.groupId" class="tool-group">
+              <div class="tool-group__head">
+                <h3>
+                  {{ group.groupName }}
+                  <span class="tool-group__id">{{ group.groupId }}</span>
+                </h3>
+                <p>{{ group.description }}</p>
+              </div>
+
+              <ElCollapse v-model="expandedTools" class="tool-collapse">
+                <ElCollapseItem v-for="tool in group.tools" :key="tool.name" :name="tool.name">
+                  <template #title>
+                    <div class="tool-row">
+                      <code class="tool-row__name">{{ tool.name }}</code>
+                      <span class="tool-row__title">{{ tool.title }}</span>
+                      <div class="tool-row__badges">
+                        <ElTag v-if="tool.destructiveHint" type="danger" size="small" effect="plain">
+                          覆写/删除
+                        </ElTag>
+                        <ElTag v-if="tool.openWorldHint" type="warning" size="small" effect="plain">
+                          外部计费
+                        </ElTag>
+                        <ElTag :type="kindTagType(tool.kind)" size="small" effect="light">
+                          {{ tool.kindLabel }}
+                        </ElTag>
+                      </div>
+                    </div>
+                  </template>
+
+                  <div class="tool-detail">
+                    <p class="tool-detail__desc">{{ tool.description }}</p>
+
+                    <div class="tool-detail__meta">
+                      <span>预留 Scope：<code>{{ tool.plannedScope }}</code></span>
+                      <span v-if="tool.safetyNote" class="tool-detail__safety">
+                        <Icon icon="lucide:shield-alert" />
+                        {{ tool.safetyNote }}
+                      </span>
+                    </div>
+
+                    <div class="code-shell">
+                      <div class="code-shell__bar">
+                        <span>入参 JSON Schema</span>
+                        <ElButton
+                          size="small"
+                          text
+                          type="primary"
+                          @click="copyText(formatSchema(tool.inputSchema), ` ${tool.name} Schema`)"
+                        >
+                          <Icon icon="lucide:copy" class="btn-icon" />
+                          复制 Schema
+                        </ElButton>
+                      </div>
+                      <pre class="code-shell__body code-shell__body--schema"><code>{{ formatSchema(tool.inputSchema) }}</code></pre>
+                    </div>
+                  </div>
+                </ElCollapseItem>
+              </ElCollapse>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 浏览器原生 WebMCP（置于文档末尾，不打断主接入流） -->
+        <section id="sec-webmcp" class="doc-section">
+          <div class="doc-section__head">
+            <h2>浏览器原生 WebMCP（实验特性）</h2>
+            <p>除标准 Streamable HTTP 接入外，页面同时兼容 Chrome WebMCP，可供浏览器内置 AI 直接调用页面能力。</p>
+          </div>
+          <WebMcpPanel />
+        </section>
+      </div>
+
+      <!-- 右侧粘性导览栏 -->
+      <aside class="guide-toc" aria-label="本页目录">
+        <div class="toc-sticky">
+          <div class="toc-title">本页目录</div>
+          <nav class="toc-nav">
+            <button
+              v-for="item in tocItems"
+              :key="item.id"
+              type="button"
+              :class="['toc-link', { 'toc-link--active': activeSection === item.id }]"
+              @click="scrollToSection(item.id)"
+            >
+              {{ item.label }}
+            </button>
+          </nav>
+
+          <div class="toc-meta">
+            <div class="toc-meta__row">
+              <span>当前场景</span>
+              <strong>{{ activeProfile }}</strong>
+            </div>
+            <div class="toc-meta__row">
+              <span>工具数量</span>
+              <strong>{{ catalog?.totalTools ?? '—' }} 个</strong>
+            </div>
+            <div class="toc-meta__row">
+              <span>能力分组</span>
+              <strong>{{ groups.length || '—' }} 组</strong>
+            </div>
+          </div>
+
+          <div class="toc-links">
+            <button type="button" class="toc-ext" @click="openUrl(markdownSpecUrl)">
+              <Icon icon="lucide:file-text" />
+              <span>打开 mcp.md</span>
+              <Icon icon="lucide:arrow-up-right" class="toc-ext__arrow" />
+            </button>
+            <button type="button" class="toc-ext" @click="openUrl(llmsIndexUrl)">
+              <Icon icon="lucide:bot" />
+              <span>打开 llms.txt</span>
+              <Icon icon="lucide:arrow-up-right" class="toc-ext__arrow" />
+            </button>
+            <button type="button" class="toc-ext" @click="openUrl(catalogEndpoint)">
+              <Icon icon="lucide:braces" />
+              <span>实时 catalog JSON</span>
+              <Icon icon="lucide:arrow-up-right" class="toc-ext__arrow" />
+            </button>
           </div>
         </div>
-      </section>
+      </aside>
     </div>
   </article>
 </template>
 
 <style scoped lang="scss">
 .mcp-guide {
-  padding-bottom: 4rem;
+  padding-bottom: 5rem;
+  color: var(--color-text-primary);
 }
 
-.profile-bar {
-  display: flex;
+.guide-container {
+  max-width: var(--container-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-page-x);
+}
+
+/* ── 首屏 ── */
+.guide-hero {
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  padding: 2.75rem 0 2.5rem;
+}
+
+.guide-hero__main {
+  max-width: 48rem;
+}
+
+.guide-hero__status {
+  display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
-  margin-top: 1.1rem;
-  flex-wrap: wrap;
-}
-
-.profile-bar__label {
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
-.guide-hero {
-  border-bottom: 1px solid var(--color-border);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-brand-soft) 55%, var(--color-bg-canvas)) 0%,
-    var(--color-bg-canvas) 100%
-  );
-  padding: 3rem var(--space-page-x) 2.5rem;
+.status-dot {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 50%;
+  background: var(--color-warning);
+  flex-shrink: 0;
 }
 
-.guide-hero__inner {
-  max-width: var(--container-max-width);
-  margin: 0 auto;
-}
-
-.guide-hero__eyebrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+.status-dot--live {
+  background: var(--color-success);
 }
 
 .guide-hero__title {
   margin: 0 0 0.75rem;
   font-family: var(--font-serif);
-  font-size: clamp(1.9rem, 3.2vw, 2.65rem);
+  font-size: clamp(1.9rem, 3vw, 2.5rem);
   font-weight: 700;
   line-height: 1.2;
+  letter-spacing: -0.02em;
   color: var(--color-text-primary);
 }
 
 .guide-hero__lead {
-  max-width: 52rem;
-  margin: 0 0 1.6rem;
-  font-size: 1rem;
+  max-width: 44rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.98rem;
   line-height: 1.75;
   color: var(--color-text-secondary);
 }
 
 .guide-hero__lead code {
-  padding: 0.12rem 0.42rem;
+  padding: 0.1rem 0.38rem;
   border-radius: var(--radius-sm);
   background: var(--color-bg-soft);
   border: 1px solid var(--color-border);
   color: var(--color-text-primary);
-  font-size: 0.88em;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
 }
 
 .guide-hero__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.65rem;
 }
 
 .btn-icon {
-  width: 1rem;
-  height: 1rem;
+  width: 0.95rem;
+  height: 0.95rem;
   margin-right: 0.35rem;
 }
 
-.guide-body {
-  max-width: var(--container-max-width);
-  margin: 0 auto;
-  padding: 2rem var(--space-page-x) 0;
+.input-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--color-text-secondary);
+}
+
+/* ── 主体双栏文档布局 ── */
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  gap: 3rem;
+  padding-top: 2.5rem;
+  align-items: start;
+}
+
+.guide-main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 3.25rem;
 }
 
-.panel {
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: 1.5rem;
-  box-shadow: var(--shadow-xs);
+/* ── 章节节奏 ── */
+.doc-section {
+  scroll-margin-top: 5.5rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--color-border);
 }
 
-.panel__head {
+.doc-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.doc-section__head {
+  margin-bottom: 1.25rem;
+}
+
+.doc-section__head--row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1.15rem;
   flex-wrap: wrap;
 }
 
-.panel__title {
-  margin: 0 0 0.3rem;
-  font-size: 1.2rem;
+.doc-section__head h2 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-serif);
+  font-size: 1.32rem;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
 }
 
-.panel__sub {
-  margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.6;
-  color: var(--color-text-secondary);
-}
-
-.panel__sub code {
-  padding: 0.08rem 0.35rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-soft);
-  color: var(--color-text-primary);
-  font-size: 0.86em;
-}
-
-.param-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-
-.param-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-soft);
-  border: 1px solid var(--color-border);
-}
-
-.param-card__label {
-  font-size: 0.78rem;
+.head-count {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
   font-weight: 600;
   color: var(--color-text-secondary);
 }
 
-.param-card__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.doc-section__head p {
+  margin: 0;
+  max-width: 46rem;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: var(--color-text-secondary);
 }
 
-.param-card__code {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
+.doc-section__head p code {
+  padding: 0.08rem 0.34rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-soft);
   color: var(--color-text-primary);
-  word-break: break-all;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
 }
 
-.key-preview-bar {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px dashed var(--color-border);
+/* ── 一体化控制栏（场景裁剪 + SK 预览） ── */
+.config-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
 }
 
-.key-preview-bar__label {
-  display: inline-flex;
+.config-strip__profile {
+  display: flex;
   align-items: center;
-  gap: 0.45rem;
-  font-size: 0.86rem;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.config-strip__label {
+  font-size: 0.82rem;
+  font-weight: 600;
   color: var(--color-text-secondary);
 }
 
-.key-preview-bar__input {
+.config-strip__key {
+  flex: 1 1 17rem;
   max-width: 24rem;
-  flex: 1 1 16rem;
 }
 
-.snippet-group {
+.config-strip__hint {
+  margin: 0.55rem 0 1.1rem;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+/* ── 键值参数表 ── */
+.kv-table {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+.kv-row {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.kv-row:first-child {
+  border-top: 0;
+}
+
+.kv-row__key {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.1rem;
 }
 
-.snippet-head {
+.kv-row__label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.kv-row__hint {
+  font-size: 0.73rem;
+  color: var(--color-text-secondary);
+}
+
+.kv-row__value {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--color-text-primary);
+  word-break: break-all;
+}
+
+.kv-row__copy {
+  flex-shrink: 0;
+}
+
+/* ── 统一代码块壳 ── */
+.code-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.code-shell {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+.code-shell__bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  font-size: 0.84rem;
+  padding: 0.5rem 0.95rem;
+  background: var(--color-bg-soft);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8rem;
   color: var(--color-text-secondary);
 }
 
-.snippet-head code {
-  padding: 0.08rem 0.35rem;
+.code-shell__bar code {
+  padding: 0.06rem 0.3rem;
   border-radius: var(--radius-sm);
-  background: var(--color-bg-soft);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
   color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
 }
 
-.code-block {
+.code-shell__body {
   margin: 0;
-  padding: 1rem 1.15rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-soft);
-  border: 1px solid var(--color-border);
+  padding: 1rem 1.1rem;
+  background: var(--color-bg-surface);
   font-family: var(--font-mono);
-  font-size: 0.84rem;
-  line-height: 1.6;
+  font-size: 0.82rem;
+  line-height: 1.65;
   color: var(--color-text-primary);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.code-block--compact {
-  max-height: 18rem;
-  font-size: 0.8rem;
+.code-shell__body--schema {
+  font-size: 0.78rem;
+  background: var(--color-bg-canvas);
 }
 
-.workflow-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.9rem;
-}
-
-.workflow-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 1rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-soft);
-  border: 1px solid var(--color-border);
-}
-
-.workflow-card__step {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--color-brand);
-}
-
-.workflow-card__title {
+/* ── 步进工作流（去套娃灰卡片） ── */
+.step-list {
+  list-style: none;
   margin: 0;
-  font-size: 0.98rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 2.25rem;
+}
+
+.step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.step-item__num {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-brand);
+  padding-top: 0.16rem;
+  flex-shrink: 0;
+}
+
+.step-item__content {
+  min-width: 0;
+}
+
+.step-item__content h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.96rem;
   font-weight: 700;
   color: var(--color-text-primary);
 }
 
-.workflow-card__desc {
-  margin: 0;
-  font-size: 0.84rem;
-  line-height: 1.6;
+.step-item__content p {
+  margin: 0 0 0.55rem;
+  font-size: 0.86rem;
+  line-height: 1.65;
   color: var(--color-text-secondary);
-  flex: 1;
 }
 
-.workflow-card__tools {
+.step-item__tools {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin-top: 0.25rem;
 }
 
-.workflow-tip {
-  margin-top: 1rem;
+.step-item__tools code {
+  padding: 0.12rem 0.42rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--color-text-primary);
 }
 
-.catalog-toolbar {
+.workflow-alert {
+  margin-top: 1.35rem;
+}
+
+/* ── 实时工具目录 ── */
+.catalog-controls {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  margin-bottom: 1.25rem;
+  gap: 0.75rem;
+  margin-bottom: 1.4rem;
 }
 
-.group-chips {
+.group-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.4rem;
 }
 
-.catalog-filters {
+.group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.16s var(--ease-soft),
+    background 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft);
+}
+
+.group-pill span {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  opacity: 0.8;
+}
+
+.group-pill:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+
+.group-pill--active {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+  font-weight: 600;
+}
+
+.group-pill--active:hover {
+  background: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
+  color: var(--color-on-brand);
+}
+
+.filter-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
 }
 
-.catalog-search {
-  max-width: 18rem;
+.filter-bar__search {
+  width: 17.5rem;
 }
 
-.catalog-loading,
 .catalog-empty {
-  padding: 2rem 1rem;
+  padding: 2.25rem 1rem;
   text-align: center;
+  font-size: 0.9rem;
   color: var(--color-text-secondary);
-  font-size: 0.92rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
 }
 
 .catalog-groups {
   display: flex;
   flex-direction: column;
-  gap: 1.35rem;
+  gap: 1.75rem;
 }
 
 .tool-group__head {
@@ -981,77 +1277,269 @@ watch(activeProfile, (next) => {
 
 .tool-group__head h3 {
   margin: 0 0 0.2rem;
-  font-size: 1rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tool-group__id {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
 }
 
 .tool-group__head p {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--color-text-secondary);
 }
 
+.tool-collapse {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
+
+/* 严格列对齐的工具行：消灭锯齿错位 */
 .tool-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 16.5rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  gap: 0.85rem;
+  width: 100%;
   padding-right: 0.75rem;
 }
 
 .tool-row__name {
   font-family: var(--font-mono);
-  font-size: 0.86rem;
-  font-weight: 700;
-  color: var(--color-text-primary);
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--color-brand);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tool-row__title {
-  font-size: 0.88rem;
-  color: var(--color-text-secondary);
+  font-size: 0.86rem;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-row__badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  flex-shrink: 0;
 }
 
 .tool-detail {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.25rem 0.25rem 0.5rem;
+  gap: 0.75rem;
+  padding: 0.35rem 0.25rem 0.65rem;
 }
 
 .tool-detail__desc {
   margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.65;
+  font-size: 0.87rem;
+  line-height: 1.7;
+  color: var(--color-text-primary);
+}
+
+.tool-detail__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.tool-detail__meta code {
+  padding: 0.08rem 0.35rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  font-family: var(--font-mono);
   color: var(--color-text-primary);
 }
 
 .tool-detail__safety {
-  margin: 0;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
+  gap: 0.3rem;
+  color: var(--color-warning);
+}
+
+.tool-detail__safety svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+}
+
+/* ── 右侧粘性导览栏 ── */
+.guide-toc {
+  min-width: 0;
+}
+
+.toc-sticky {
+  position: sticky;
+  top: 5.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.toc-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 960px) {
-  .param-grid {
-    grid-template-columns: 1fr;
+.toc-nav {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border);
+}
+
+.toc-link {
+  border: 0;
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+  padding: 0.42rem 0 0.42rem 0.85rem;
+  background: transparent;
+  text-align: left;
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.16s var(--ease-soft),
+    border-color 0.16s var(--ease-soft);
+}
+
+.toc-link:hover {
+  color: var(--color-text-primary);
+}
+
+.toc-link--active {
+  color: var(--color-brand);
+  border-left-color: var(--color-brand);
+  font-weight: 600;
+}
+
+.toc-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.toc-meta__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.toc-meta__row strong {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.toc-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.toc-ext {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.16s var(--ease-soft),
+    color 0.16s var(--ease-soft);
+}
+
+.toc-ext:hover {
+  background: var(--color-bg-soft);
+  color: var(--color-text-primary);
+}
+
+.toc-ext svg {
+  width: 0.88rem;
+  height: 0.88rem;
+  flex-shrink: 0;
+}
+
+.toc-ext__arrow {
+  margin-left: auto;
+  opacity: 0.6;
+}
+
+/* ── 响应式 ── */
+@media (max-width: 1080px) {
+  .guide-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
   }
 
-  .workflow-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .guide-toc {
+    display: none;
   }
 }
 
-@media (max-width: 600px) {
-  .workflow-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 780px) {
+  .kv-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.4rem 0.75rem;
   }
 
-  .panel {
-    padding: 1.1rem;
+  .kv-row__key {
+    grid-column: 1 / -1;
+  }
+
+  .step-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem 0.5rem;
+    padding: 0.25rem 0.5rem 0.25rem 0;
+  }
+
+  .tool-row__title {
+    grid-column: 1 / -1;
+    order: 3;
+    font-size: 0.82rem;
+    color: var(--color-text-secondary);
+  }
+
+  .filter-bar__search {
+    width: 100%;
   }
 }
 </style>

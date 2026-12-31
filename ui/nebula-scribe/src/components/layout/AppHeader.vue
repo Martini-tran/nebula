@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
-import { ElPopover, ElSegmented } from 'element-plus'
+import { ElButton, ElPopover, ElSegmented } from 'element-plus'
 import BrandMark from '../BrandMark.vue'
 import MockToggle from '../MockToggle.vue'
 import ThemeToggle from '../ThemeToggle.vue'
@@ -148,6 +148,10 @@ const onNav = (item: NavItem) => {
                 <Icon icon="lucide:library" />
                 我的作品
               </button>
+              <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/ideas')">
+                <Icon icon="lucide:lightbulb" />
+                灵感池
+              </button>
               <button class="avatar-pop__item" type="button" role="menuitem" @click="goAndClose('/casting')">
                 <Icon icon="lucide:clapperboard" />
                 视觉定妆
@@ -205,7 +209,7 @@ const onNav = (item: NavItem) => {
         <template v-else>
           <MockToggle />
           <ThemeToggle />
-          <button class="btn btn--primary login-btn" type="button" @click="goLogin">登录</button>
+          <ElButton type="primary" class="login-btn" @click="goLogin">登录</ElButton>
         </template>
 
         <button
@@ -269,7 +273,7 @@ const onNav = (item: NavItem) => {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--color-bg-canvas) 82%, transparent);
+  background: color-mix(in srgb, var(--color-bg-canvas) 94%, transparent);
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   border-bottom: 1px solid transparent;
@@ -280,7 +284,7 @@ const onNav = (item: NavItem) => {
 }
 
 .app-header--scrolled {
-  background: color-mix(in srgb, var(--color-bg-surface) 86%, transparent);
+  background: color-mix(in srgb, var(--color-bg-surface) 96%, transparent);
   border-bottom-color: var(--color-border);
   box-shadow: var(--shadow-xs);
 }
