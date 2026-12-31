@@ -5,9 +5,11 @@ import type {
   ComposeVideoRequest,
   DesktopEnvInfo,
   OpenAccountWindowRequest,
+  RunBlenderRenderRequest,
   RunPythonScriptRequest,
   WorkspaceApp,
 } from '../shared/types'
+import { probeBlenderRuntime, runBlenderRender } from './services/blenderService'
 import { probeLocalMediaRuntime, runFfmpegCompose } from './services/ffmpegService'
 import { checkComfyUiHealth, executePythonScript } from './services/localRunnerService'
 import { LocalMediaStreamServer } from './services/mediaStreamServer'
@@ -159,7 +161,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('nebula:env:info', async (evt): Promise<DesktopEnvInfo> => {
     const win = BrowserWindow.fromWebContents(evt.sender)
     const workspace = (win && openWindows.get(win)) || 'scribe'
-    const probe = await probeLocalMediaRuntime()
+    const [probe, blender] = await Promise.all([
+      probeLocalMediaRuntime(),
+      probeBlenderRuntime(),
+    ])
     return {
       isDesktop: true,
       workspace,
@@ -170,6 +175,10 @@ function registerIpcHandlers(): void {
       ffmpegPath: probe.ffmpegPath,
       hasNvidiaGpu: probe.hasNvidiaGpu,
       gpuName: probe.gpuName,
+      blenderAvailable: blender.available,
+      blenderPath: blender.blenderPath,
+      blenderVersion: blender.version,
+      blenderScriptPath: blender.scriptPath,
       streamPort: streamServer.getPort(),
     }
   })
@@ -240,6 +249,21 @@ function registerIpcHandlers(): void {
   ipcMain.handle('nebula:media:composeVideo', (_evt, req: ComposeVideoRequest) => {
     const jobName = req.name?.trim() || `FFmpeg 合成 · ${path.basename(req.outputPath)}`
     return taskQueue.enqueue(jobName, 'gpu', (ctx) => runFfmpegCompose(req, ctx))
+  })
+
+  ipcMain.handle('nebula:blender:probe', (_evt, customPath?: string) => {
+    return probeBlenderRuntime(customPath)
+  })
+
+  ipcMain.handle('nebula:blender:render', (_evt, req: RunBlenderRenderRequest) => {
+    const fallbackTarget = req.blendFileName || (req.blendFilePath ? path.basename(req.blendFilePath) : 'scene.blend')
+    const jobName = req.name?.trim() || `Blender 渲染 · ${fallbackTarget}${req.shotNo ? ` (${req.shotNo})` : ''}`
+    return taskQueue.enqueue(
+      jobName,
+      'gpu',
+      (ctx) => runBlenderRender(req, ctx),
+      { remoteJobId: req.remoteJobId },
+    )
   })
 
   ipcMain.handle('nebula:ai:checkComfyUi', (_evt, baseUrl?: string) => {

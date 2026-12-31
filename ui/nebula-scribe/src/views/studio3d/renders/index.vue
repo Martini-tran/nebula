@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
@@ -35,7 +35,13 @@ import {
 } from '../../../api/studio3d'
 import { fetchStoryboardEpisodes } from '../../../api/storyboard'
 import { fetchWorks } from '../../../api/work'
-import { getDesktopBridge } from '../../../utils/desktopBridge'
+import { useAuthStore } from '../../../stores/auth'
+import {
+  getDesktopBridge,
+  type BlenderProbeResult,
+  type DesktopJob,
+  type DesktopJobLog,
+} from '../../../utils/desktopBridge'
 import {
   OUTPUT_KIND_META,
   PIPELINE_MODE_META,
@@ -53,9 +59,14 @@ import {
 import type { StoryboardEpisode } from '../../../types/storyboard'
 import type { WorkListItem } from '../../../types/work'
 
+const BLENDER_PATH_STORAGE_KEY = 'nebula-scribe:desktop-blender-path'
+
 const route = useRoute()
 const router = useRouter()
-const hasDesktopBridge = computed(() => Boolean(getDesktopBridge()))
+const authStore = useAuthStore()
+const bridge = getDesktopBridge()
+const hasDesktopBridge = computed(() => Boolean(bridge))
+const hasDesktopBlender = computed(() => Boolean(bridge?.blender))
 
 const loading = ref(false)
 const jobs = ref<Studio3dRenderJob[]>([])
@@ -65,6 +76,28 @@ const works = ref<WorkListItem[]>([])
 const filterMode = ref<'all' | Studio3dPipelineMode>('all')
 const filterStatus = ref<'all' | Studio3dRenderStatus>('all')
 const filterProjectId = ref(String(route.query.projectId || ''))
+
+// 桌面端 Blender 运行态与实时队列联动
+const blenderProbe = ref<BlenderProbeResult | null>(null)
+const probingBlender = ref(false)
+const customBlenderPath = ref(
+  typeof window !== 'undefined' ? localStorage.getItem(BLENDER_PATH_STORAGE_KEY) || '' : '',
+)
+const desktopJobsByRemoteId = reactive<Record<string, DesktopJob>>({})
+const desktopLogs = ref<DesktopJobLog[]>([])
+const logsPanelOpen = ref(false)
+
+// 桌面端一键渲染弹窗
+const localRenderVisible = ref(false)
+const localRenderJob = ref<Studio3dRenderJob | null>(null)
+const launchingLocalRender = ref(false)
+const localRenderForm = reactive({
+  sourceType: 'local' as 'cloud' | 'local',
+  blendFilePath: '',
+  outputDir: '',
+  blenderPath: '',
+  autoUpload: true,
+})
 
 // 新建渲染任务弹窗
 const createVisible = ref(false)
@@ -120,6 +153,17 @@ const modeSegmentOptions = [
   { label: 'Depth 预演 + AI 重绘', value: 'depth_ai_restyle' },
 ]
 
+const localSourceOptions = computed(() => {
+  const job = localRenderJob.value
+  const hasCloudBlend = Boolean(
+    job?.blendFileUrl && !(job.blendFileName || job.blendFileUrl).toLowerCase().endsWith('.zip'),
+  )
+  return [
+    { label: '云端 .blend 自动拉取', value: 'cloud', disabled: !hasCloudBlend },
+    { label: '选择本机 .blend 文件', value: 'local' },
+  ]
+})
+
 const selectedProject = computed(
   () => projects.value.find((p) => p.id === renderForm.projectId) ?? null,
 )
@@ -138,8 +182,8 @@ const filteredJobs = computed(() =>
   }),
 )
 
-const runningCount = computed(() => jobs.value.filter((j) => j.status === 'running').length)
-const doneCount = computed(() => jobs.value.filter((j) => j.status === 'succeeded').length)
+const runningCount = computed(() => jobs.value.filter((j) => effectiveJobStatus(j) === 'running').length)
+const doneCount = computed(() => jobs.value.filter((j) => effectiveJobStatus(j) === 'succeeded').length)
 
 const pushUploadedOutputs = computed(() =>
   (pushDialogJob.value?.outputs ?? []).filter((o) => Boolean(o.url)),
@@ -168,6 +212,24 @@ const cliAutoCommand = computed(() => {
   })
 })
 
+const effectiveJobStatus = (job: Studio3dRenderJob): Studio3dRenderStatus => {
+  const local = desktopJobsByRemoteId[job.id]
+  if (local) {
+    if (local.status === 'running') return 'running'
+    if (local.status === 'queued') return 'queued'
+    if (local.status === 'failed') return 'failed'
+  }
+  return job.status
+}
+
+const effectiveJobProgress = (job: Studio3dRenderJob): number => {
+  const local = desktopJobsByRemoteId[job.id]
+  if (local && (local.status === 'running' || local.status === 'queued')) {
+    return local.progress
+  }
+  return job.progress
+}
+
 const loadAll = async () => {
   loading.value = true
   try {
@@ -186,9 +248,190 @@ const loadAll = async () => {
   }
 }
 
-onMounted(() => {
+const probeLocalBlender = async (pathOverride?: string, silent = false) => {
+  if (!bridge?.blender) return
+  probingBlender.value = true
+  try {
+    const targetPath = pathOverride !== undefined ? pathOverride : customBlenderPath.value
+    const result = await bridge.blender.probe(targetPath || undefined)
+    blenderProbe.value = result
+    if (result.available && result.blenderPath) {
+      customBlenderPath.value = result.blenderPath
+      try {
+        localStorage.setItem(BLENDER_PATH_STORAGE_KEY, result.blenderPath)
+      } catch {
+        // ignore
+      }
+      if (!silent) {
+        ElMessage.success(`已探测到本机 ${result.version || 'Blender'}`)
+      }
+    } else if (!silent) {
+      ElMessage.warning('未自动探测到 Blender，请手动指定本机 blender.exe 路径')
+    }
+  } catch (err) {
+    if (!silent) {
+      ElMessage.error(err instanceof Error ? err.message : '探测本机 Blender 失败')
+    }
+  } finally {
+    probingBlender.value = false
+  }
+}
+
+let unsubUpdate: (() => void) | null = null
+let unsubLog: (() => void) | null = null
+
+onMounted(async () => {
   void loadAll()
+  if (bridge?.blender) {
+    void probeLocalBlender(undefined, true)
+    try {
+      const existing = await bridge.queue.listJobs()
+      for (const dj of existing) {
+        if (dj.remoteJobId) {
+          desktopJobsByRemoteId[dj.remoteJobId] = dj
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    unsubUpdate = bridge.queue.onJobUpdate((dj) => {
+      if (!dj.remoteJobId) return
+      const prev = desktopJobsByRemoteId[dj.remoteJobId]
+      desktopJobsByRemoteId[dj.remoteJobId] = dj
+      if (prev?.status !== 'completed' && dj.status === 'completed') {
+        ElMessage.success(`本机渲染已完成：${dj.name}`)
+        void loadAll()
+      } else if (prev?.status !== 'failed' && dj.status === 'failed') {
+        ElMessage.error(`本机渲染失败：${dj.error || dj.name}`)
+        logsPanelOpen.value = true
+        void loadAll()
+      }
+    })
+
+    unsubLog = bridge.queue.onJobLog((entry) => {
+      desktopLogs.value.push(entry)
+      if (desktopLogs.value.length > 260) {
+        desktopLogs.value.shift()
+      }
+    })
+  }
 })
+
+onBeforeUnmount(() => {
+  unsubUpdate?.()
+  unsubLog?.()
+})
+
+const openLocalRenderDialog = (job: Studio3dRenderJob) => {
+  localRenderJob.value = job
+  const canUseCloud = Boolean(
+    job.blendFileUrl && !(job.blendFileName || job.blendFileUrl).toLowerCase().endsWith('.zip'),
+  )
+  localRenderForm.sourceType = canUseCloud ? 'cloud' : 'local'
+  localRenderForm.blendFilePath = ''
+  localRenderForm.outputDir = ''
+  localRenderForm.blenderPath = customBlenderPath.value || blenderProbe.value?.blenderPath || ''
+  localRenderForm.autoUpload = true
+  localRenderVisible.value = true
+}
+
+const pickLocalBlendFile = async () => {
+  if (!bridge) return
+  const files = await bridge.fs.selectFiles([{ name: 'Blender 工程文件', extensions: ['blend'] }])
+  if (files[0]) {
+    localRenderForm.blendFilePath = files[0]
+    localRenderForm.sourceType = 'local'
+  }
+}
+
+const pickLocalOutputDir = async () => {
+  if (!bridge) return
+  const dir = await bridge.fs.selectFolder()
+  if (dir) {
+    localRenderForm.outputDir = dir
+  }
+}
+
+const handleLaunchLocalRender = async () => {
+  if (!bridge?.blender || !localRenderJob.value) return
+  const job = localRenderJob.value
+  if (localRenderForm.sourceType === 'local' && !localRenderForm.blendFilePath.trim()) {
+    ElMessage.warning('请选择本机 .blend 工程文件')
+    return
+  }
+  if (localRenderForm.sourceType === 'cloud' && !job.blendFileUrl) {
+    ElMessage.warning('当前工程尚未归档云端 .blend 文件，请切换为选择本机 .blend 文件')
+    return
+  }
+
+  launchingLocalRender.value = true
+  try {
+    if (localRenderForm.blenderPath.trim()) {
+      customBlenderPath.value = localRenderForm.blenderPath.trim()
+      try {
+        localStorage.setItem(BLENDER_PATH_STORAGE_KEY, customBlenderPath.value)
+      } catch {
+        // ignore
+      }
+    }
+    const mode = job.pipelineMode === 'depth_ai_restyle'
+      ? 'previs_depth'
+      : (job.renderEngine === 'cycles' ? 'cycles' : 'eevee_next')
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://scribe.orccode.com'
+
+    const desktopJob = await bridge.blender.render({
+      name: `${job.projectName} · ${job.shotLabel}`,
+      blendFilePath: localRenderForm.sourceType === 'local' ? localRenderForm.blendFilePath.trim() : undefined,
+      blendFileUrl: localRenderForm.sourceType === 'cloud' ? (job.blendFileUrl ?? undefined) : undefined,
+      blendFileName: job.blendFileName ?? undefined,
+      mode,
+      aspectRatio: job.aspectRatio,
+      resolution: job.resolution,
+      fps: job.fps,
+      samples: job.samples,
+      startFrame: job.startFrame ?? undefined,
+      endFrame: job.endFrame ?? undefined,
+      shotNo: job.shotNo || 'S01',
+      outputDir: localRenderForm.outputDir.trim() || undefined,
+      blenderPath: localRenderForm.blenderPath.trim() || undefined,
+      apiBase: localRenderForm.autoUpload ? `${origin}/api/scribe` : undefined,
+      remoteJobId: job.id,
+      authToken: localRenderForm.autoUpload && authStore.token ? authStore.token : undefined,
+    })
+
+    desktopJobsByRemoteId[job.id] = desktopJob
+    localRenderVisible.value = false
+    logsPanelOpen.value = true
+    ElMessage.success('已加入本机 GPU 单并发队列，正在启动 Blender 无头渲染…')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '启动本机 Blender 渲染失败')
+  } finally {
+    launchingLocalRender.value = false
+  }
+}
+
+const openLocalOutputFolder = async (jobId: string) => {
+  const local = desktopJobsByRemoteId[jobId]
+  if (!bridge || !local?.outputPath) return
+  await bridge.fs.openInExplorer(local.outputPath)
+}
+
+const previewLocalOutput = async (job: Studio3dRenderJob) => {
+  const local = desktopJobsByRemoteId[job.id]
+  if (!bridge || !local?.outputPath || !local.outputPath.toLowerCase().endsWith('.mp4')) return
+  const streamUrl = await bridge.media.getStreamUrl(local.outputPath)
+  previewItem.value = {
+    title: `${job.projectName} · 本机渲染流预览`,
+    kind: job.pipelineMode === 'depth_ai_restyle' ? 'previs_video' : 'final_video',
+    url: streamUrl,
+    fileName: local.outputPath.split(/[\\/]/).pop() || 'preview.mp4',
+  }
+  previewVisible.value = true
+}
 
 const loadEpisodesForPush = async (workId: string, preferredEpId?: string, preferredShotId?: string) => {
   pushEpisodes.value = []
@@ -459,7 +702,7 @@ const formatFileSize = (bytes?: number | null) => {
           <ElTag size="small" type="primary" effect="plain">3D 制片工坊</ElTag>
         </div>
         <p class="renders-header__sub">
-          管理 Blender 无头渲染与 3D 深度图导出任务：支持手动或通过 <code>export_nebula_previs.py</code> 自动上传 MinIO、在线播片，并一键回写到作品分镜抽卡池。
+          管理 Blender 无头渲染与 3D 深度图导出任务：在桌面端支持 <strong>本机一键驱动 Blender 渲染并自动回传 MinIO</strong>，在网页端支持命令行回传、手动上传播片与一键投递分镜。
         </p>
       </div>
 
@@ -489,20 +732,75 @@ const formatFileSize = (bytes?: number | null) => {
       </div>
     </header>
 
+    <!-- 桌面端 Blender 运行态提示条 -->
+    <div v-if="hasDesktopBlender" class="desktop-blender-bar">
+      <div class="desktop-blender-bar__left">
+        <Icon
+          :icon="blenderProbe?.available ? 'lucide:check-circle-2' : 'lucide:alert-triangle'"
+          class="desktop-blender-bar__icon"
+          :class="{ 'is-ready': blenderProbe?.available }"
+        />
+        <div class="desktop-blender-bar__meta">
+          <strong v-if="blenderProbe?.available">
+            桌面端 Blender 已就绪 · {{ blenderProbe.version }}
+          </strong>
+          <strong v-else>
+            已连接 Nebula Studio 桌面端，但尚未探测到本机 Blender
+          </strong>
+          <span>
+            {{ blenderProbe?.available ? blenderProbe.blenderPath : '请安装 Blender 4.2+ 或点击「本机一键渲染」手动指定 blender.exe 路径' }}
+          </span>
+        </div>
+      </div>
+
+      <div class="desktop-blender-bar__ops">
+        <ElButton size="small" plain :loading="probingBlender" @click="probeLocalBlender()">
+          <Icon icon="lucide:refresh-cw" class="btn-icon" />
+          重新探测
+        </ElButton>
+        <ElButton size="small" plain @click="logsPanelOpen = !logsPanelOpen">
+          <Icon icon="lucide:terminal" class="btn-icon" />
+          {{ logsPanelOpen ? '收起实时日志' : `实时日志 (${desktopLogs.length})` }}
+        </ElButton>
+      </div>
+    </div>
+
     <ElAlert
-      :type="hasDesktopBridge ? 'success' : 'info'"
+      v-else
+      :type="hasDesktopBridge ? 'warning' : 'info'"
       :closable="false"
       show-icon
     >
       <template #title>
         <span v-if="hasDesktopBridge">
-          已连接 Nebula Studio 桌面端：可复制任意任务的 Blender CLI 命令自动回传 MinIO，或直接在本页手动上传与预览成片。
+          检测到旧版 Nebula Studio 桌面端，升级桌面端至最新版本即可解锁本页「本机一键渲染」与实时帧进度联动。
         </span>
         <span v-else>
-          双路径皆可立刻出片：点击任意任务卡片上的「Blender 自动回传命令」在本机跑完自动入库 MinIO，或在产物槽位直接上传 MP4 / 深度图并一键投递到分镜台。
+          浏览器模式同样可完整出片：点击任意任务的「Blender 自动回传命令」在本机跑完自动入库 MinIO，或在产物槽位直接上传 MP4 / 深度图并投递到分镜台；安装 Nebula Studio 桌面端可一键调度本机 GPU 渲染。
         </span>
       </template>
     </ElAlert>
+
+    <!-- 桌面端实时渲染日志面板 -->
+    <section v-if="hasDesktopBlender && logsPanelOpen" class="desktop-logs">
+      <div class="desktop-logs__head">
+        <span>本机 GPU 渲染实时输出（{{ desktopLogs.length }} 行）</span>
+        <ElButton size="small" text @click="desktopLogs = []">清空日志</ElButton>
+      </div>
+      <div class="desktop-logs__body">
+        <div v-if="desktopLogs.length === 0" class="desktop-logs__empty">
+          等待本机 Blender 渲染任务输出…
+        </div>
+        <div
+          v-for="(entry, idx) in desktopLogs"
+          :key="idx"
+          class="desktop-logs__line"
+          :class="`is-${entry.level}`"
+        >
+          <span>[{{ entry.timestamp.slice(11, 19) }}]</span> {{ entry.message }}
+        </div>
+      </div>
+    </section>
 
     <section class="renders-toolbar">
       <ElSegmented v-model="filterMode" :options="modeSegmentOptions" />
@@ -542,8 +840,16 @@ const formatFileSize = (bytes?: number | null) => {
             <ElTag size="small" :type="PIPELINE_MODE_META[job.pipelineMode].tagType" effect="dark">
               {{ PIPELINE_MODE_META[job.pipelineMode].shortLabel }}
             </ElTag>
-            <ElTag size="small" :type="RENDER_STATUS_META[job.status].tagType">
-              {{ RENDER_STATUS_META[job.status].label }}
+            <ElTag size="small" :type="RENDER_STATUS_META[effectiveJobStatus(job)].tagType">
+              {{ RENDER_STATUS_META[effectiveJobStatus(job)].label }}
+            </ElTag>
+            <ElTag
+              v-if="desktopJobsByRemoteId[job.id]?.status === 'running'"
+              size="small"
+              type="warning"
+              effect="plain"
+            >
+              本机 GPU 渲染中
             </ElTag>
             <h3 class="job-card__title">{{ job.projectName }} · {{ job.shotLabel }}</h3>
             <ElTag v-if="job.pushedShotId" size="small" type="success" effect="plain">
@@ -565,14 +871,14 @@ const formatFileSize = (bytes?: number | null) => {
         </div>
 
         <ElProgress
-          :percentage="job.progress"
-          :status="job.status === 'succeeded' ? 'success' : job.status === 'failed' ? 'exception' : undefined"
+          :percentage="effectiveJobProgress(job)"
+          :status="effectiveJobStatus(job) === 'succeeded' ? 'success' : effectiveJobStatus(job) === 'failed' ? 'exception' : undefined"
           :stroke-width="7"
         />
 
-        <p v-if="job.errorMessage" class="job-card__error">
+        <p v-if="job.errorMessage || desktopJobsByRemoteId[job.id]?.error" class="job-card__error">
           <Icon icon="lucide:alert-circle" />
-          <span>{{ job.errorMessage }}</span>
+          <span>{{ desktopJobsByRemoteId[job.id]?.error || job.errorMessage }}</span>
         </p>
 
         <!-- 产物槽位明细：支持上传、在线播放预览、下载 -->
@@ -640,9 +946,36 @@ const formatFileSize = (bytes?: number | null) => {
           </div>
 
           <div class="job-card__ops">
+            <ElButton
+              v-if="hasDesktopBlender"
+              size="small"
+              type="primary"
+              :disabled="desktopJobsByRemoteId[job.id]?.status === 'running' || desktopJobsByRemoteId[job.id]?.status === 'queued'"
+              @click="openLocalRenderDialog(job)"
+            >
+              <Icon icon="lucide:cpu" class="btn-icon" />
+              {{ desktopJobsByRemoteId[job.id]?.status === 'running' ? '本机渲染中…' : '本机一键渲染' }}
+            </ElButton>
+            <ElButton
+              v-if="hasDesktopBlender && desktopJobsByRemoteId[job.id]?.outputPath?.toLowerCase().endsWith('.mp4')"
+              size="small"
+              plain
+              @click="previewLocalOutput(job)"
+            >
+              <Icon icon="lucide:play-circle" class="btn-icon" />
+              本机流预览
+            </ElButton>
+            <ElButton
+              v-if="hasDesktopBlender && desktopJobsByRemoteId[job.id]?.outputPath"
+              size="small"
+              plain
+              @click="openLocalOutputFolder(job.id)"
+            >
+              打开目录
+            </ElButton>
             <ElButton size="small" plain @click="openCliDialog(job)">
               <Icon icon="lucide:terminal" class="btn-icon" />
-              Blender 自动回传命令
+              CLI 命令
             </ElButton>
             <ElButton
               size="small"
@@ -656,14 +989,32 @@ const formatFileSize = (bytes?: number | null) => {
             <ElButton
               v-if="job.workId && job.pushedShotId"
               size="small"
-              text
-              type="primary"
-              @click="router.push({ path: '/storyboard', query: { workId: String(job.workId) } })"
+              :type="job.pipelineMode === 'depth_ai_restyle' ? 'primary' : 'primary'"
+              :plain="job.pipelineMode === 'depth_ai_restyle'"
+              :text="job.pipelineMode !== 'depth_ai_restyle'"
+              @click="
+                router.push({
+                  path: '/storyboard',
+                  query: {
+                    workId: String(job.workId),
+                    ...(job.pushedEpisodeId ? { episodeId: String(job.pushedEpisodeId) } : {}),
+                    shotId: String(job.pushedShotId),
+                    ...(job.pipelineMode === 'depth_ai_restyle'
+                      ? { openInspector: '1', tab: 'visual' }
+                      : {}),
+                  },
+                })
+              "
             >
-              去分镜台查看
+              <Icon
+                v-if="job.pipelineMode === 'depth_ai_restyle'"
+                icon="lucide:wand-sparkles"
+                class="btn-icon"
+              />
+              {{ job.pipelineMode === 'depth_ai_restyle' ? '去分镜台发起 AI 重绘' : '去分镜台查看' }}
             </ElButton>
             <ElButton
-              v-if="job.status === 'queued'"
+              v-if="!hasDesktopBlender && job.status === 'queued'"
               size="small"
               text
               @click="handleAdvanceStatus(job, 'running', 35)"
@@ -688,6 +1039,81 @@ const formatFileSize = (bytes?: number | null) => {
         <ElButton type="primary" @click="openCreateDialog">新建渲染任务</ElButton>
       </ElEmpty>
     </section>
+
+    <!-- 桌面端一键本机 Blender 渲染弹窗 -->
+    <ElDialog
+      v-model="localRenderVisible"
+      title="本机一键 Blender 无头渲染（GPU 单并发队列）"
+      width="620px"
+      destroy-on-close
+    >
+      <ElForm v-if="localRenderJob" label-position="top">
+        <ElFormItem label="工程文件来源">
+          <ElSegmented v-model="localRenderForm.sourceType" :options="localSourceOptions" />
+        </ElFormItem>
+
+        <ElFormItem v-if="localRenderForm.sourceType === 'cloud'" label="云端已归档 .blend 工程">
+          <div class="cloud-blend-box">
+            <Icon icon="lucide:cloud-download" />
+            <span>{{ localRenderJob.blendFileName || 'scene.blend' }}（开始渲染时自动下载至临时目录）</span>
+          </div>
+        </ElFormItem>
+
+        <ElFormItem v-else label="本机 .blend 工程路径" required>
+          <div class="inline-picker">
+            <ElInput
+              v-model="localRenderForm.blendFilePath"
+              placeholder="例如：D:/projects/ep01_chase.blend"
+              clearable
+            />
+            <ElButton plain @click="pickLocalBlendFile">浏览选择</ElButton>
+          </div>
+        </ElFormItem>
+
+        <ElFormItem label="本机 Blender 可执行路径（留空自动探测）">
+          <div class="inline-picker">
+            <ElInput
+              v-model="localRenderForm.blenderPath"
+              placeholder="例如：C:\Program Files\Blender Foundation\Blender 4.2\blender.exe"
+              clearable
+            />
+            <ElButton
+              plain
+              :loading="probingBlender"
+              @click="probeLocalBlender(localRenderForm.blenderPath)"
+            >
+              探测
+            </ElButton>
+          </div>
+        </ElFormItem>
+
+        <ElFormItem label="本地产物输出目录（留空默认 .blend 同级 nebula_exports）">
+          <div class="inline-picker">
+            <ElInput
+              v-model="localRenderForm.outputDir"
+              placeholder="可选：如 D:/renders/ep01"
+              clearable
+            />
+            <ElButton plain @click="pickLocalOutputDir">选择目录</ElButton>
+          </div>
+        </ElFormItem>
+
+        <ElFormItem label="云端同步与 MinIO 归档">
+          <ElSwitch
+            v-model="localRenderForm.autoUpload"
+            active-text="自动回传实时帧进度并上传全部产物至 MinIO（复用当前登录态，免填 SK）"
+          />
+        </ElFormItem>
+      </ElForm>
+
+      <template #footer>
+        <ElButton @click="localRenderVisible = false">取消</ElButton>
+        <ElButton type="primary" :loading="launchingLocalRender" @click="handleLaunchLocalRender">
+          <Icon icon="lucide:cpu" class="btn-icon" />
+          加入本机 GPU 队列渲染
+        </ElButton>
+      </template>
+    </ElDialog>
 
     <!-- 新建 3D 渲染任务弹窗 -->
     <ElDialog v-model="createVisible" title="新建 3D 渲染任务" width="560px" destroy-on-close>
@@ -967,15 +1393,6 @@ const formatFileSize = (bytes?: number | null) => {
     font-size: 13px;
     color: var(--color-text-secondary);
     line-height: 1.6;
-
-    code {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      padding: 1px 5px;
-      border-radius: var(--radius-sm);
-      background: var(--color-bg-soft);
-      color: var(--color-text-primary);
-    }
   }
 
   &__right {
@@ -1012,6 +1429,114 @@ const formatFileSize = (bytes?: number | null) => {
   &__lbl {
     font-size: 11px;
     color: var(--color-text-secondary);
+  }
+}
+
+.desktop-blender-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  background: var(--color-bg-surface);
+
+  &__left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  &__icon {
+    width: 20px;
+    height: 20px;
+    color: var(--color-warning);
+    flex-shrink: 0;
+
+    &.is-ready {
+      color: var(--color-accent-text);
+    }
+  }
+
+  &__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    strong {
+      font-size: 13px;
+      color: var(--color-text-primary);
+    }
+
+    span {
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--color-text-secondary);
+      word-break: break-all;
+    }
+  }
+
+  &__ops {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.desktop-logs {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  overflow: hidden;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg-soft);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  &__body {
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 10px 14px;
+    background: var(--color-bg-elevated);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__empty {
+    color: var(--color-text-secondary);
+  }
+
+  &__line {
+    color: var(--color-bg-soft);
+    word-break: break-all;
+
+    span {
+      opacity: 0.65;
+    }
+
+    &.is-warn {
+      color: var(--color-warning);
+    }
+
+    &.is-error {
+      color: var(--color-danger);
+    }
   }
 }
 
@@ -1191,6 +1716,26 @@ const formatFileSize = (bytes?: number | null) => {
     gap: 6px;
     flex-shrink: 0;
   }
+}
+
+.inline-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.cloud-blend-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-soft);
+  font-size: 12px;
+  color: var(--color-text-primary);
 }
 
 .preview-stage {

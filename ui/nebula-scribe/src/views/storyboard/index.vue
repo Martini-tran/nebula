@@ -565,6 +565,12 @@ const loadBundle = async (force = false) => {
         ? queryShotId.value
         : ep?.shots[0]?.id ?? ''
 
+    if (queryOf('openInspector') === '1' && selectedShotId.value) {
+      inspectorInitialTab.value = queryOf('tab') === 'visual' ? 'visual' : 'script'
+      inspectorMounted.value = true
+      inspectorOpen.value = true
+    }
+
     syncDefaultChapter()
   } catch {
     if (workId.value === id) {
@@ -928,10 +934,32 @@ const inspectedCode = computed(() =>
   inspectedIndex.value >= 0 ? formatShotCode(inspectedIndex.value) : '',
 )
 
-const openInspector = (shotId: string) => {
+const inspectorInitialTab = ref<'script' | 'visual'>('script')
+
+const openInspector = (shotId: string, tab: 'script' | 'visual' = 'script') => {
   selectedShotId.value = shotId
+  inspectorInitialTab.value = tab
   inspectorMounted.value = true
   inspectorOpen.value = true
+}
+
+const onShotSyncedFromServer = async (syncedShot?: StoryboardShot) => {
+  const ep = activeEpisode.value
+  if (!ep) return
+  if (syncedShot) {
+    replaceEpisodeInState({
+      ...ep,
+      shots: ep.shots.map((s) => (s.id === syncedShot.id ? syncedShot : s)),
+    })
+    return
+  }
+  if (!workId.value) return
+  try {
+    const refreshed = await fetchStoryboardEpisodeDetail(workId.value, ep.id)
+    replaceEpisodeInState(refreshed)
+  } catch {
+    // 忽略静默刷新失败
+  }
 }
 
 const onSaveShot = async (updated: StoryboardShot) => {
@@ -1770,6 +1798,9 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
     <ShotInspectorDrawer
       v-if="inspectorMounted"
       v-model:open="inspectorOpen"
+      :work-id="workId"
+      :episode-id="activeEpisode?.id ?? ''"
+      :initial-tab="inspectorInitialTab"
       :shot="inspectedShot"
       :shot-code="inspectedCode"
       :aspect-ratio="activeEpisode?.aspectRatio"
@@ -1779,6 +1810,7 @@ const onApplyShotRefine = async (payload: ImageRefineApplyPayload) => {
       :style-bible="styleBible"
       :timeline-events="timelineEvents"
       @save="onSaveShot"
+      @shot-synced="onShotSyncedFromServer"
       @jump-casting="(id) => router.push({ name: 'casting', query: { workId, characterId: id } })"
     />
 

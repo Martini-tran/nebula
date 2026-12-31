@@ -11,6 +11,7 @@ export interface DesktopJob {
   startedAt?: string
   finishedAt?: string
   outputPath?: string
+  remoteJobId?: string
   error?: string
 }
 
@@ -19,6 +20,13 @@ export interface DesktopJobLog {
   timestamp: string
   level: 'info' | 'warn' | 'error'
   message: string
+}
+
+export interface BlenderProbeResult {
+  available: boolean
+  blenderPath: string
+  version?: string
+  scriptPath?: string
 }
 
 export interface DesktopEnvInfo {
@@ -31,7 +39,33 @@ export interface DesktopEnvInfo {
   ffmpegPath: string
   hasNvidiaGpu: boolean
   gpuName?: string
+  blenderAvailable?: boolean
+  blenderPath?: string
+  blenderVersion?: string
+  blenderScriptPath?: string
   streamPort: number
+}
+
+export interface RunBlenderRenderRequest {
+  name?: string
+  blendFilePath?: string
+  blendFileUrl?: string
+  blendFileName?: string
+  mode: 'previs_depth' | 'eevee_next' | 'cycles'
+  aspectRatio?: '9:16' | '16:9' | '1:1'
+  resolution?: string
+  fps?: number
+  samples?: number
+  startFrame?: number
+  endFrame?: number
+  shotNo?: string
+  outputDir?: string
+  blenderPath?: string
+  scriptPath?: string
+  apiBase?: string
+  remoteJobId?: string
+  apiKey?: string
+  authToken?: string
 }
 
 export interface AccountSessionSummary {
@@ -67,6 +101,10 @@ export interface NebulaDesktopBridge {
       imageDurationSec?: number
       useGpuEncode?: boolean
     }) => Promise<DesktopJob>
+  }
+  blender?: {
+    probe: (customPath?: string) => Promise<BlenderProbeResult>
+    render: (req: RunBlenderRenderRequest) => Promise<DesktopJob>
   }
   ai: {
     checkComfyUi: (baseUrl?: string) => Promise<{ online: boolean; baseUrl: string; detail?: string }>

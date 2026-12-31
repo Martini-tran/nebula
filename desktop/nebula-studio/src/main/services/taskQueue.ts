@@ -33,6 +33,7 @@ export class DualLaneTaskQueue extends EventEmitter {
     name: string,
     lane: TaskLane,
     executor: (ctx: TaskContext) => Promise<{ outputPath?: string } | void>,
+    meta?: { remoteJobId?: string },
   ): DesktopJob {
     const job: DesktopJob = {
       id: crypto.randomUUID(),
@@ -41,6 +42,7 @@ export class DualLaneTaskQueue extends EventEmitter {
       status: 'queued',
       progress: 0,
       createdAt: new Date().toISOString(),
+      remoteJobId: meta?.remoteJobId,
     }
     this.jobs.set(job.id, job)
     this.queues[lane].push({ job, executor })

@@ -24,6 +24,12 @@
       "assets/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "../../script/blender/export_nebula_previs.py",
+        "to": "scripts/export_nebula_previs.py"
+      }
+    ],
     "win": {
       "signAndEditExecutable": false,
       "target": [

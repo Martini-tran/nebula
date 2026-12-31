@@ -1,0 +1,144 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "{{START_FRAME_IMAGE}}"
+    },
+    "_meta": {
+      "title": "Start Keyframe (Style & Composition Anchor)"
+    }
+  },
+  "2": {
+    "class_type": "VHS_LoadVideo",
+    "inputs": {
+      "video": "{{DEPTH_VIDEO_FILE}}",
+      "force_rate": {{FPS}},
+      "frame_load_cap": {{NUM_FRAMES}},
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "_meta": {
+      "title": "Blender Normalized Depth Control Video"
+    }
+  },
+  "3": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "{{CASTING_FACE_IMAGE}}"
+    },
+    "_meta": {
+      "title": "Character Casting Identity Lock Reference"
+    }
+  },
+  "4": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "wan2.1_vace_14B_fp8_e4m3fn.safetensors",
+      "weight_dtype": "fp8_e4m3fn"
+    },
+    "_meta": {
+      "title": "Wan VACE Control Model"
+    }
+  },
+  "5": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "type": "wan"
+    },
+    "_meta": {
+      "title": "Wan UMT5 Text Encoder"
+    }
+  },
+  "6": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "wan_2.1_vae.safetensors"
+    },
+    "_meta": {
+      "title": "Wan Video VAE"
+    }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "{{VIDEO_PROMPT}}",
+      "clip": ["5", 0]
+    },
+    "_meta": {
+      "title": "Motion & Lighting Video Prompt"
+    }
+  },
+  "8": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "{{NEGATIVE_PROMPT}}",
+      "clip": ["5", 0]
+    },
+    "_meta": {
+      "title": "Anti-Drift Negative Prompt"
+    }
+  },
+  "9": {
+    "class_type": "WanVaceToVideo",
+    "inputs": {
+      "positive": ["7", 0],
+      "negative": ["8", 0],
+      "vae": ["6", 0],
+      "width": {{WIDTH}},
+      "height": {{HEIGHT}},
+      "length": {{NUM_FRAMES}},
+      "batch_size": 1,
+      "strength": {{IMAGE_FIDELITY}},
+      "control_video": ["2", 0],
+      "reference_image": ["3", 0]
+    },
+    "_meta": {
+      "title": "Wan VACE Depth + Identity Conditioning"
+    }
+  },
+  "10": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": {{SEED}},
+      "steps": {{STEPS}},
+      "cfg": {{CFG}},
+      "sampler_name": "uni_pc",
+      "scheduler": "simple",
+      "denoise": {{MOTION_STRENGTH}},
+      "model": ["4", 0],
+      "positive": ["9", 0],
+      "negative": ["9", 1],
+      "latent_image": ["9", 2]
+    },
+    "_meta": {
+      "title": "Wan VACE Depth Sampler"
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["10", 0],
+      "vae": ["6", 0]
+    },
+    "_meta": {
+      "title": "Decode Restyled Video Frames"
+    }
+  },
+  "12": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "images": ["11", 0],
+      "frame_rate": {{FPS}},
+      "loop_count": 0,
+      "filename_prefix": "nebula_vace_depth_{{JOB_ID}}",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_output": true
+    },
+    "_meta": {
+      "title": "Encode H.264 MP4 Output"
+    }
+  }
+}

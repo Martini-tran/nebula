@@ -9,6 +9,7 @@ import { Icon } from '@iconify/vue'
 import {
   ElButton,
   ElCheckbox,
+  ElDialog,
   ElDrawer,
   ElForm,
   ElFormItem,
@@ -18,8 +19,10 @@ import {
   ElMessage,
   ElOption,
   ElPopconfirm,
+  ElProgress,
   ElSelect,
   ElSlider,
+  ElSwitch,
   ElTabPane,
   ElTabs,
   ElTag,
@@ -30,6 +33,27 @@ import { generateImage } from '../../../api/ai'
 import { fileToImageAsset, getCharacterPrimaryImageUrl } from '../../../api/casting'
 import { uploadScribeMedia } from '../../../api/media'
 import { isMockMode } from '../../../api/mock'
+import {
+  completeVideoJobWithUpload,
+  deleteVideoJob,
+  downloadCompiledWorkflow,
+  fetchVideoCapabilities,
+  fetchVideoJobs,
+  generateShotEndFrame,
+  pollVideoJob,
+  readSavedComfyUiBaseUrl,
+  saveComfyUiBaseUrl,
+  submitVideoJob,
+} from '../../../api/videoJob'
+import {
+  VIDEO_JOB_STATUS_LABEL,
+  VIDEO_JOB_STATUS_TAG,
+  VIDEO_WORKFLOW_LABEL,
+  type VideoCapabilitiesResponse,
+  type VideoJob,
+  type VideoProviderCode,
+  type VideoWorkflowCode,
+} from '../../../types/videoJob'
 import {
   assembleShotImagePrompt,
   assembleShotVideoPrompt,
@@ -81,6 +105,9 @@ import {
 
 const props = defineProps<{
   open: boolean
+  workId?: string
+  episodeId?: string
+  initialTab?: 'script' | 'visual'
   shot: StoryboardShot | null
   shotCode: string
   aspectRatio?: string
@@ -94,6 +121,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [value: boolean]
   save: [updated: StoryboardShot]
+  shotSynced: [updated?: StoryboardShot]
   jumpCasting: [assetId: string]
 }>()
 
@@ -172,11 +200,30 @@ const draft = reactive<{
   takes: [],
 })
 
+let hydratedShotKey = ''
+
 watch(
   () => [props.open, props.shot] as const,
   ([isOpen, shot]) => {
-    if (!isOpen || !shot) return
-    activeTab.value = 'script'
+    if (!isOpen || !shot) {
+      if (!isOpen) hydratedShotKey = ''
+      return
+    }
+    const nextKey = `${props.episodeId || ''}:${shot.id}`
+    const isSameOpenShot = hydratedShotKey === nextKey
+    hydratedShotKey = nextKey
+
+    if (isSameOpenShot) {
+      // 同镜头后端异步回写（一致尾帧/视频入库）仅同步 Takes 与状态，不打断当前 Tab 与未保存文本
+      draft.status = shot.status
+      draft.takes = shot.takes.map((t, idx) => ({
+        ...t,
+        id: t.id || `take-sync-${idx}-${Date.now()}`,
+      }))
+      return
+    }
+
+    activeTab.value = props.initialTab ?? 'script'
     draft.durationSec = shot.durationSec
     draft.shotSize = shot.shotSize
     draft.cameraMove = shot.cameraMove
@@ -203,6 +250,9 @@ watch(
       ...t,
       id: t.id || `take-init-${idx}-${Date.now()}`,
     }))
+    void nextTick(() => {
+      void loadShotVideoJobs()
+    })
   },
   { immediate: true },
 )
@@ -463,8 +513,15 @@ const getInheritedPosterUrl = () =>
   || ''
 
 const resolveWorkId = (): string | undefined => {
+  if (props.workId) return String(props.workId)
   const id = props.castingGroups[0]?.workId ?? props.loreEntries[0]?.workId
   return id != null ? String(id) : undefined
+}
+
+/** 槽位互斥分组：首帧/成片视频同属 primary，尾帧与 3D 深度辅助槽位各自独立选中 */
+const slotGroupOf = (kind?: string): string => {
+  if (!kind || kind === 'keyframe' || kind === 'video') return 'primary'
+  return kind
 }
 
 const onUploadTake = async (uploadFile: UploadFile) => {
@@ -565,7 +622,12 @@ const onAddTakeByUrl = () => {
 }
 
 const selectTake = (takeId: string, index?: number) => {
+  const target =
+    index !== undefined ? draft.takes[index] : draft.takes.find((t) => t.id === takeId)
+  if (!target) return
+  const targetGroup = slotGroupOf(target.kind)
   draft.takes.forEach((t, i) => {
+    if (slotGroupOf(t.kind) !== targetGroup) return
     t.selected = index !== undefined ? i === index : t.id === takeId
   })
 }
@@ -573,10 +635,369 @@ const selectTake = (takeId: string, index?: number) => {
 const removeTake = (takeId: string, index?: number) => {
   const idx = index !== undefined ? index : draft.takes.findIndex((t) => t.id === takeId)
   if (idx === -1) return
-  const wasSelected = draft.takes[idx]?.selected
+  const removed = draft.takes[idx]
+  const wasSelected = removed?.selected
+  const group = slotGroupOf(removed?.kind)
   draft.takes.splice(idx, 1)
-  if (wasSelected && draft.takes[0]) {
-    draft.takes[0].selected = true
+  if (wasSelected) {
+    const fallback = draft.takes.find((t) => slotGroupOf(t.kind) === group)
+    if (fallback) fallback.selected = true
+  }
+}
+
+// ----------------------------------------------------------------- M2 一致尾帧 & M4 异步视频/3D Depth AI 重绘
+
+const videoCapabilities = ref<VideoCapabilitiesResponse | null>(null)
+const shotVideoJobs = ref<VideoJob[]>([])
+const loadingVideoJobs = ref(false)
+const pollingJobId = ref<string | null>(null)
+const uploadingJobResultId = ref<string | null>(null)
+const sessionComfyApiKey = ref('')
+
+const pickTakeByKind = (kind: string, preferSelected = true): ShotTake | undefined => {
+  if (preferSelected) {
+    const sel = draft.takes.find((t) => t.kind === kind && t.selected && (t.imageUrl || t.videoUrl))
+    if (sel) return sel
+  }
+  return draft.takes.find((t) => t.kind === kind && (t.imageUrl || t.videoUrl))
+}
+
+const primaryKeyframeTake = computed(
+  () =>
+    pickTakeByKind('keyframe') ??
+    draft.takes.find(
+      (t) =>
+        t.selected &&
+        t.kind !== 'end_frame' &&
+        t.kind !== 'depth_frame0' &&
+        Boolean(t.imageUrl),
+    ),
+)
+const activeEndFrameTake = computed(() => pickTakeByKind('end_frame'))
+const activeDepthVideoTake = computed(() => pickTakeByKind('depth_video'))
+const activeDepthFrame0Take = computed(() => pickTakeByKind('depth_frame0'))
+
+const boundCastingFaceCount = computed(() => {
+  let count = 0
+  for (const b of draft.characterBindings) {
+    if (b.groupId) {
+      const grp = groupMap.value.get(b.groupId)
+      if (grp?.images?.length) count += 1
+    } else if (getCharacterPrimaryImageUrl(props.castingGroups, b.characterId)) {
+      count += 1
+    }
+  }
+  return count
+})
+
+const canUseServerVideoPipeline = computed(() =>
+  Boolean(resolveWorkId() && props.episodeId && props.shot?.id),
+)
+
+const loadVideoCapabilitiesOnce = async () => {
+  if (videoCapabilities.value) return
+  try {
+    videoCapabilities.value = await fetchVideoCapabilities()
+  } catch {
+    // 忽略能力拉取失败，仍可按默认选项操作
+  }
+}
+
+const loadShotVideoJobs = async () => {
+  const wId = resolveWorkId()
+  const epId = props.episodeId
+  const sId = props.shot?.id
+  if (!wId || !epId || !sId) {
+    shotVideoJobs.value = []
+    return
+  }
+  loadingVideoJobs.value = true
+  try {
+    shotVideoJobs.value = await fetchVideoJobs({
+      workId: wId,
+      episodeId: epId,
+      shotId: String(sId),
+    })
+  } catch {
+    shotVideoJobs.value = []
+  } finally {
+    loadingVideoJobs.value = false
+  }
+}
+
+// --- M2：基于首帧单步图生图生成一致尾帧 ---
+const endFrameDialogOpen = ref(false)
+const generatingEndFrame = ref(false)
+const endFrameForm = reactive({
+  deltaPrompt: '',
+  attachCastingRefs: true,
+  note: '',
+})
+
+const openEndFrameDialog = () => {
+  if (!canUseServerVideoPipeline.value) {
+    ElMessage.warning('请先保存当前分镜后再生成一致尾帧')
+    return
+  }
+  if (!primaryKeyframeTake.value?.imageUrl) {
+    ElMessage.warning('当前镜头还没有首帧图片（keyframe），请先生成或上传首帧')
+    return
+  }
+  endFrameForm.deltaPrompt = ''
+  endFrameForm.attachCastingRefs = boundCastingFaceCount.value > 0
+  endFrameForm.note = ''
+  endFrameDialogOpen.value = true
+}
+
+const fillEndFrameDeltaFromAction = () => {
+  const action = draft.visualAction.trim()
+  if (!action) {
+    ElMessage.info('当前镜头尚未填写画面动作描写')
+    return
+  }
+  endFrameForm.deltaPrompt = `保持场景布局、机位构图与人物外貌完全不变，画面推进至动作终点：${action}`
+}
+
+const handleGenerateEndFrame = async () => {
+  const wId = resolveWorkId()
+  const epId = props.episodeId
+  const sId = props.shot?.id
+  if (!wId || !epId || !sId) return
+  if (!endFrameForm.deltaPrompt.trim()) {
+    ElMessage.warning('请描述尾帧相对于首帧的单步变化动作')
+    return
+  }
+  generatingEndFrame.value = true
+  try {
+    const res = await generateShotEndFrame(wId, epId, String(sId), {
+      deltaPrompt: endFrameForm.deltaPrompt.trim(),
+      sourceKeyframeUrl: primaryKeyframeTake.value?.imageUrl || undefined,
+      aspectRatio: props.aspectRatio || props.styleBible?.aspectRatio || '9:16',
+      attachCastingRefs: endFrameForm.attachCastingRefs,
+      select: true,
+      note: endFrameForm.note.trim() || undefined,
+    })
+    if (res.shot?.takes) {
+      draft.takes = res.shot.takes.map((t, idx) => ({
+        ...t,
+        id: t.id || `take-ef-${idx}-${Date.now()}`,
+      }))
+    }
+    emit('shotSynced', res.shot)
+    endFrameDialogOpen.value = false
+    const sec = res.costMs ? `（耗时 ${(res.costMs / 1000).toFixed(1)}s）` : ''
+    ElMessage.success(`已基于首帧生成一致尾帧并写入 end_frame 槽位${sec}`)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '生成一致尾帧失败')
+  } finally {
+    generatingEndFrame.value = false
+  }
+}
+
+// --- M4：提交异步视频生成 / 3D Depth AI 重绘任务 ---
+const videoJobDialogOpen = ref(false)
+const submittingVideoJob = ref(false)
+const videoJobForm = reactive<{
+  workflowCode: VideoWorkflowCode
+  providerCode: VideoProviderCode
+  providerBaseUrl: string
+  providerApiKey: string
+  prompt: string
+  fps: number
+  durationSec: number
+  steps: number
+  cfg: number
+  motionStrength: number
+  imageFidelity: number
+  attachCastingRefs: boolean
+}>({
+  workflowCode: 'wf_v2v_depth_ref',
+  providerCode: 'workflow_export',
+  providerBaseUrl: readSavedComfyUiBaseUrl(),
+  providerApiKey: '',
+  prompt: '',
+  fps: 16,
+  durationSec: 5,
+  steps: 24,
+  cfg: 6,
+  motionStrength: 0.35,
+  imageFidelity: 0.85,
+  attachCastingRefs: true,
+})
+
+const wanAlignedFrames = computed(() => {
+  const raw = Math.max(16, Math.round(videoJobForm.fps * videoJobForm.durationSec))
+  return Math.max(17, Math.floor(raw / 4) * 4 + 1)
+})
+
+const selectedWorkflowMeta = computed(() =>
+  videoCapabilities.value?.workflows.find((w) => w.code === videoJobForm.workflowCode) ?? null,
+)
+
+const workflowMissingHint = computed(() => {
+  if (videoJobForm.workflowCode === 'wf_v2v_depth_ref') {
+    if (!activeDepthVideoTake.value?.videoUrl) {
+      return '缺少 Depth 深度视频（depth_video），请先在「3D 制片工坊 → 渲染任务」完成渲染并投递至本镜。'
+    }
+    if (!primaryKeyframeTake.value?.imageUrl) {
+      return '缺少首帧图片（keyframe），可先生成首帧或先运行「3D 首帧深度图对齐生成首帧」。'
+    }
+  } else if (videoJobForm.workflowCode === 'wf_i2v_first_last') {
+    if (!primaryKeyframeTake.value?.imageUrl) {
+      return '缺少首帧图片（keyframe），请先生成或上传首帧。'
+    }
+    if (!activeEndFrameTake.value?.imageUrl) {
+      return '缺少一致尾帧（end_frame），可先关闭弹窗点「基于首帧生成一致尾帧」一键生成。'
+    }
+  } else if (videoJobForm.workflowCode === 'wf_depth_keyframe') {
+    if (!activeDepthFrame0Take.value?.imageUrl) {
+      return '缺少首帧深度图（depth_frame0），请先在 3D 制片工坊导出并投递至本镜。'
+    }
+  }
+  return ''
+})
+
+const openVideoJobDialog = async () => {
+  if (!canUseServerVideoPipeline.value) {
+    ElMessage.warning('请先保存当前分镜后再发起异步视频任务')
+    return
+  }
+  await loadVideoCapabilitiesOnce()
+
+  // 按当前已就绪槽位智能预选模板
+  if (activeDepthVideoTake.value?.videoUrl && primaryKeyframeTake.value?.imageUrl) {
+    videoJobForm.workflowCode = 'wf_v2v_depth_ref'
+  } else if (primaryKeyframeTake.value?.imageUrl && activeEndFrameTake.value?.imageUrl) {
+    videoJobForm.workflowCode = 'wf_i2v_first_last'
+  } else if (activeDepthFrame0Take.value?.imageUrl && !primaryKeyframeTake.value?.imageUrl) {
+    videoJobForm.workflowCode = 'wf_depth_keyframe'
+  } else if (activeDepthVideoTake.value?.videoUrl) {
+    videoJobForm.workflowCode = 'wf_v2v_depth_ref'
+  } else {
+    videoJobForm.workflowCode = 'wf_i2v_first_last'
+  }
+
+  const savedUrl = readSavedComfyUiBaseUrl()
+  const serverComfyReady = Boolean(
+    videoCapabilities.value?.providers.find((p) => p.code === 'comfyui')?.available,
+  )
+  videoJobForm.providerBaseUrl = savedUrl
+  videoJobForm.providerApiKey = sessionComfyApiKey.value
+  videoJobForm.providerCode = serverComfyReady || savedUrl ? 'comfyui' : 'workflow_export'
+  videoJobForm.prompt =
+    videoJobForm.workflowCode === 'wf_depth_keyframe'
+      ? draft.imagePrompt.trim() || draft.visualAction.trim()
+      : draft.videoPrompt.trim() || draft.imagePrompt.trim() || draft.visualAction.trim()
+  videoJobForm.durationSec = Math.max(1, Math.min(30, Math.round(draft.durationSec || 5)))
+  videoJobForm.motionStrength = draft.videoConfig.motionStrength ?? 0.35
+  videoJobForm.imageFidelity = draft.videoConfig.imageFidelity ?? 0.85
+  videoJobForm.attachCastingRefs = draft.videoConfig.attachCastingRefs !== false
+  videoJobDialogOpen.value = true
+}
+
+const handleSubmitVideoJob = async () => {
+  const wId = resolveWorkId()
+  const epId = props.episodeId
+  const sId = props.shot?.id
+  if (!wId || !epId || !sId) return
+  if (workflowMissingHint.value) {
+    ElMessage.warning(workflowMissingHint.value)
+    return
+  }
+  if (videoJobForm.providerCode === 'comfyui') {
+    saveComfyUiBaseUrl(videoJobForm.providerBaseUrl)
+    sessionComfyApiKey.value = videoJobForm.providerApiKey.trim()
+  }
+
+  submittingVideoJob.value = true
+  try {
+    const created = await submitVideoJob({
+      workId: wId,
+      episodeId: epId,
+      shotId: String(sId),
+      providerCode: videoJobForm.providerCode,
+      workflowCode: videoJobForm.workflowCode,
+      prompt: videoJobForm.prompt.trim() || undefined,
+      startFrameUrl: primaryKeyframeTake.value?.imageUrl || undefined,
+      endFrameUrl: activeEndFrameTake.value?.imageUrl || undefined,
+      depthVideoUrl: activeDepthVideoTake.value?.videoUrl || undefined,
+      depthFrame0Url: activeDepthFrame0Take.value?.imageUrl || undefined,
+      attachCastingRefs: videoJobForm.attachCastingRefs,
+      fps: videoJobForm.fps,
+      durationSec: videoJobForm.durationSec,
+      steps: videoJobForm.steps,
+      cfg: videoJobForm.cfg,
+      motionStrength: videoJobForm.motionStrength,
+      imageFidelity: videoJobForm.imageFidelity,
+      providerBaseUrl:
+        videoJobForm.providerCode === 'comfyui'
+          ? videoJobForm.providerBaseUrl.trim() || undefined
+          : undefined,
+      providerApiKey:
+        videoJobForm.providerCode === 'comfyui'
+          ? videoJobForm.providerApiKey.trim() || undefined
+          : undefined,
+    })
+    shotVideoJobs.value = [created, ...shotVideoJobs.value.filter((j) => j.id !== created.id)]
+    videoJobDialogOpen.value = false
+    ElMessage.success(
+      created.providerCode === 'workflow_export'
+        ? '已编译可执行 ComfyUI Workflow JSON，下载跑片后上传成片即可自动入库分镜'
+        : '已提交至 ComfyUI 队列，可点击下方「刷新进度」轮询成片入库',
+    )
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '提交视频生成任务失败')
+  } finally {
+    submittingVideoJob.value = false
+  }
+}
+
+const handlePollVideoJob = async (job: VideoJob) => {
+  pollingJobId.value = job.id
+  try {
+    const updated = await pollVideoJob(job.id, {
+      providerBaseUrl: readSavedComfyUiBaseUrl() || undefined,
+      providerApiKey: sessionComfyApiKey.value || undefined,
+    })
+    shotVideoJobs.value = shotVideoJobs.value.map((j) => (j.id === updated.id ? updated : j))
+    if (updated.status === 'SUCCEEDED') {
+      ElMessage.success('成片已永久归档至 MinIO 并自动回写本镜抽卡池')
+      emit('shotSynced')
+    } else if (updated.status === 'FAILED') {
+      ElMessage.error(updated.errorMessage || '上游 ComfyUI 执行失败')
+    } else {
+      ElMessage.info(`当前进度 ${updated.progress}%（${VIDEO_JOB_STATUS_LABEL[updated.status]}）`)
+    }
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '轮询任务状态失败')
+  } finally {
+    pollingJobId.value = null
+  }
+}
+
+const handleUploadJobResult = async (job: VideoJob, uploadFile: UploadFile) => {
+  const raw = uploadFile.raw
+  if (!raw) return
+  uploadingJobResultId.value = job.id
+  try {
+    const updated = await completeVideoJobWithUpload(job.id, raw)
+    shotVideoJobs.value = shotVideoJobs.value.map((j) => (j.id === updated.id ? updated : j))
+    emit('shotSynced')
+    ElMessage.success('已归档成片至 MinIO 并自动回写本镜抽卡池')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '上传成片失败')
+  } finally {
+    uploadingJobResultId.value = null
+  }
+}
+
+const handleDeleteVideoJob = async (jobId: string) => {
+  try {
+    await deleteVideoJob(jobId)
+    shotVideoJobs.value = shotVideoJobs.value.filter((j) => j.id !== jobId)
+    ElMessage.success('已删除该视频生成任务')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '删除任务失败')
   }
 }
 
@@ -1065,6 +1486,140 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
             />
           </section>
 
+          <!-- M2 一致尾帧 & M4 异步视频/3D Depth 重绘闭环 -->
+          <section class="sec">
+            <div class="sec__head">
+              <h4>高控首尾帧 & 3D Depth AI 生视频</h4>
+              <div class="sec__ops">
+                <ElButton
+                  size="small"
+                  plain
+                  type="primary"
+                  :disabled="!canUseServerVideoPipeline || !primaryKeyframeTake?.imageUrl"
+                  @click="openEndFrameDialog"
+                >
+                  <Icon icon="lucide:images" class="btn-ic" />
+                  生成一致尾帧
+                </ElButton>
+                <ElButton
+                  size="small"
+                  type="primary"
+                  :disabled="!canUseServerVideoPipeline"
+                  @click="openVideoJobDialog"
+                >
+                  <Icon icon="lucide:clapperboard" class="btn-ic" />
+                  AI 生视频 / Depth 重绘
+                </ElButton>
+              </div>
+            </div>
+
+            <div class="slot-readiness">
+              <ElTag size="small" :type="primaryKeyframeTake?.imageUrl ? 'success' : 'info'" effect="plain">
+                首帧 {{ primaryKeyframeTake?.imageUrl ? '就绪' : '待生成' }}
+              </ElTag>
+              <ElTag size="small" :type="activeEndFrameTake?.imageUrl ? 'success' : 'info'" effect="plain">
+                一致尾帧 {{ activeEndFrameTake?.imageUrl ? '就绪' : '未生成' }}
+              </ElTag>
+              <ElTag size="small" :type="activeDepthVideoTake?.videoUrl ? 'success' : 'info'" effect="plain">
+                3D 深度视频 {{ activeDepthVideoTake?.videoUrl ? '已入库' : '无' }}
+              </ElTag>
+              <ElTag size="small" :type="activeDepthFrame0Take?.imageUrl ? 'success' : 'info'" effect="plain">
+                首帧深度图 {{ activeDepthFrame0Take?.imageUrl ? '已入库' : '无' }}
+              </ElTag>
+              <ElTag size="small" :type="boundCastingFaceCount > 0 ? 'success' : 'info'" effect="plain">
+                角色正脸 {{ boundCastingFaceCount }} 张
+              </ElTag>
+            </div>
+
+            <div v-if="shotVideoJobs.length > 0" class="vjob-list">
+              <div class="vjob-list__head">
+                <span>本镜异步视频 / 重绘任务（{{ shotVideoJobs.length }}）</span>
+                <ElButton size="small" link :loading="loadingVideoJobs" @click="loadShotVideoJobs">
+                  刷新列表
+                </ElButton>
+              </div>
+
+              <div v-for="job in shotVideoJobs" :key="job.id" class="vjob-row">
+                <div class="vjob-row__top">
+                  <div class="vjob-row__title">
+                    <strong>{{ VIDEO_WORKFLOW_LABEL[job.workflowCode] || job.workflowCode }}</strong>
+                    <span class="vjob-row__id">#{{ job.id }} · {{ job.providerCode }}</span>
+                  </div>
+                  <ElTag size="small" :type="VIDEO_JOB_STATUS_TAG[job.status]" effect="plain">
+                    {{ VIDEO_JOB_STATUS_LABEL[job.status] }}
+                  </ElTag>
+                </div>
+
+                <ElProgress
+                  v-if="job.status === 'SUBMITTED' || job.status === 'RUNNING' || job.status === 'UPLOADING'"
+                  :percentage="job.progress"
+                  :stroke-width="6"
+                />
+
+                <p v-if="job.errorMessage" class="vjob-row__err">{{ job.errorMessage }}</p>
+
+                <div class="vjob-row__ops">
+                  <ElButton
+                    v-if="job.providerCode !== 'workflow_export' && job.status !== 'SUCCEEDED' && job.status !== 'FAILED'"
+                    size="small"
+                    type="primary"
+                    plain
+                    :loading="pollingJobId === job.id"
+                    @click="handlePollVideoJob(job)"
+                  >
+                    刷新进度
+                  </ElButton>
+                  <ElButton
+                    v-if="job.compiledWorkflowJson"
+                    size="small"
+                    plain
+                    @click="downloadCompiledWorkflow(job)"
+                  >
+                    <Icon icon="lucide:download" class="btn-ic" />
+                    下载 Workflow JSON
+                  </ElButton>
+                  <ElUpload
+                    v-if="job.status !== 'SUCCEEDED'"
+                    :accept="job.workflowCode === 'wf_depth_keyframe' ? 'image/*' : 'video/mp4,video/webm,video/quicktime'"
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    :disabled="uploadingJobResultId === job.id"
+                    :on-change="(f) => handleUploadJobResult(job, f)"
+                  >
+                    <ElButton
+                      size="small"
+                      type="success"
+                      plain
+                      :loading="uploadingJobResultId === job.id"
+                    >
+                      <Icon v-if="uploadingJobResultId !== job.id" icon="lucide:upload" class="btn-ic" />
+                      {{ job.workflowCode === 'wf_depth_keyframe' ? '上传首帧回写' : '上传成片回写' }}
+                    </ElButton>
+                  </ElUpload>
+                  <a
+                    v-if="job.resultUrl"
+                    :href="job.resultUrl"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <ElButton size="small" link type="primary">查看归档产物</ElButton>
+                  </a>
+                  <ElPopconfirm
+                    title="删除该视频生成任务记录？"
+                    confirm-button-text="删除"
+                    cancel-button-text="取消"
+                    confirm-button-type="danger"
+                    @confirm="handleDeleteVideoJob(job.id)"
+                  >
+                    <template #reference>
+                      <ElButton size="small" text type="danger">删除</ElButton>
+                    </template>
+                  </ElPopconfirm>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="sec">
             <div class="sec__head">
               <h4>抽卡版本池（Takes · 共 {{ draft.takes.length }} 版）</h4>
@@ -1302,6 +1857,182 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
     apply-as-new-label="加入抽卡池并选定入片"
     @apply="onApplyTakeRefine"
   />
+
+  <!-- M2：基于首帧单步图生图生成一致尾帧 -->
+  <ElDialog
+    v-model="endFrameDialogOpen"
+    :title="`基于首帧生成一致尾帧 · ${shotCode}`"
+    width="520px"
+    destroy-on-close
+  >
+    <div v-if="primaryKeyframeTake?.imageUrl" class="ef-anchor">
+      <img :src="primaryKeyframeTake.imageUrl" alt="基准首帧" class="ef-anchor__img" />
+      <div class="ef-anchor__info">
+        <strong>已锁定基准首帧</strong>
+        <p>将以该首帧为严格参照执行单步图生图（I2I），保持机位、场景与服化道一致，仅推进动作终点并自动归档写入 <code>end_frame</code> 槽位。</p>
+      </div>
+    </div>
+
+    <ElForm label-position="top">
+      <ElFormItem label="单步尾帧变化描述（相对于首帧）" required>
+        <ElInput
+          v-model="endFrameForm.deltaPrompt"
+          type="textarea"
+          :rows="3"
+          placeholder="例如：保持轨道与建筑透视不变，列车沿高架轨道向前推进约 1/3 画面长度，车头微倾"
+        />
+        <div class="ef-quick-row">
+          <ElButton size="small" link type="primary" @click="fillEndFrameDeltaFromAction">
+            从本镜画面动作填入模板
+          </ElButton>
+        </div>
+      </ElFormItem>
+
+      <ElFormItem label="参考图锁脸策略">
+        <ElCheckbox v-model="endFrameForm.attachCastingRefs" :disabled="boundCastingFaceCount === 0">
+          附带本镜已绑定角色定妆正脸（{{ boundCastingFaceCount }} 张，防止人物漂移）
+        </ElCheckbox>
+      </ElFormItem>
+
+      <ElFormItem label="备注（可选）">
+        <ElInput v-model="endFrameForm.note" placeholder="如：高潮转场尾帧锚点" />
+      </ElFormItem>
+    </ElForm>
+
+    <template #footer>
+      <ElButton @click="endFrameDialogOpen = false">取消</ElButton>
+      <ElButton type="primary" :loading="generatingEndFrame" @click="handleGenerateEndFrame">
+        <Icon v-if="!generatingEndFrame" icon="lucide:images" class="btn-ic" />
+        {{ generatingEndFrame ? 'I2I 生成并归档中…' : '生成一致尾帧' }}
+      </ElButton>
+    </template>
+  </ElDialog>
+
+  <!-- M4：发起高控 AI 生视频 / 3D Depth AI 重绘任务 -->
+  <ElDialog
+    v-model="videoJobDialogOpen"
+    :title="`发起 AI 生视频 / 3D Depth 重绘 · ${shotCode}`"
+    width="580px"
+    destroy-on-close
+  >
+    <ElForm label-position="top">
+      <ElFormItem label="高控工作流模板">
+        <ElSelect v-model="videoJobForm.workflowCode" style="width: 100%">
+          <ElOption
+            label="3D Depth 深度强控 + 锁脸重绘（Wan VACE）"
+            value="wf_v2v_depth_ref"
+          />
+          <ElOption
+            label="首尾帧双锚点控速过渡（Wan FLF2V）"
+            value="wf_i2v_first_last"
+          />
+          <ElOption
+            label="3D 首帧深度图对齐生成电影首帧（Flux Depth）"
+            value="wf_depth_keyframe"
+          />
+        </ElSelect>
+        <p v-if="selectedWorkflowMeta?.description" class="vjob-dialog-hint">
+          {{ selectedWorkflowMeta.description }}
+        </p>
+        <p v-if="workflowMissingHint" class="vjob-dialog-warn">
+          {{ workflowMissingHint }}
+        </p>
+      </ElFormItem>
+
+      <ElFormItem label="执行引擎">
+        <ElSelect v-model="videoJobForm.providerCode" style="width: 100%">
+          <ElOption label="直连 ComfyUI（本机 / 云端标准 API）" value="comfyui" />
+          <ElOption
+            label="导出参数化 ComfyUI Workflow JSON（本机 / RunningHub 手动跑片）"
+            value="workflow_export"
+          />
+        </ElSelect>
+      </ElFormItem>
+
+      <div v-if="videoJobForm.providerCode === 'comfyui'" class="grid-2">
+        <ElFormItem label="ComfyUI 服务地址（Base URL）">
+          <ElInput
+            v-model="videoJobForm.providerBaseUrl"
+            clearable
+            placeholder="http://127.0.0.1:8188"
+          />
+        </ElFormItem>
+        <ElFormItem label="鉴权密钥（可选，仅内存透传）">
+          <ElInput
+            v-model="videoJobForm.providerApiKey"
+            type="password"
+            show-password
+            clearable
+            placeholder="本机免填，云端节点选填"
+          />
+        </ElFormItem>
+      </div>
+
+      <ElFormItem label="正向提示词（自动合并画风圣经负向词与防漂移护栏）">
+        <ElInput
+          v-model="videoJobForm.prompt"
+          type="textarea"
+          :rows="3"
+          placeholder="留空自动继承镜头视频提示词 / 首帧提示词"
+        />
+      </ElFormItem>
+
+      <div class="grid-3">
+        <ElFormItem label="帧率（FPS）">
+          <ElSelect v-model="videoJobForm.fps" style="width: 100%">
+            <ElOption label="16 fps（Wan 推荐）" :value="16" />
+            <ElOption label="24 fps（电影标准）" :value="24" />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem :label="`时长（自动对齐 ${wanAlignedFrames} 帧）`">
+          <ElInputNumber
+            v-model="videoJobForm.durationSec"
+            :min="1"
+            :max="30"
+            style="width: 100%"
+          />
+        </ElFormItem>
+        <ElFormItem label="采样步数（Steps）">
+          <ElInputNumber v-model="videoJobForm.steps" :min="4" :max="60" style="width: 100%" />
+        </ElFormItem>
+      </div>
+
+      <div class="grid-2">
+        <ElFormItem :label="`运动幅度（${videoJobForm.motionStrength.toFixed(2)}）`">
+          <ElSlider v-model="videoJobForm.motionStrength" :min="0.1" :max="1" :step="0.05" />
+        </ElFormItem>
+        <ElFormItem :label="`首帧/深度忠实度（${videoJobForm.imageFidelity.toFixed(2)}）`">
+          <ElSlider v-model="videoJobForm.imageFidelity" :min="0.1" :max="1" :step="0.05" />
+        </ElFormItem>
+      </div>
+
+      <ElFormItem label="角色定妆正脸透传">
+        <ElSwitch
+          v-model="videoJobForm.attachCastingRefs"
+          :active-text="`自动注入已绑定角色正脸（${boundCastingFaceCount} 张）`"
+        />
+      </ElFormItem>
+    </ElForm>
+
+    <template #footer>
+      <ElButton @click="videoJobDialogOpen = false">取消</ElButton>
+      <ElButton
+        type="primary"
+        :loading="submittingVideoJob"
+        :disabled="Boolean(workflowMissingHint)"
+        @click="handleSubmitVideoJob"
+      >
+        <Icon v-if="!submittingVideoJob" icon="lucide:clapperboard" class="btn-ic" />
+        {{
+          submittingVideoJob
+            ? '提交编译中…'
+            : videoJobForm.providerCode === 'comfyui'
+              ? '提交至 ComfyUI 执行'
+              : '编译并生成 Workflow 任务'
+        }}
+      </ElButton>
+    </template>
+  </ElDialog>
 </template>
 
 <style scoped lang="scss">
@@ -1585,5 +2316,129 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
+}
+
+.slot-readiness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vjob-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.vjob-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+}
+
+.vjob-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-canvas);
+}
+
+.vjob-row__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.vjob-row__title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.vjob-row__title strong {
+  font-size: 0.8rem;
+  color: var(--color-text-primary);
+}
+
+.vjob-row__id {
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}
+
+.vjob-row__err {
+  font-size: 0.75rem;
+  color: var(--color-danger);
+  line-height: 1.45;
+}
+
+.vjob-row__ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ef-anchor {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.ef-anchor__img {
+  width: 3.4rem;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.ef-anchor__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ef-anchor__info strong {
+  font-size: 0.84rem;
+  color: var(--color-text-primary);
+}
+
+.ef-anchor__info p {
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.ef-quick-row {
+  margin-top: 0.25rem;
+}
+
+.vjob-dialog-hint {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.vjob-dialog-warn {
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--color-danger);
 }
 </style>

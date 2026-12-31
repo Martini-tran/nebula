@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AccountSessionSummary,
+  BlenderProbeResult,
   ComposeVideoRequest,
   DesktopEnvInfo,
   DesktopJob,
   DesktopJobLog,
   OpenAccountWindowRequest,
+  RunBlenderRenderRequest,
   RunPythonScriptRequest,
   WorkspaceApp,
 } from '../shared/types'
@@ -34,6 +36,12 @@ const api = {
       ipcRenderer.invoke('nebula:media:getStreamUrl', filePath),
     composeVideo: (req: ComposeVideoRequest): Promise<DesktopJob> =>
       ipcRenderer.invoke('nebula:media:composeVideo', req),
+  },
+  blender: {
+    probe: (customPath?: string): Promise<BlenderProbeResult> =>
+      ipcRenderer.invoke('nebula:blender:probe', customPath),
+    render: (req: RunBlenderRenderRequest): Promise<DesktopJob> =>
+      ipcRenderer.invoke('nebula:blender:render', req),
   },
   ai: {
     checkComfyUi: (baseUrl?: string): Promise<{ online: boolean; baseUrl: string; detail?: string }> =>

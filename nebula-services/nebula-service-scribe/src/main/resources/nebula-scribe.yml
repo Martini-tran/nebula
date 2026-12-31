@@ -67,6 +67,12 @@ nebula:
       model: ${SCRIBE_IMAGE_MODEL:}
       default-size: ${SCRIBE_IMAGE_DEFAULT_SIZE:1024x1792}
       timeout-ms: ${SCRIBE_IMAGE_TIMEOUT_MS:240000}
+    video:
+      # 统一异步视频生成与 3D Depth AI 重绘引擎（支持本机/云端 ComfyUI API 及 Workflow 导出模式）
+      comfyui:
+        base-url: ${SCRIBE_COMFYUI_BASE_URL:}
+        api-key: ${SCRIBE_COMFYUI_API_KEY:}
+        timeout-ms: ${SCRIBE_COMFYUI_TIMEOUT_MS:60000}
   minio:
     # 生产容器默认启用 MinIO 公开桶（https://s3.orccode.com/public/scribe/...），本地无 MinIO 可设 SCRIBE_MINIO_ENABLED=false
     enabled: ${SCRIBE_MINIO_ENABLED:true}

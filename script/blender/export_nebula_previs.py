@@ -121,6 +121,11 @@ def parse_cli_args(argv: List[str]) -> argparse.Namespace:
         help="可选：Nebula API Key（也可通过环境变量 NEBULA_API_KEY 传入）",
     )
     parser.add_argument(
+        "--auth-token",
+        default=os.environ.get("NEBULA_AUTH_TOKEN", ""),
+        help="可选：登录态 Bearer Token（供桌面端通过环境变量 NEBULA_AUTH_TOKEN 安全透传）",
+    )
+    parser.add_argument(
         "--job-id",
         default="",
         help="可选：Nebula 3D 渲染任务 ID，传入后自动上报进度并上传产物至 MinIO",
@@ -188,20 +193,25 @@ def build_multipart_body(
 
 
 class NebulaApiClient:
-    """轻量级 Nebula Scribe Studio3D 回调与上传客户端。"""
+    """轻量级 Nebula Scribe Studio3D 回调与上传客户端（同时支持 apikey 与登录态 Bearer Token）。"""
 
-    def __init__(self, api_base: str, api_key: str, job_id: str) -> None:
+    def __init__(self, api_base: str, api_key: str, job_id: str, auth_token: str = "") -> None:
         self.api_base = api_base.rstrip("/")
-        self.api_key = api_key.strip()
-        self.job_id = str(job_id).strip()
-        self.enabled = bool(self.api_base and self.api_key and self.job_id)
+        self.api_key = (api_key or "").strip()
+        self.auth_token = (auth_token or "").strip()
+        self.job_id = str(job_id or "").strip()
+        self.enabled = bool(self.api_base and self.job_id and (self.api_key or self.auth_token))
 
     def _headers(self, content_type: Optional[str] = None) -> Dict[str, str]:
         headers = {
-            "apikey": self.api_key,
             "Accept": "application/json",
             "User-Agent": "NebulaBlenderExporter/1.0",
         }
+        if self.api_key:
+            headers["apikey"] = self.api_key
+        elif self.auth_token:
+            token = self.auth_token
+            headers["Authorization"] = token if token.lower().startswith("bearer ") else f"Bearer {token}"
         if content_type:
             headers["Content-Type"] = content_type
         return headers
@@ -374,7 +384,7 @@ def run_blender_export(args: argparse.Namespace) -> None:
         out_dir = (blend_path.parent / "nebula_exports").resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    api = NebulaApiClient(args.api_base, args.api_key, args.job_id)
+    api = NebulaApiClient(args.api_base, args.api_key, args.job_id, args.auth_token)
 
     scene.render.resolution_x = width
     scene.render.resolution_y = height
