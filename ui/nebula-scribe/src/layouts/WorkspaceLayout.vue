@@ -96,11 +96,19 @@ interface WorkspaceNavGroup {
   items: WorkspaceNavItem[]
 }
 
-const primaryNavItem: WorkspaceNavItem = {
-  label: '我的作品',
-  href: '/works',
-  icon: 'lucide:library',
-}
+const primaryNavItems: WorkspaceNavItem[] = [
+  {
+    label: '我的作品',
+    href: '/works',
+    icon: 'lucide:library',
+  },
+  {
+    label: '灵感池',
+    href: '/ideas',
+    icon: 'lucide:lightbulb',
+    workScoped: true,
+  },
+]
 
 const settingsNavItem: WorkspaceNavItem = {
   label: '模型与存储',
@@ -136,7 +144,6 @@ const navGroups: WorkspaceNavGroup[] = [
     items: [
       { label: '提示词工坊', href: '/prompts', icon: 'lucide:sparkles' },
       { label: '制片技能', href: '/skills', icon: 'lucide:book-open-check' },
-      { label: '灵感', href: '/discover', icon: 'lucide:lightbulb' },
       { label: 'MCP 接入', href: '/mcp', icon: 'lucide:plug-zap' },
       ...(getDesktopBridge()
         ? [{ label: '桌面工作站', href: '/local-studio', icon: 'lucide:monitor-play' }]
@@ -152,7 +159,7 @@ const avatarLetter = computed(() => {
   return name ? name.slice(0, 1).toUpperCase() : 'U'
 })
 
-const isPrimaryActive = computed(() => route.path === primaryNavItem.href)
+const isPrimaryActive = (href: string) => route.path === href || route.path.startsWith(`${href}/`)
 
 const isActive = (href: string) => {
   return route.path === href || route.path.startsWith(`${href}/`)
@@ -303,15 +310,21 @@ const onLogout = async () => {
         <div class="aside__body">
           <!-- 顶级主入口 -->
           <div class="aside__primary">
-            <ElTooltip :content="primaryNavItem.label" placement="right" :disabled="!collapsed">
+            <ElTooltip
+              v-for="item in primaryNavItems"
+              :key="item.href"
+              :content="item.label"
+              placement="right"
+              :disabled="!collapsed"
+            >
               <button
                 type="button"
-                :class="['nav-item', { 'nav-item--active': isPrimaryActive }]"
-                :aria-current="isPrimaryActive ? 'page' : undefined"
-                @click="go(primaryNavItem.href)"
+                :class="['nav-item', { 'nav-item--active': isPrimaryActive(item.href) }]"
+                :aria-current="isPrimaryActive(item.href) ? 'page' : undefined"
+                @click="goNav(item)"
               >
-                <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
-                <span v-if="!collapsed" class="nav-item__label">{{ primaryNavItem.label }}</span>
+                <Icon :icon="item.icon" class="nav-item__icon" />
+                <span v-if="!collapsed" class="nav-item__label">{{ item.label }}</span>
               </button>
             </ElTooltip>
           </div>
@@ -561,12 +574,14 @@ const onLogout = async () => {
         <div class="aside__body">
           <div class="aside__primary">
             <button
+              v-for="item in primaryNavItems"
+              :key="item.href"
               type="button"
-              :class="['nav-item', { 'nav-item--active': isPrimaryActive }]"
-              @click="go(primaryNavItem.href)"
+              :class="['nav-item', { 'nav-item--active': isPrimaryActive(item.href) }]"
+              @click="goNav(item)"
             >
-              <Icon :icon="primaryNavItem.icon" class="nav-item__icon" />
-              <span class="nav-item__label">{{ primaryNavItem.label }}</span>
+              <Icon :icon="item.icon" class="nav-item__icon" />
+              <span class="nav-item__label">{{ item.label }}</span>
             </button>
           </div>
 
@@ -738,6 +753,9 @@ const onLogout = async () => {
 }
 
 .aside__primary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
   margin-bottom: 0.5rem;
 }
 

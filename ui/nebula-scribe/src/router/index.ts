@@ -124,9 +124,13 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'ideas',
+          name: 'ideas',
+          component: () => import('../views/ideas/index.vue'),
+        },
+        {
           path: 'discover',
-          name: 'discover',
-          component: () => import('../views/discover/index.vue'),
+          redirect: '/ideas',
         },
         {
           path: 'mcp',
