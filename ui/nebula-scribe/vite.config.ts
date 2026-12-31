@@ -51,7 +51,17 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
   return {
-    plugins: [vue(), tailwindcss(), utf8TextAssetsPlugin()],
+    plugins: [
+      vue({
+        template: {
+          compilerOptions: {
+            isCustomElement: (tag) => tag === 'model-viewer',
+          },
+        },
+      }),
+      tailwindcss(),
+      utf8TextAssetsPlugin(),
+    ],
     server: {
       port: 28259,
       host: true,

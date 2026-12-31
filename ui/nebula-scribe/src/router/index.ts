@@ -70,6 +70,12 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'models',
+          name: 'models',
+          component: () => import('../views/models/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'storyboard',
           name: 'storyboard',
           component: () => import('../views/storyboard/index.vue'),

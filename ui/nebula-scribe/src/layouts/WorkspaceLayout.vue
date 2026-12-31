@@ -124,6 +124,7 @@ const navGroups: WorkspaceNavGroup[] = [
     title: '短剧制片',
     items: [
       { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', workScoped: true },
+      { label: '3D 模型库', href: '/models', icon: 'lucide:box' },
       { label: '分镜台', href: '/storyboard', icon: 'lucide:film', workScoped: true },
       { label: '视频画布', href: '/canvas', icon: 'lucide:workflow', workScoped: true },
       { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', workScoped: true },

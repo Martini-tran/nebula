@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@antv/g6": "^5.1.1",
+    "@google/model-viewer": "^4.4.0",
     "@iconify/vue": "^5.0.0",
     "@imengyu/vue3-context-menu": "^1.5.4",
     "@tailwindcss/vite": "^4.2.2",
