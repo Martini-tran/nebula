@@ -57,6 +57,8 @@ import {
   MOTION_SPEED_LABEL,
   PLOT_BEAT_LABEL,
   SHOT_SIZE_LABEL,
+  SHOT_TAKE_KIND_LABEL,
+  SHOT_TAKE_KIND_TAG_TYPE,
   SHOT_STATUS_LABEL,
   VIDEO_GEN_MODE_LABEL,
   VIDEO_PROMPT_LANG_LABEL,
@@ -1167,12 +1169,20 @@ const onApplyTakeRefine = (payload: ImageRefineApplyPayload) => {
 
                   <div class="take-card__badges">
                     <ElTag
-                      v-if="take.videoUrl"
+                      v-if="take.kind && take.kind !== 'keyframe'"
+                      size="small"
+                      :type="SHOT_TAKE_KIND_TAG_TYPE[take.kind] ?? 'info'"
+                      effect="dark"
+                    >
+                      {{ SHOT_TAKE_KIND_LABEL[take.kind] ?? '视频' }}
+                    </ElTag>
+                    <ElTag
+                      v-else-if="take.videoUrl"
                       size="small"
                       type="success"
                       effect="dark"
                     >
-                      视频
+                      成片视频
                     </ElTag>
                     <ElTag
                       v-if="take.selected"

@@ -649,7 +649,7 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
             return List.of();
         }
         List<ShotTakeDTO> result = new ArrayList<>(raw.size());
-        boolean hasSelected = false;
+        Map<String, Boolean> selectedBySlot = new HashMap<>();
         for (int i = 0; i < raw.size(); i++) {
             ShotTakeDTO item = raw.get(i);
             if (item == null || (!StringUtils.hasText(item.getImageUrl()) && !StringUtils.hasText(item.getVideoUrl()))) {
@@ -657,9 +657,11 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
             }
             String defaultKind = StringUtils.hasText(item.getVideoUrl()) ? "video" : "keyframe";
             String kind = requireVocab(item.getKind(), StoryboardVocab.TAKE_KINDS, defaultKind, "抽卡素材类型");
-            boolean selected = Boolean.TRUE.equals(item.getSelected()) && !hasSelected;
+            String slotGroup = StoryboardVocab.resolveTakeSlotGroup(kind);
+            boolean alreadySelected = Boolean.TRUE.equals(selectedBySlot.get(slotGroup));
+            boolean selected = Boolean.TRUE.equals(item.getSelected()) && !alreadySelected;
             if (selected) {
-                hasSelected = true;
+                selectedBySlot.put(slotGroup, Boolean.TRUE);
             }
 
             String restoredImageUrl = restoreSignedTakeUrl(
@@ -684,7 +686,14 @@ public class ScribeStoryboardServiceImpl implements ScribeStoryboardService {
                     : LocalDateTime.now().toString());
             result.add(clean);
         }
-        if (!result.isEmpty() && !hasSelected) {
+        // 主槽位（keyframe/video）非空时保底选中第一条，若全为辅助槽位且未选中则选首条
+        if (!result.isEmpty() && !Boolean.TRUE.equals(selectedBySlot.get("primary"))) {
+            result.stream()
+                    .filter(t -> "primary".equals(StoryboardVocab.resolveTakeSlotGroup(t.getKind())))
+                    .findFirst()
+                    .ifPresent(firstPrimary -> firstPrimary.setSelected(true));
+        }
+        if (!result.isEmpty() && result.stream().noneMatch(t -> Boolean.TRUE.equals(t.getSelected()))) {
             result.getFirst().setSelected(true);
         }
         return result;

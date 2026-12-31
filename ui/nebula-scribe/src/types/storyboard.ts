@@ -115,11 +115,44 @@ export interface ShotCharacterBinding {
   groupId?: string | null
 }
 
-/** 抽卡版本池条目（单镜可存多版首帧/视频，选定其一入片） */
+/** 抽卡版本素材槽位类型（兼容首帧、尾帧、3D 预演/深度图与最终视频） */
+export type ShotTakeKind =
+  | 'keyframe'
+  | 'end_frame'
+  | 'previs_video'
+  | 'depth_video'
+  | 'depth_frame0'
+  | 'pose_video'
+  | 'video'
+
+export const SHOT_TAKE_KIND_LABEL: Record<ShotTakeKind, string> = {
+  keyframe: '首帧',
+  end_frame: '尾帧',
+  previs_video: '3D 灰模预演',
+  depth_video: 'Depth 深度视频',
+  depth_frame0: '首帧深度图',
+  pose_video: '骨骼动作视频',
+  video: '成片视频',
+}
+
+export const SHOT_TAKE_KIND_TAG_TYPE: Record<
+  ShotTakeKind,
+  'primary' | 'success' | 'warning' | 'info'
+> = {
+  keyframe: 'info',
+  end_frame: 'warning',
+  previs_video: 'warning',
+  depth_video: 'primary',
+  depth_frame0: 'primary',
+  pose_video: 'info',
+  video: 'success',
+}
+
+/** 抽卡版本池条目（单镜可存多版首帧/3D预演/深度图/视频，按槽位独立选中入片） */
 export interface ShotTake {
   id: string
   label: string
-  kind: 'keyframe' | 'video'
+  kind: ShotTakeKind
   imageUrl: string
   videoUrl?: string | null
   model?: string | null

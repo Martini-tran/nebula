@@ -55,9 +55,25 @@ public final class StoryboardVocab {
             "free_ad", "freemium_paywall", "platform_buyout");
 
     /**
-     * 合法抽卡版本素材类型取值集合
+     * 合法抽卡版本素材类型取值集合（含 3D 预演、深度图与首尾帧槽位）
      */
-    public static final Set<String> TAKE_KINDS = Set.of("keyframe", "video");
+    public static final Set<String> TAKE_KINDS = Set.of(
+            "keyframe", "end_frame", "previs_video", "depth_video", "depth_frame0", "pose_video", "video");
+
+    /**
+     * 解析抽卡素材类型所属的选定槽位分组
+     * 1. {@code keyframe} 与 {@code video} 共用主成片槽位（{@code primary}），兼容现有单选入片逻辑
+     * 2. {@code end_frame}/{@code previs_video}/{@code depth_video}/{@code depth_frame0}/{@code pose_video} 按各自类型独立维持选定态
+     *
+     * @param kind 素材类型编码
+     * @return 槽位分组键
+     */
+    public static String resolveTakeSlotGroup(String kind) {
+        if ("keyframe".equals(kind) || "video".equals(kind)) {
+            return "primary";
+        }
+        return kind;
+    }
 
     /**
      * 禁止实例化工具类

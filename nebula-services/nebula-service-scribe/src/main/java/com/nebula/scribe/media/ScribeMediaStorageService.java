@@ -43,10 +43,10 @@ public class ScribeMediaStorageService {
     private static final String NAMESPACE = "scribe";
 
     /**
-     * 写作台允许的业务分类白名单
+     * 写作台允许的业务分类白名单（含 3D 制片工坊渲染与深度预演素材）
      */
     private static final Set<String> ALLOWED_CATEGORIES = Set.of(
-            "storyboard", "video", "casting", "cover");
+            "storyboard", "video", "casting", "cover", "studio3d");
 
     /**
      * 底层公共媒体存储引擎

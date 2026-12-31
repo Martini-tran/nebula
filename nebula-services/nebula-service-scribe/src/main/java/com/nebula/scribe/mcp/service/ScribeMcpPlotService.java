@@ -13,6 +13,7 @@ import com.nebula.scribe.dto.StoryboardShotsSaveRequest;
 import com.nebula.scribe.dto.TimelineEventSaveRequest;
 import com.nebula.scribe.dto.VolumeSaveRequest;
 import com.nebula.scribe.enums.ShotStatus;
+import com.nebula.scribe.enums.StoryboardVocab;
 import com.nebula.scribe.mcp.dto.PlotPackageUploadRequest;
 import com.nebula.scribe.service.ScribeCastingService;
 import com.nebula.scribe.service.ScribeChapterService;
@@ -410,8 +411,18 @@ public class ScribeMcpPlotService {
                                 .map(ShotTakeDTO::getImageUrl)
                                 .findFirst()
                                 .orElse(null));
+                String defaultKind = StringUtils.hasText(take.getVideoUrl()) ? "video" : "keyframe";
+                String resolvedKind = StringUtils.hasText(take.getKind()) ? take.getKind().trim() : defaultKind;
+                String targetSlotGroup = StoryboardVocab.resolveTakeSlotGroup(resolvedKind);
+                boolean hasSameSlotTake = takes.stream()
+                        .anyMatch(t -> targetSlotGroup.equals(StoryboardVocab.resolveTakeSlotGroup(t.getKind())));
                 if (select) {
-                    takes.forEach(t -> t.setSelected(false));
+                    // 仅取消同槽位分组的旧选中态，避免 3D 预演/深度图冲掉已选首帧或成片
+                    takes.forEach(t -> {
+                        if (targetSlotGroup.equals(StoryboardVocab.resolveTakeSlotGroup(t.getKind()))) {
+                            t.setSelected(false);
+                        }
+                    });
                 }
                 ShotTakeDTO appended = new ShotTakeDTO();
                 appended.setId(StringUtils.hasText(take.getId())
@@ -420,17 +431,16 @@ public class ScribeMcpPlotService {
                 appended.setLabel(StringUtils.hasText(take.getLabel())
                         ? take.getLabel().trim()
                         : "Take " + String.format("%02d", takes.size() + 1));
-                String defaultKind = StringUtils.hasText(take.getVideoUrl()) ? "video" : "keyframe";
-                appended.setKind(StringUtils.hasText(take.getKind()) ? take.getKind().trim() : defaultKind);
+                appended.setKind(resolvedKind);
                 String resolvedImageUrl = StringUtils.hasText(take.getImageUrl())
                         ? take.getImageUrl().trim()
-                        : inheritedPoster;
+                        : ("video".equals(resolvedKind) ? inheritedPoster : null);
                 appended.setImageUrl(resolvedImageUrl);
                 appended.setVideoUrl(StringUtils.hasText(take.getVideoUrl()) ? take.getVideoUrl().trim() : null);
                 appended.setModel(take.getModel());
                 appended.setSeed(take.getSeed());
                 appended.setNote(take.getNote());
-                appended.setSelected(select || takes.isEmpty());
+                appended.setSelected(select || !hasSameSlotTake);
                 appended.setCreateTime(StringUtils.hasText(take.getCreateTime())
                         ? take.getCreateTime().trim()
                         : LocalDateTime.now().toString());
@@ -439,9 +449,9 @@ public class ScribeMcpPlotService {
 
                 if (StringUtils.hasText(nextStatus)) {
                     item.setStatus(nextStatus.trim());
-                } else if ("video".equals(appended.getKind()) || StringUtils.hasText(appended.getVideoUrl())) {
+                } else if ("video".equals(appended.getKind())) {
                     item.setStatus(ShotStatus.VIDEO_READY.getCode());
-                } else if (ShotStatus.DRAFT.getCode().equals(item.getStatus())) {
+                } else if ("keyframe".equals(appended.getKind()) && ShotStatus.DRAFT.getCode().equals(item.getStatus())) {
                     item.setStatus(ShotStatus.KEYFRAME_READY.getCode());
                 }
             }

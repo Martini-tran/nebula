@@ -259,7 +259,13 @@ public class ScribeMediaController {
         Long userId = requireUserId();
         workService.detail(workId);
 
-        String targetCategory = "video".equalsIgnoreCase(kind) ? "video" : "storyboard";
+        String cleanKind = StringUtils.hasText(kind) ? kind.trim() : null;
+        boolean is3dOrVideoSlot = "video".equalsIgnoreCase(cleanKind)
+                || "previs_video".equalsIgnoreCase(cleanKind)
+                || "depth_video".equalsIgnoreCase(cleanKind)
+                || "pose_video".equalsIgnoreCase(cleanKind);
+        String targetCategory = is3dOrVideoSlot ? "video"
+                : ("depth_frame0".equalsIgnoreCase(cleanKind) ? "studio3d" : "storyboard");
         ScribeMediaUploadVO uploaded = mediaStorageService.uploadMultipart(file, userId, workId, targetCategory);
 
         ShotTakeDTO take = new ShotTakeDTO();
@@ -269,7 +275,7 @@ public class ScribeMediaController {
         take.setNote(note);
 
         if ("video".equals(uploaded.getMediaKind())) {
-            take.setKind("video");
+            take.setKind(is3dOrVideoSlot ? cleanKind : "video");
             take.setVideoUrl(uploaded.getUrl());
             if (poster != null && !poster.isEmpty()) {
                 ScribeMediaUploadVO posterVo = mediaStorageService.uploadMultipart(poster, userId, workId, "storyboard");
@@ -279,7 +285,7 @@ public class ScribeMediaController {
                 take.setImageUrl(posterVo.getUrl());
             }
         } else {
-            take.setKind(StringUtils.hasText(kind) ? kind.trim() : "keyframe");
+            take.setKind(cleanKind != null ? cleanKind : "keyframe");
             take.setImageUrl(uploaded.getUrl());
         }
 

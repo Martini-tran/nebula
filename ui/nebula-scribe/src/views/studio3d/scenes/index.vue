@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
@@ -20,13 +20,18 @@ import {
   vLoading,
 } from 'element-plus'
 import {
+  addStudio3dShot,
+  buildBlenderCliCommand,
   createStudio3dProject,
   createStudio3dRenderJob,
   deleteStudio3dProject,
+  deleteStudio3dShot,
   fetchStudio3dProjects,
   updateStudio3dProject,
+  uploadStudio3dBlendFile,
 } from '../../../api/studio3d'
 import { fetchModelAssets } from '../../../api/modelAsset'
+import { fetchStoryboardEpisodes } from '../../../api/storyboard'
 import { fetchWorks } from '../../../api/work'
 import {
   PIPELINE_MODE_META,
@@ -42,6 +47,7 @@ import {
   type Studio3dShot,
 } from '../../../types/studio3d'
 import type { ModelAsset } from '../../../types/modelAsset'
+import type { StoryboardEpisode } from '../../../types/storyboard'
 import type { WorkListItem } from '../../../types/work'
 
 const route = useRoute()
@@ -62,6 +68,15 @@ const editingProject = ref<Studio3dSceneProject | null>(null)
 
 const drawerVisible = ref(false)
 const activeProject = ref<Studio3dSceneProject | null>(null)
+const uploadingBlend = ref(false)
+const blendInputRef = ref<HTMLInputElement | null>(null)
+
+// 供当前打开工程按关联作品绑定分镜集与目标镜头
+const workEpisodes = ref<StoryboardEpisode[]>([])
+const loadingEpisodes = ref(false)
+const addingShot = ref(false)
+const submittingRenderShotId = ref<string | null>(null)
+const selectedCliShotId = ref<string>('')
 
 const modeSegmentOptions = [
   { label: '全部工程', value: 'all' },
@@ -91,6 +106,13 @@ const shotForm = reactive({
   endFrame: 80,
   cameraMove: '',
   motionNote: '',
+  linkedEpisodeId: '',
+  linkedShotId: '',
+})
+
+const selectedEpisodeShots = computed(() => {
+  const ep = workEpisodes.value.find((e) => String(e.id) === shotForm.linkedEpisodeId)
+  return ep?.shots ?? []
 })
 
 const filteredProjects = computed(() => {
@@ -134,6 +156,26 @@ const loadAll = async () => {
     loading.value = false
   }
 }
+
+const loadEpisodesForWork = async (workId?: string | number | null) => {
+  workEpisodes.value = []
+  if (!workId) return
+  loadingEpisodes.value = true
+  try {
+    workEpisodes.value = await fetchStoryboardEpisodes(workId)
+  } catch {
+    workEpisodes.value = []
+  } finally {
+    loadingEpisodes.value = false
+  }
+}
+
+watch(
+  () => shotForm.linkedEpisodeId,
+  () => {
+    shotForm.linkedShotId = ''
+  },
+)
 
 onMounted(() => {
   void loadAll()
@@ -226,12 +268,14 @@ const handleSaveProject = async () => {
     }
     if (editingProject.value) {
       const updated = await updateStudio3dProject(editingProject.value.id, payload)
-      if (activeProject.value?.id === updated.id) activeProject.value = updated
+      if (activeProject.value?.id === updated.id) {
+        activeProject.value = updated
+        void loadEpisodesForWork(updated.workId)
+      }
       ElMessage.success('已更新 3D 场景工程')
     } else {
       const created = await createStudio3dProject(payload)
-      activeProject.value = created
-      drawerVisible.value = true
+      openProjectDrawer(created)
       ElMessage.success('已创建 3D 场景工程')
     }
     formVisible.value = false
@@ -257,16 +301,47 @@ const handleDeleteProject = async (id: string) => {
   }
 }
 
-const openProjectDrawer = (project: Studio3dSceneProject) => {
-  activeProject.value = project
+const resetShotFormForProject = (project: Studio3dSceneProject) => {
   const nextIdx = project.shots.length + 1
+  const lastEnd = project.shots.length > 0 ? project.shots[project.shots.length - 1]!.endFrame : 0
   shotForm.shotNo = `S${String(nextIdx).padStart(2, '0')}`
   shotForm.title = ''
-  shotForm.startFrame = (nextIdx - 1) * (project.fps * 5) + 1
-  shotForm.endFrame = nextIdx * (project.fps * 5)
+  shotForm.startFrame = lastEnd + 1
+  shotForm.endFrame = lastEnd + project.fps * 5
   shotForm.cameraMove = ''
   shotForm.motionNote = ''
+  shotForm.linkedEpisodeId = ''
+  shotForm.linkedShotId = ''
+}
+
+const openProjectDrawer = (project: Studio3dSceneProject) => {
+  activeProject.value = project
+  selectedCliShotId.value = project.shots[0]?.id ?? ''
+  resetShotFormForProject(project)
   drawerVisible.value = true
+  void loadEpisodesForWork(project.workId)
+}
+
+const triggerBlendUpload = () => {
+  blendInputRef.value?.click()
+}
+
+const handleBlendFileSelected = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !activeProject.value) return
+  uploadingBlend.value = true
+  try {
+    const updated = await uploadStudio3dBlendFile(activeProject.value.id, file)
+    activeProject.value = updated
+    ElMessage.success(`已归档工程文件：${file.name}`)
+    await loadAll()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '上传 .blend 文件失败')
+  } finally {
+    uploadingBlend.value = false
+  }
 }
 
 const handleAddShot = async () => {
@@ -275,64 +350,92 @@ const handleAddShot = async () => {
     ElMessage.warning('请填写镜头名称')
     return
   }
-  const newShot: Studio3dShot = {
-    id: `shot-${Date.now().toString(36)}`,
-    shotNo: shotForm.shotNo.trim() || `S${activeProject.value.shots.length + 1}`,
-    title: shotForm.title.trim(),
-    startFrame: shotForm.startFrame,
-    endFrame: Math.max(shotForm.startFrame + 1, shotForm.endFrame),
-    cameraMove: shotForm.cameraMove.trim() || '固定机位',
-    motionNote: shotForm.motionNote.trim() || undefined,
-    status: 'draft',
+  addingShot.value = true
+  try {
+    const updated = await addStudio3dShot(activeProject.value.id, {
+      shotNo: shotForm.shotNo.trim() || undefined,
+      title: shotForm.title.trim(),
+      startFrame: shotForm.startFrame,
+      endFrame: Math.max(shotForm.startFrame + 1, shotForm.endFrame),
+      cameraMove: shotForm.cameraMove.trim() || '固定机位',
+      motionNote: shotForm.motionNote.trim() || undefined,
+      linkedEpisodeId: shotForm.linkedEpisodeId || null,
+      linkedShotId: shotForm.linkedShotId || null,
+    })
+    activeProject.value = updated
+    if (!selectedCliShotId.value && updated.shots.length > 0) {
+      selectedCliShotId.value = updated.shots[updated.shots.length - 1]!.id
+    }
+    ElMessage.success('已添加 3D 镜头')
+    resetShotFormForProject(updated)
+    await loadAll()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '添加镜头失败')
+  } finally {
+    addingShot.value = false
   }
-  const updated = await updateStudio3dProject(activeProject.value.id, {
-    shots: [...activeProject.value.shots, newShot],
-  })
-  activeProject.value = updated
-  ElMessage.success(`已添加镜头 ${newShot.shotNo}`)
-  const nextIdx = updated.shots.length + 1
-  shotForm.shotNo = `S${String(nextIdx).padStart(2, '0')}`
-  shotForm.title = ''
-  shotForm.startFrame = newShot.endFrame + 1
-  shotForm.endFrame = newShot.endFrame + updated.fps * 5
-  shotForm.cameraMove = ''
-  shotForm.motionNote = ''
-  await loadAll()
 }
 
 const handleDeleteShot = async (shotId: string) => {
   if (!activeProject.value) return
-  const nextShots = activeProject.value.shots.filter((s) => s.id !== shotId)
-  const updated = await updateStudio3dProject(activeProject.value.id, { shots: nextShots })
-  activeProject.value = updated
-  ElMessage.success('已移除该 3D 镜头')
-  await loadAll()
+  try {
+    const updated = await deleteStudio3dShot(activeProject.value.id, shotId)
+    activeProject.value = updated
+    if (selectedCliShotId.value === shotId) {
+      selectedCliShotId.value = updated.shots[0]?.id ?? ''
+    }
+    ElMessage.success('已移除该 3D 镜头')
+    await loadAll()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '移除镜头失败')
+  }
 }
 
 const handleSubmitShotRender = async (project: Studio3dSceneProject, shot?: Studio3dShot) => {
-  const resolution = RESOLUTION_PRESETS[project.aspectRatio][0] ?? '1080×1920'
-  await createStudio3dRenderJob({
-    projectId: project.id,
-    projectName: project.name,
-    shotId: shot?.id,
-    shotLabel: shot ? `${shot.shotNo} · ${shot.title}` : '整工程预览序列',
-    workId: project.workId,
-    workTitle: project.workTitle,
-    pipelineMode: project.pipelineMode,
-    renderEngine: project.renderEngine,
-    resolution,
-    fps: project.fps,
-    samples: project.renderEngine === 'cycles' ? 128 : project.renderEngine === 'eevee_next' ? 64 : 16,
-  })
-  ElMessage.success('已提交至「3D 渲染出片」队列')
+  const key = shot ? shot.id : '__all__'
+  submittingRenderShotId.value = key
+  try {
+    const resolution = RESOLUTION_PRESETS[project.aspectRatio][0] ?? '720x1280'
+    await createStudio3dRenderJob({
+      projectId: project.id,
+      projectName: project.name,
+      shotId: shot?.id,
+      shotLabel: shot ? `${shot.shotNo} · ${shot.title}` : '整工程预览序列',
+      workId: project.workId ?? undefined,
+      workTitle: project.workTitle ?? undefined,
+      pipelineMode: project.pipelineMode,
+      renderEngine: project.renderEngine,
+      resolution,
+      fps: project.fps,
+      samples: project.renderEngine === 'cycles' ? 128 : project.renderEngine === 'eevee_next' ? 64 : 16,
+    })
+    ElMessage.success('已提交至「3D 渲染出片」队列，可在渲染队列查看命令、上传或预览产物')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '提交渲染任务失败')
+  } finally {
+    submittingRenderShotId.value = null
+  }
 }
+
+const selectedCliShot = computed(() =>
+  activeProject.value?.shots.find((s) => s.id === selectedCliShotId.value) ?? null,
+)
 
 const blenderCliCommand = computed(() => {
   const p = activeProject.value
   if (!p) return ''
-  const file = p.blendFileName || `${p.id}.blend`
-  const modeFlag = p.pipelineMode === 'depth_ai_restyle' ? 'previs_depth' : p.renderEngine
-  return `blender -b "${file}" --python script/blender/export_nebula_previs.py -- --mode ${modeFlag} --ratio ${p.aspectRatio} --fps ${p.fps}`
+  const shot = selectedCliShot.value
+  return buildBlenderCliCommand({
+    blendFileName: p.blendFileName || `${p.id}.blend`,
+    pipelineMode: p.pipelineMode,
+    renderEngine: p.renderEngine,
+    resolution: RESOLUTION_PRESETS[p.aspectRatio][0],
+    fps: p.fps,
+    samples: p.renderEngine === 'cycles' ? 128 : p.renderEngine === 'eevee_next' ? 64 : 16,
+    startFrame: shot?.startFrame,
+    endFrame: shot?.endFrame,
+    shotNo: shot?.shotNo || 'S01',
+  })
 })
 
 const copyCliCommand = async () => {
@@ -349,6 +452,20 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
   const frames = Math.max(1, shot.endFrame - shot.startFrame + 1)
   return (frames / Math.max(1, fps)).toFixed(1)
 }
+
+const formatFileSize = (bytes?: number | null) => {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+const linkedShotSummary = (shot: Studio3dShot) => {
+  if (!shot.linkedEpisodeId || !shot.linkedShotId) return ''
+  const ep = workEpisodes.value.find((e) => String(e.id) === String(shot.linkedEpisodeId))
+  if (!ep) return `分镜 #${shot.linkedShotId}`
+  const idx = ep.shots.findIndex((s) => String(s.id) === String(shot.linkedShotId))
+  return idx >= 0 ? `第 ${ep.episodeNo} 集 · 镜头 #${idx + 1}` : `第 ${ep.episodeNo} 集`
+}
 </script>
 
 <template>
@@ -360,7 +477,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
           <ElTag size="small" type="primary" effect="plain">3D 制片工坊</ElTag>
         </div>
         <p class="studio3d-header__sub">
-          独立于 AI 图文分镜的 3D 建模出片线：组装模型库资产、编排 Blender 镜头与帧区间，支持 <strong>3D 直出成片</strong> 或 <strong>Depth 预演 + AI 重绘</strong> 两条渲染路径。
+          独立于 AI 图文分镜的 3D 建模出片线：归档 <code>.blend</code> 工程、组装模型库资产与镜头帧区间，支持 <strong>Blender 3D 直出</strong> 与 <strong>Depth 预演 + AI 重绘</strong> 两条路径。
         </p>
       </div>
 
@@ -453,6 +570,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
             <span v-if="proj.blendFileName" class="scene-card__meta-item">
               <Icon icon="lucide:file-code-2" />
               <span>{{ proj.blendFileName }}</span>
+              <ElTag v-if="proj.blendFileUrl" size="small" type="success" effect="plain">已归档</ElTag>
             </span>
           </div>
 
@@ -478,6 +596,13 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
             <div class="scene-card__ops">
               <ElButton size="small" text type="primary" @click="openProjectDrawer(proj)">
                 编排镜头
+              </ElButton>
+              <ElButton
+                size="small"
+                text
+                @click="router.push({ path: '/studio3d/renders', query: { projectId: proj.id } })"
+              >
+                任务
               </ElButton>
               <ElButton size="small" text @click="openEditDialog(proj)">编辑</ElButton>
               <ElPopconfirm
@@ -512,7 +637,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
           <ElFormItem label="工程名称" required>
             <ElInput v-model="projectForm.name" placeholder="如：高架轨道追车 · 3D 预演工程" clearable />
           </ElFormItem>
-          <ElFormItem label="关联作品（可选）">
+          <ElFormItem label="关联作品（可选，关联后可直连分镜）">
             <ElSelect v-model="projectForm.workId" clearable filterable placeholder="选择关联作品" style="width: 100%">
               <ElOption
                 v-for="w in works"
@@ -619,7 +744,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
     <ElDrawer
       v-model="drawerVisible"
       :title="activeProject?.name || '3D 场景工程详情'"
-      size="760px"
+      size="780px"
       destroy-on-close
     >
       <div v-if="activeProject" class="drawer-body">
@@ -637,6 +762,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
               <ElButton
                 size="small"
                 type="primary"
+                :loading="submittingRenderShotId === '__all__'"
                 @click="handleSubmitShotRender(activeProject)"
               >
                 整工程提交渲染
@@ -644,6 +770,44 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
             </div>
           </div>
           <p class="drawer-section__desc">{{ activeProject.description || '暂无说明' }}</p>
+
+          <!-- .blend 工程包 MinIO 归档条 -->
+          <div class="blend-bar">
+            <div class="blend-bar__info">
+              <Icon icon="lucide:file-code-2" class="blend-bar__icon" />
+              <div class="blend-bar__text">
+                <strong>{{ activeProject.blendFileName || '尚未关联 .blend 文件' }}</strong>
+                <span v-if="activeProject.blendFileUrl">
+                  已云端归档 MinIO {{ formatFileSize(activeProject.blendFileSize) }}
+                </span>
+                <span v-else>可上传 .blend 或含贴图 .zip 工程包至 MinIO，跨机直接下载渲染</span>
+              </div>
+            </div>
+            <div class="blend-bar__ops">
+              <input
+                ref="blendInputRef"
+                type="file"
+                accept=".blend,.zip"
+                class="hidden-file-input"
+                @change="handleBlendFileSelected"
+              />
+              <a
+                v-if="activeProject.blendFileUrl"
+                :href="activeProject.blendFileUrl"
+                target="_blank"
+                rel="noopener"
+              >
+                <ElButton size="small" plain>
+                  <Icon icon="lucide:download" class="btn-icon" />
+                  下载工程
+                </ElButton>
+              </a>
+              <ElButton size="small" type="primary" plain :loading="uploadingBlend" @click="triggerBlendUpload">
+                <Icon icon="lucide:upload" class="btn-icon" />
+                {{ activeProject.blendFileUrl ? '更新 .blend' : '上传 .blend / .zip' }}
+              </ElButton>
+            </div>
+          </div>
         </section>
 
         <!-- 绑定资产 -->
@@ -659,7 +823,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
           </div>
           <div v-if="activeProject.boundAssets.length > 0" class="bound-list">
             <div v-for="item in activeProject.boundAssets" :key="item.assetId" class="bound-chip">
-              <Icon icon="lucide:cube" />
+              <Icon icon="lucide:box" />
               <span>{{ item.assetName }}</span>
               <ElTag size="small" type="info" effect="plain">{{ item.category }}</ElTag>
             </div>
@@ -674,23 +838,67 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
               <Icon icon="lucide:film" />
               <span>3D 镜头与帧区间编排（{{ activeProject.shots.length }}）</span>
             </h4>
-            <ElButton size="small" link type="primary" @click="router.push('/studio3d/renders')">
-              查看渲染队列
+            <ElButton
+              size="small"
+              link
+              type="primary"
+              @click="router.push({ path: '/studio3d/renders', query: { projectId: activeProject.id } })"
+            >
+              查看本工程渲染队列
             </ElButton>
           </div>
 
           <div class="shot-adder">
             <div class="shot-adder__row">
-              <ElInput v-model="shotForm.shotNo" size="small" placeholder="镜号 S01" style="width: 90px" />
+              <ElInput v-model="shotForm.shotNo" size="small" placeholder="镜号 S01" style="width: 88px" />
               <ElInput v-model="shotForm.title" size="small" placeholder="镜头名称（如：弯道俯拍入镜）" style="flex: 1" />
-              <ElInputNumber v-model="shotForm.startFrame" size="small" :min="1" style="width: 100px" />
+              <ElInputNumber v-model="shotForm.startFrame" size="small" :min="0" style="width: 96px" />
               <span class="shot-adder__tilde">~</span>
-              <ElInputNumber v-model="shotForm.endFrame" size="small" :min="2" style="width: 100px" />
+              <ElInputNumber v-model="shotForm.endFrame" size="small" :min="1" style="width: 96px" />
             </div>
             <div class="shot-adder__row">
               <ElInput v-model="shotForm.cameraMove" size="small" placeholder="机位与运镜（如：平行轨道匀速跟拍）" style="flex: 1" />
               <ElInput v-model="shotForm.motionNote" size="small" placeholder="动作/路径备注（选填）" style="flex: 1" />
-              <ElButton size="small" type="primary" @click="handleAddShot">添加镜头</ElButton>
+            </div>
+            <div v-if="activeProject.workId" class="shot-adder__row">
+              <ElSelect
+                v-model="shotForm.linkedEpisodeId"
+                size="small"
+                clearable
+                :loading="loadingEpisodes"
+                placeholder="可选关联分镜集（便于出片直推）"
+                style="width: 210px"
+              >
+                <ElOption
+                  v-for="ep in workEpisodes"
+                  :key="String(ep.id)"
+                  :label="`第 ${ep.episodeNo} 集 · ${ep.title}`"
+                  :value="String(ep.id)"
+                />
+              </ElSelect>
+              <ElSelect
+                v-model="shotForm.linkedShotId"
+                size="small"
+                clearable
+                :disabled="!shotForm.linkedEpisodeId"
+                placeholder="可选关联具体分镜镜头"
+                style="flex: 1"
+              >
+                <ElOption
+                  v-for="(sbShot, idx) in selectedEpisodeShots"
+                  :key="String(sbShot.id)"
+                  :label="`镜头 #${idx + 1} · ${(sbShot.visualAction || '未填画面').slice(0, 26)}`"
+                  :value="String(sbShot.id)"
+                />
+              </ElSelect>
+              <ElButton size="small" type="primary" :loading="addingShot" @click="handleAddShot">
+                添加镜头
+              </ElButton>
+            </div>
+            <div v-else class="shot-adder__row shot-adder__row--end">
+              <ElButton size="small" type="primary" :loading="addingShot" @click="handleAddShot">
+                添加镜头
+              </ElButton>
             </div>
           </div>
 
@@ -703,6 +911,14 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
                   <span class="shot-row__frames">
                     帧 {{ shot.startFrame }}–{{ shot.endFrame }}（{{ formatDurationSec(shot, activeProject.fps) }}s）
                   </span>
+                  <ElTag
+                    v-if="linkedShotSummary(shot)"
+                    size="small"
+                    type="success"
+                    effect="plain"
+                  >
+                    {{ linkedShotSummary(shot) }}
+                  </ElTag>
                 </div>
                 <div class="shot-row__sub">
                   <span>运镜：{{ shot.cameraMove }}</span>
@@ -714,6 +930,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
                   size="small"
                   type="primary"
                   plain
+                  :loading="submittingRenderShotId === shot.id"
                   @click="handleSubmitShotRender(activeProject, shot)"
                 >
                   提交渲染
@@ -739,11 +956,31 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
           <div class="drawer-section__head">
             <h4 class="drawer-section__title">
               <Icon icon="lucide:terminal" />
-              <span>Blender 无头导出 / 渲染命令</span>
+              <span>Blender 无头导出命令（本地离线）</span>
             </h4>
-            <ElButton size="small" plain @click="copyCliCommand">复制命令</ElButton>
+            <div class="drawer-section__ops">
+              <ElSelect
+                v-if="activeProject.shots.length > 0"
+                v-model="selectedCliShotId"
+                size="small"
+                clearable
+                placeholder="整工程帧区间"
+                style="width: 170px"
+              >
+                <ElOption
+                  v-for="s in activeProject.shots"
+                  :key="s.id"
+                  :label="`${s.shotNo} (${s.startFrame}-${s.endFrame})`"
+                  :value="s.id"
+                />
+              </ElSelect>
+              <ElButton size="small" plain @click="copyCliCommand">复制命令</ElButton>
+            </div>
           </div>
           <pre class="cli-box">{{ blenderCliCommand }}</pre>
+          <p class="drawer-section__empty">
+            提示：先点击上方「提交渲染」生成任务 ID，即可在「3D 渲染出片」队列复制带 <code>--job-id</code> 的自动回传命令，渲染完成自动上传 MinIO。
+          </p>
         </section>
       </div>
     </ElDrawer>
@@ -775,6 +1012,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
 
   &__title {
     margin: 0;
+    font-family: var(--font-serif);
     font-size: 24px;
     font-weight: 700;
     color: var(--color-text-primary);
@@ -785,6 +1023,15 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
     font-size: 13px;
     color: var(--color-text-secondary);
     line-height: 1.6;
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: var(--radius-sm);
+      background: var(--color-bg-soft);
+      color: var(--color-text-primary);
+    }
   }
 
   &__right {
@@ -814,6 +1061,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
   &__val {
     font-size: 16px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--color-text-primary);
   }
 
@@ -863,13 +1111,11 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
   cursor: pointer;
   transition:
     transform var(--duration-leave) var(--ease-soft),
-    border-color var(--duration-leave) var(--ease-soft),
-    box-shadow var(--duration-leave) var(--ease-soft);
+    border-color var(--duration-leave) var(--ease-soft);
 
   &:hover {
     transform: translateY(-2px);
-    border-color: var(--color-border-strong);
-    box-shadow: var(--shadow-md);
+    border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
   }
 
   &__top {
@@ -905,6 +1151,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
     color: var(--color-text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -947,7 +1194,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
   &__ops {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
   }
 }
 
@@ -966,7 +1213,7 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
 .drawer-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .drawer-section {
@@ -1018,8 +1265,72 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
   &__empty {
     margin: 0;
     font-size: 12px;
+    line-height: 1.55;
     color: var(--color-text-secondary);
+
+    code {
+      font-family: var(--font-mono);
+      padding: 1px 4px;
+      border-radius: var(--radius-sm);
+      background: var(--color-bg-soft);
+      color: var(--color-text-primary);
+    }
   }
+}
+
+.blend-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-soft);
+
+  &__info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  &__icon {
+    width: 18px;
+    height: 18px;
+    color: var(--color-brand);
+    flex-shrink: 0;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    strong {
+      font-size: 13px;
+      color: var(--color-text-primary);
+      word-break: break-all;
+    }
+
+    span {
+      font-size: 11px;
+      color: var(--color-text-secondary);
+    }
+  }
+
+  &__ops {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .bound-list {
@@ -1053,6 +1364,10 @@ const formatDurationSec = (shot: Studio3dShot, fps: number) => {
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+
+    &--end {
+      justify-content: flex-end;
+    }
   }
 
   &__tilde {

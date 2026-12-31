@@ -1,4 +1,5 @@
 import type { EntityId } from './work'
+import type { StoryboardShot } from './storyboard'
 
 /** 3D 制片输出线路 */
 export type Studio3dPipelineMode = 'blender_direct' | 'depth_ai_restyle'
@@ -15,6 +16,13 @@ export type Studio3dRenderStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 /** 画幅比例 */
 export type Studio3dAspectRatio = '9:16' | '16:9' | '1:1'
 
+/** 渲染产物槽位类型 */
+export type Studio3dOutputKind =
+  | 'final_video'
+  | 'previs_video'
+  | 'depth_video'
+  | 'depth_frame0'
+
 /** 3D 工程内的单镜配置 */
 export interface Studio3dShot {
   id: string
@@ -23,7 +31,11 @@ export interface Studio3dShot {
   startFrame: number
   endFrame: number
   cameraMove: string
-  motionNote?: string
+  motionNote?: string | null
+  /** 可选直连作品分镜集 ID */
+  linkedEpisodeId?: string | null
+  /** 可选直连作品分镜镜头 ID */
+  linkedShotId?: string | null
   /** 是否已导出灰模/深度图或渲染完成 */
   status: 'draft' | 'exported' | 'rendered'
 }
@@ -33,22 +45,24 @@ export interface Studio3dBoundAsset {
   assetId: string
   assetName: string
   category: string
-  roleNote?: string
+  roleNote?: string | null
 }
 
 /** 3D 场景与镜头工程 */
 export interface Studio3dSceneProject {
   id: string
   name: string
-  workId?: EntityId
-  workTitle?: string
-  episodeLabel?: string
+  workId?: EntityId | null
+  workTitle?: string | null
+  episodeLabel?: string | null
   pipelineMode: Studio3dPipelineMode
   renderEngine: Studio3dRenderEngine
   aspectRatio: Studio3dAspectRatio
   fps: number
   blenderVersion: string
-  blendFileName?: string
+  blendFileName?: string | null
+  blendFileUrl?: string | null
+  blendFileSize?: number
   status: Studio3dProjectStatus
   description: string
   boundAssets: Studio3dBoundAsset[]
@@ -57,15 +71,33 @@ export interface Studio3dSceneProject {
   updatedAt: string
 }
 
+/** 3D 渲染任务单个产物槽位 */
+export interface Studio3dRenderOutput {
+  label: string
+  kind: Studio3dOutputKind
+  fileName: string
+  url?: string | null
+  fileSize?: number | null
+  uploadedAt?: string | null
+}
+
 /** 3D 渲染与出片任务 */
 export interface Studio3dRenderJob {
   id: string
   projectId: string
   projectName: string
-  shotId?: string
+  blendFileName?: string | null
+  blendFileUrl?: string | null
+  aspectRatio?: Studio3dAspectRatio
+  shotId?: string | null
+  shotNo?: string | null
   shotLabel: string
-  workId?: EntityId
-  workTitle?: string
+  startFrame?: number | null
+  endFrame?: number | null
+  linkedEpisodeId?: string | null
+  linkedShotId?: string | null
+  workId?: EntityId | null
+  workTitle?: string | null
   pipelineMode: Studio3dPipelineMode
   renderEngine: Studio3dRenderEngine
   resolution: string
@@ -73,14 +105,12 @@ export interface Studio3dRenderJob {
   samples: number
   status: Studio3dRenderStatus
   progress: number
-  /** 输出产物清单（如 preview.mp4 / depth.mp4 / final.mp4） */
-  outputs: {
-    label: string
-    kind: 'final_video' | 'previs_video' | 'depth_video' | 'depth_frame0'
-    fileName: string
-    url?: string
-  }[]
-  errorMessage?: string
+  /** 输出产物清单（如 preview.mp4 / depth.mp4 / frame0_depth.png / final.mp4） */
+  outputs: Studio3dRenderOutput[]
+  errorMessage?: string | null
+  pushedEpisodeId?: string | null
+  pushedShotId?: string | null
+  pushedAt?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -101,11 +131,23 @@ export interface Studio3dProjectSavePayload {
   boundAssets: Studio3dBoundAsset[]
 }
 
+export interface Studio3dShotSavePayload {
+  shotNo?: string
+  title: string
+  startFrame: number
+  endFrame: number
+  cameraMove?: string
+  motionNote?: string
+  linkedEpisodeId?: EntityId | null
+  linkedShotId?: EntityId | null
+  status?: 'draft' | 'exported' | 'rendered'
+}
+
 export interface Studio3dRenderCreatePayload {
   projectId: string
-  projectName: string
+  projectName?: string
   shotId?: string
-  shotLabel: string
+  shotLabel?: string
   workId?: EntityId
   workTitle?: string
   pipelineMode: Studio3dPipelineMode
@@ -113,6 +155,21 @@ export interface Studio3dRenderCreatePayload {
   resolution: string
   fps: number
   samples: number
+}
+
+export interface Studio3dPushToStoryboardPayload {
+  workId: EntityId
+  episodeId: EntityId
+  shotId: EntityId
+  outputKinds?: Studio3dOutputKind[]
+  select?: boolean
+  note?: string
+}
+
+export interface Studio3dPushReceipt {
+  job: Studio3dRenderJob
+  shot: StoryboardShot
+  pushedCount: number
 }
 
 export const PIPELINE_MODE_META: Record<
@@ -159,8 +216,38 @@ export const RENDER_STATUS_META: Record<
   failed: { label: '失败', tagType: 'danger' },
 }
 
+export const OUTPUT_KIND_META: Record<
+  Studio3dOutputKind,
+  { label: string; mediaType: 'video' | 'image'; accept: string; slotHint: string }
+> = {
+  final_video: {
+    label: '3D 直出成片',
+    mediaType: 'video',
+    accept: 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov',
+    slotHint: '推入分镜「成片视频」槽位',
+  },
+  previs_video: {
+    label: '灰模预演视频',
+    mediaType: 'video',
+    accept: 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov',
+    slotHint: '推入分镜「3D 灰模预演」槽位',
+  },
+  depth_video: {
+    label: 'Depth 深度视频',
+    mediaType: 'video',
+    accept: 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov',
+    slotHint: '推入分镜「Depth 深度视频」槽位',
+  },
+  depth_frame0: {
+    label: '首帧深度图',
+    mediaType: 'image',
+    accept: 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp',
+    slotHint: '推入分镜「首帧深度图」槽位',
+  },
+}
+
 export const RESOLUTION_PRESETS: Record<Studio3dAspectRatio, string[]> = {
-  '9:16': ['720×1280', '1080×1920'],
-  '16:9': ['1280×720', '1920×1080'],
-  '1:1': ['1024×1024', '1440×1440'],
+  '9:16': ['720x1280', '1080x1920'],
+  '16:9': ['1280x720', '1920x1080'],
+  '1:1': ['1024x1024', '1440x1440'],
 }
