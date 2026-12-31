@@ -33,8 +33,9 @@ import {
   createIdea,
   deleteIdea,
   fetchIdeas,
-  generateAiNudge,
+  isIdeasLocalMode,
   mergeIdeas,
+  nudgeIdea,
   recordIdeaPromotion,
   removeIdeaNote,
   resetDemoIdeas,
@@ -116,15 +117,16 @@ const loadIdeas = async () => {
   }
 }
 
+const localMode = computed(() => isIdeasLocalMode())
+
 watch(
   () => [authStore.isLoggedIn, isMockMode.value],
   () => {
     void loadWorks()
+    void loadIdeas()
   },
   { immediate: true },
 )
-
-void loadIdeas()
 
 // ----------------------------------------------------------------- 筛选维度
 
@@ -371,14 +373,15 @@ const onAdvanceMaturity = async (id: string) => {
 const onNudge = async (idea: IdeaItem) => {
   nudgingId.value = idea.id
   try {
-    const question = await generateAiNudge(idea)
-    const updated = await appendIdeaNote(idea.id, 'ai_prompt', question, false)
+    const updated = await nudgeIdea(idea)
     replaceIdea(updated)
     selectedId.value = updated.id
     inspectorTab.value = 'detail'
     if (isCompactInspector.value) {
       drawerOpen.value = true
     }
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '生成 AI 追问失败')
   } finally {
     nudgingId.value = null
   }
@@ -658,7 +661,7 @@ const currentCrumb = computed(() => {
             孵化面板
           </ElButton>
 
-          <ElDropdown trigger="click" @command="onToolbarCommand">
+          <ElDropdown v-if="localMode" trigger="click" @command="onToolbarCommand">
             <ElButton size="small" plain circle aria-label="更多操作">
               <Icon icon="lucide:more-horizontal" />
             </ElButton>

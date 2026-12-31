@@ -35,6 +35,7 @@ ORDERED=(
   "scribe_ai_skills.sql"
   "scribe_prompt_workshop.sql"
   "scribe_user_settings.sql"
+  "scribe_idea.sql"
   "commerce_core.sql"
   "commerce_prompts_skills.sql"
 )

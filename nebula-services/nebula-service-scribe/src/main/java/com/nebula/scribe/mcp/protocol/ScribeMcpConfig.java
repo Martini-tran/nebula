@@ -41,9 +41,10 @@ public class ScribeMcpConfig {
      * 初始化阶段下发给大模型客户端的协作与编导说明
      */
     public static final String INSTRUCTIONS = """
-            Nebula Scribe 小说创作与短剧制片工作台 MCP 服务（24 个意图级工具，读写的均为当前凭证所属作者名下作品）。
+            Nebula Scribe 小说创作与短剧制片工作台 MCP 服务（26 个意图级工具，读写的均为当前凭证所属作者名下作品）。
 
             【核心使用规范】
+            0. 灵感池与开书前头脑风暴：随时通过 query_ideas 查看作者的全局独立脑洞或作品内灵感，通过 save_idea（支持 save / append_note / advance / nudge / merge / record_promotion）零摩擦捕获闪念、追问孵化并记录转正去向。
             1. 续写/润色既有作品前：先调 get_work_bible（可传 sections 按需裁剪，如 sections=["toc"] 仅查目录）或读取只读资源 scribe://works/{workId}/bible；改章或拆镜前先调 get_chapter 读取最新正文、精确 1-indexed 段落列表（paragraphs，直接引用 index 作为分镜 sourceParagraphs）与 revision，再带 revision 调 save_chapter（防并发覆盖）。
             2. 本地 AI 生成整部剧情/章节后上传到平台查看：
                - 整部新剧情（含作品、分卷、章节、设定、关系网、时间线、画风与音色）优先用 upload_plot_package 一次性事务上传，支持全部用中文名/章节标题互相引用；
