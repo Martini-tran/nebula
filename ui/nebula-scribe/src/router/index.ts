@@ -76,6 +76,18 @@ const router = createRouter({
           meta: { requiresAuth: true },
         },
         {
+          path: 'studio3d/scenes',
+          name: 'studio3d-scenes',
+          component: () => import('../views/studio3d/scenes/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
+          path: 'studio3d/renders',
+          name: 'studio3d-renders',
+          component: () => import('../views/studio3d/renders/index.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'storyboard',
           name: 'storyboard',
           component: () => import('../views/storyboard/index.vue'),

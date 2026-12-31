@@ -29,14 +29,17 @@ import {
 } from '../../api/modelAsset'
 import { dataUrlToBlob } from '../../utils/modelBlobStore'
 import {
+  DEFAULT_MODEL_SCHEMA,
   detectModelFileFormat,
   formatFileSize,
-  MODEL_CATEGORY_LABEL,
+  getAssetFacetEntries,
+  getCategoryLabel,
   MODEL_FORMAT_META,
   MODEL_USAGE_TYPE_LABEL,
   SUPPORTED_MODEL_ACCEPT,
   type ModelAsset,
   type ModelAssetFile,
+  type ModelSchema,
   type ModelUsageType,
 } from '../../types/modelAsset'
 import type { WorkListItem } from '../../types/work'
@@ -44,8 +47,11 @@ import type { WorkListItem } from '../../types/work'
 const props = defineProps<{
   visible: boolean
   asset: ModelAsset | null
+  schema?: ModelSchema
   works: WorkListItem[]
 }>()
+
+const activeSchema = computed(() => props.schema ?? DEFAULT_MODEL_SCHEMA)
 
 const emit = defineEmits<{
   (e: 'update:visible', val: boolean): void
@@ -313,7 +319,9 @@ const jumpToWork = (workId: string | number) => {
         <section class="detail-panel">
           <div class="detail-panel__head">
             <div class="detail-panel__meta-tags">
-              <ElTag size="small" type="primary">{{ MODEL_CATEGORY_LABEL[asset.category] }}</ElTag>
+              <ElTag size="small" type="primary">
+                {{ getCategoryLabel(asset.category, activeSchema.categories) }}
+              </ElTag>
               <ElTag v-if="asset.previewGlbUrl" size="small" type="success">支持 3D 预览</ElTag>
               <ElTag v-else size="small" type="info">仅文档与下载</ElTag>
             </div>
@@ -342,6 +350,18 @@ const jumpToWork = (workId: string | number) => {
             <span>来源：{{ asset.source }}</span>
             <span class="detail-panel__dot">·</span>
             <span>更新于 {{ formatDate(asset.updatedAt) }}</span>
+          </div>
+
+          <div v-if="getAssetFacetEntries(asset, activeSchema.facets).length > 0" class="detail-panel__tags">
+            <ElTag
+              v-for="entry in getAssetFacetEntries(asset, activeSchema.facets)"
+              :key="entry.key"
+              size="small"
+              type="primary"
+              effect="plain"
+            >
+              {{ entry.facetLabel }}：{{ entry.valueLabel }}
+            </ElTag>
           </div>
 
           <div v-if="asset.tags.length > 0" class="detail-panel__tags">

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
   ElButton,
+  ElCheckTag,
   ElEmpty,
   ElInput,
   ElMessage,
@@ -15,33 +16,48 @@ import {
 } from 'element-plus'
 import ModelAssetFormDialog from './ModelAssetFormDialog.vue'
 import ModelAssetDetailDrawer from './ModelAssetDetailDrawer.vue'
+import ModelSchemaManagerDrawer from './ModelSchemaManagerDrawer.vue'
 import {
   createModelAsset,
   deleteModelAsset,
   fetchModelAssets,
+  fetchModelSchema,
   resolveAssetUrls,
   updateModelAsset,
 } from '../../api/modelAsset'
 import { fetchWorks } from '../../api/work'
 import {
-  MODEL_CATEGORY_LABEL,
-  MODEL_CATEGORY_OPTIONS,
+  DEFAULT_MODEL_SCHEMA,
+  getAssetFacetEntries,
+  getCategoryIcon,
+  getCategoryLabel,
+  getFacetDefinitionsForCategory,
+  getFacetOptionLabel,
   MODEL_FORMAT_META,
   type ModelAsset,
   type ModelAssetCategory,
   type ModelAssetSavePayload,
+  type ModelFileFormat,
+  type ModelSchema,
 } from '../../types/modelAsset'
 import type { WorkListItem } from '../../types/work'
 
 const loading = ref(false)
 const assets = ref<ModelAsset[]>([])
 const works = ref<WorkListItem[]>([])
+const schema = ref<ModelSchema>(DEFAULT_MODEL_SCHEMA)
 const coverUrlMap = reactive<Record<string, string>>({})
 
 const activeCategory = ref<ModelAssetCategory | 'all'>('all')
+const selectedFacets = reactive<Record<string, string[]>>({})
+const selectedFormats = ref<ModelFileFormat[]>([])
 const keyword = ref('')
 const filterWorkId = ref('')
 const onlyPreviewable = ref(false)
+const facetPanelExpanded = ref(true)
+const schemaDrawerVisible = ref(false)
+
+const FILTERABLE_FORMATS: ModelFileFormat[] = ['glb', 'fbx', 'blend', 'obj', 'stl', 'zip']
 
 const formVisible = ref(false)
 const editingAsset = ref<ModelAsset | null>(null)
@@ -50,18 +66,127 @@ const formSubmitting = ref(false)
 const detailVisible = ref(false)
 const activeAsset = ref<ModelAsset | null>(null)
 
-const categorySegmentOptions = [
+const categorySegmentOptions = computed(() => [
   { label: '全部', value: 'all' },
-  ...MODEL_CATEGORY_OPTIONS.map((item) => ({ label: item.label, value: item.value })),
-]
+  ...schema.value.categories
+    .filter((c) => c.enabled !== false)
+    .map((item) => ({ label: item.label, value: item.value })),
+])
 
-const categoryIconMap: Record<ModelAssetCategory, string> = MODEL_CATEGORY_OPTIONS.reduce(
-  (acc, item) => {
-    acc[item.value] = item.icon
-    return acc
-  },
-  {} as Record<ModelAssetCategory, string>,
+/** 当前分类下展示的多条件筛选维度 */
+const visibleFacetDefs = computed(() =>
+  getFacetDefinitionsForCategory(activeCategory.value, schema.value.facets),
 )
+
+/** 是否存在任何已激活的多维筛选条件 */
+const activeFilterChips = computed(() => {
+  const chips: {
+    id: string
+    groupLabel: string
+    valueLabel: string
+    remove: () => void
+  }[] = []
+
+  for (const def of visibleFacetDefs.value) {
+    const vals = selectedFacets[def.key] ?? []
+    for (const v of vals) {
+      chips.push({
+        id: `facet:${def.key}:${v}`,
+        groupLabel: def.label,
+        valueLabel: getFacetOptionLabel(def.key, v, schema.value.facets),
+        remove: () => toggleFacetOption(def.key, v),
+      })
+    }
+  }
+
+  for (const fmt of selectedFormats.value) {
+    chips.push({
+      id: `format:${fmt}`,
+      groupLabel: '格式',
+      valueLabel: MODEL_FORMAT_META[fmt].label,
+      remove: () => toggleFormat(fmt),
+    })
+  }
+
+  if (filterWorkId.value) {
+    const work = works.value.find((w) => String(w.id) === filterWorkId.value)
+    chips.push({
+      id: 'work',
+      groupLabel: '作品',
+      valueLabel: work?.title ?? filterWorkId.value,
+      remove: () => {
+        filterWorkId.value = ''
+      },
+    })
+  }
+
+  if (onlyPreviewable.value) {
+    chips.push({
+      id: 'previewable',
+      groupLabel: '预览',
+      valueLabel: '仅看 3D 可预览',
+      remove: () => {
+        onlyPreviewable.value = false
+      },
+    })
+  }
+
+  if (keyword.value.trim()) {
+    chips.push({
+      id: 'keyword',
+      groupLabel: '关键词',
+      valueLabel: keyword.value.trim(),
+      remove: () => {
+        keyword.value = ''
+      },
+    })
+  }
+
+  return chips
+})
+
+const isFacetChecked = (facetKey: string, value: string) =>
+  (selectedFacets[facetKey] ?? []).includes(value)
+
+const toggleFacetOption = (facetKey: string, value: string) => {
+  const current = selectedFacets[facetKey] ?? []
+  if (current.includes(value)) {
+    selectedFacets[facetKey] = current.filter((v) => v !== value)
+  } else {
+    selectedFacets[facetKey] = [...current, value]
+  }
+  void loadAssets()
+}
+
+const clearFacetGroup = (facetKey: string) => {
+  selectedFacets[facetKey] = []
+  void loadAssets()
+}
+
+const toggleFormat = (fmt: ModelFileFormat) => {
+  if (selectedFormats.value.includes(fmt)) {
+    selectedFormats.value = selectedFormats.value.filter((f) => f !== fmt)
+  } else {
+    selectedFormats.value = [...selectedFormats.value, fmt]
+  }
+  void loadAssets()
+}
+
+const clearFormats = () => {
+  selectedFormats.value = []
+  void loadAssets()
+}
+
+const resetAllFilters = () => {
+  for (const key of Object.keys(selectedFacets)) {
+    selectedFacets[key] = []
+  }
+  selectedFormats.value = []
+  filterWorkId.value = ''
+  onlyPreviewable.value = false
+  keyword.value = ''
+  void loadAssets()
+}
 
 const totalPreviewableCount = computed(() => assets.value.filter((a) => Boolean(a.previewGlbUrl)).length)
 const totalUsageCount = computed(() =>
@@ -86,8 +211,17 @@ const hydrateCovers = async (list: ModelAsset[]) => {
 const loadAssets = async () => {
   loading.value = true
   try {
+    const activeFacets: Record<string, string[]> = {}
+    for (const def of visibleFacetDefs.value) {
+      const vals = selectedFacets[def.key]
+      if (vals && vals.length > 0) {
+        activeFacets[def.key] = [...vals]
+      }
+    }
     const list = await fetchModelAssets({
       category: activeCategory.value,
+      facets: Object.keys(activeFacets).length > 0 ? activeFacets : undefined,
+      formats: selectedFormats.value.length > 0 ? [...selectedFormats.value] : undefined,
       keyword: keyword.value,
       workId: filterWorkId.value || undefined,
       onlyPreviewable: onlyPreviewable.value,
@@ -114,12 +248,51 @@ const loadWorks = async () => {
   }
 }
 
+const loadSchema = async () => {
+  try {
+    const remote = await fetchModelSchema(false)
+    if (remote.categories.length > 0 || remote.facets.length > 0) {
+      schema.value = remote
+    }
+  } catch {
+    // 后端未初始化或网络失败时保留预置默认 Schema
+  }
+}
+
+const handleSchemaUpdated = (updated: ModelSchema) => {
+  schema.value = {
+    categories: updated.categories.filter((c) => c.enabled !== false),
+    facets: updated.facets.filter((f) => f.enabled !== false),
+  }
+  if (
+    activeCategory.value !== 'all' &&
+    !schema.value.categories.some((c) => c.value === activeCategory.value)
+  ) {
+    activeCategory.value = 'all'
+  }
+  void loadAssets()
+}
+
 onMounted(() => {
+  void loadSchema()
   void loadAssets()
   void loadWorks()
 })
 
-watch([activeCategory, filterWorkId, onlyPreviewable], () => {
+watch(activeCategory, (nextCategory) => {
+  // 切换一级分类时清理不属于新分类的专属条件，保留通用维度
+  const validKeys = new Set(
+    getFacetDefinitionsForCategory(nextCategory, schema.value.facets).map((d) => d.key),
+  )
+  for (const key of Object.keys(selectedFacets)) {
+    if (!validKeys.has(key)) {
+      selectedFacets[key] = []
+    }
+  }
+  void loadAssets()
+})
+
+watch([filterWorkId, onlyPreviewable], () => {
   void loadAssets()
 })
 
@@ -231,6 +404,10 @@ const distinctWorkCount = (asset: ModelAsset) => {
             <span class="models-stats__lbl">作品引用次</span>
           </div>
         </div>
+        <ElButton plain @click="schemaDrawerVisible = true">
+          <Icon icon="lucide:settings-2" class="btn-icon" />
+          <span>分类与维度</span>
+        </ElButton>
         <ElButton type="primary" @click="openCreateDialog">
           <Icon icon="lucide:upload" class="btn-icon" />
           <span>上传模型</span>
@@ -239,39 +416,121 @@ const distinctWorkCount = (asset: ModelAsset) => {
     </header>
 
     <section class="models-toolbar">
-      <ElSegmented v-model="activeCategory" :options="categorySegmentOptions" />
+      <div class="models-toolbar__top">
+        <ElSegmented v-model="activeCategory" :options="categorySegmentOptions" />
 
-      <div class="models-toolbar__filters">
-        <ElInput
-          v-model="keyword"
-          clearable
-          placeholder="搜索模型名称、标签或备注…"
-          style="width: 240px"
+        <div class="models-toolbar__filters">
+          <ElInput
+            v-model="keyword"
+            clearable
+            placeholder="搜索模型名称、标签或备注…"
+            style="width: 240px"
+          >
+            <template #prefix>
+              <Icon icon="lucide:search" />
+            </template>
+          </ElInput>
+
+          <ElSelect
+            v-model="filterWorkId"
+            clearable
+            filterable
+            placeholder="按关联作品筛选"
+            style="width: 190px"
+          >
+            <ElOption
+              v-for="w in works"
+              :key="String(w.id)"
+              :label="w.title"
+              :value="String(w.id)"
+            />
+          </ElSelect>
+
+          <label class="models-toolbar__switch">
+            <span>仅看 3D 可预览</span>
+            <ElSwitch v-model="onlyPreviewable" size="small" />
+          </label>
+
+          <ElButton
+            size="small"
+            plain
+            @click="facetPanelExpanded = !facetPanelExpanded"
+          >
+            <Icon :icon="facetPanelExpanded ? 'lucide:chevron-up' : 'lucide:sliders-horizontal'" class="btn-icon" />
+            <span>{{ facetPanelExpanded ? '收起筛选' : '展开多条件' }}</span>
+          </ElButton>
+        </div>
+      </div>
+
+      <!-- 分类联动多条件筛选面板 -->
+      <div v-if="facetPanelExpanded" class="models-facets">
+        <div
+          v-for="def in visibleFacetDefs"
+          :key="def.key"
+          class="models-facets__row"
         >
-          <template #prefix>
-            <Icon icon="lucide:search" />
-          </template>
-        </ElInput>
+          <span class="models-facets__label">{{ def.label }}</span>
+          <div class="models-facets__options">
+            <ElCheckTag
+              :checked="(selectedFacets[def.key]?.length ?? 0) === 0"
+              @change="clearFacetGroup(def.key)"
+            >
+              不限
+            </ElCheckTag>
+            <ElCheckTag
+              v-for="opt in def.options"
+              :key="opt.value"
+              :checked="isFacetChecked(def.key, opt.value)"
+              @change="toggleFacetOption(def.key, opt.value)"
+            >
+              {{ opt.label }}
+            </ElCheckTag>
+          </div>
+        </div>
 
-        <ElSelect
-          v-model="filterWorkId"
-          clearable
-          filterable
-          placeholder="按关联作品筛选"
-          style="width: 190px"
-        >
-          <ElOption
-            v-for="w in works"
-            :key="String(w.id)"
-            :label="w.title"
-            :value="String(w.id)"
-          />
-        </ElSelect>
+        <div class="models-facets__row">
+          <span class="models-facets__label">文件格式</span>
+          <div class="models-facets__options">
+            <ElCheckTag
+              :checked="selectedFormats.length === 0"
+              @change="clearFormats"
+            >
+              不限
+            </ElCheckTag>
+            <ElCheckTag
+              v-for="fmt in FILTERABLE_FORMATS"
+              :key="fmt"
+              :checked="selectedFormats.includes(fmt)"
+              @change="toggleFormat(fmt)"
+            >
+              {{ MODEL_FORMAT_META[fmt].label }}
+            </ElCheckTag>
+          </div>
+        </div>
+      </div>
 
-        <label class="models-toolbar__switch">
-          <span>仅看 3D 可预览</span>
-          <ElSwitch v-model="onlyPreviewable" size="small" />
-        </label>
+      <!-- 已选条件汇总条 -->
+      <div v-if="activeFilterChips.length > 0" class="models-active-bar">
+        <span class="models-active-bar__label">
+          <Icon icon="lucide:filter" />
+          <span>已选条件（{{ activeFilterChips.length }}）</span>
+        </span>
+        <div class="models-active-bar__chips">
+          <ElTag
+            v-for="chip in activeFilterChips"
+            :key="chip.id"
+            size="small"
+            closable
+            type="primary"
+            effect="plain"
+            @close="chip.remove()"
+          >
+            {{ chip.groupLabel }}：{{ chip.valueLabel }}
+          </ElTag>
+        </div>
+        <ElButton size="small" link type="primary" @click="resetAllFilters">
+          重置全部
+        </ElButton>
       </div>
     </section>
 
@@ -292,7 +551,7 @@ const distinctWorkCount = (asset: ModelAsset) => {
             />
             <div v-else class="model-card__placeholder">
               <Icon
-                :icon="asset.previewGlbUrl ? 'lucide:box' : categoryIconMap[asset.category]"
+                :icon="asset.previewGlbUrl ? 'lucide:box' : getCategoryIcon(asset.category, schema.categories)"
                 class="model-card__placeholder-icon"
               />
               <span class="model-card__placeholder-text">
@@ -311,7 +570,9 @@ const distinctWorkCount = (asset: ModelAsset) => {
                     : '说明文档'
                 }}
               </ElTag>
-              <ElTag size="small" type="info">{{ MODEL_CATEGORY_LABEL[asset.category] }}</ElTag>
+              <ElTag size="small" type="info">
+                {{ getCategoryLabel(asset.category, schema.categories) }}
+              </ElTag>
             </div>
 
             <div v-if="distinctWorkCount(asset) > 0" class="model-card__usage-badge">
@@ -322,6 +583,17 @@ const distinctWorkCount = (asset: ModelAsset) => {
 
           <div class="model-card__body">
             <h3 class="model-card__title" :title="asset.name">{{ asset.name }}</h3>
+            <div v-if="getAssetFacetEntries(asset, schema.facets).length > 0" class="model-card__facets">
+              <ElTag
+                v-for="entry in getAssetFacetEntries(asset, schema.facets).slice(0, 4)"
+                :key="entry.key"
+                size="small"
+                type="info"
+                effect="plain"
+              >
+                {{ entry.valueLabel }}
+              </ElTag>
+            </div>
             <p class="model-card__desc">
               {{ asset.description || '暂无备注说明' }}
             </p>
@@ -355,6 +627,7 @@ const distinctWorkCount = (asset: ModelAsset) => {
     <ModelAssetFormDialog
       v-model:visible="formVisible"
       :editing-asset="editingAsset"
+      :schema="schema"
       :submitting="formSubmitting"
       @submit="handleFormSubmit"
     />
@@ -362,10 +635,16 @@ const distinctWorkCount = (asset: ModelAsset) => {
     <ModelAssetDetailDrawer
       v-model:visible="detailVisible"
       :asset="activeAsset"
+      :schema="schema"
       :works="works"
       @updated="handleAssetUpdated"
       @edit="openEditDialog"
       @delete="handleAssetDelete"
+    />
+
+    <ModelSchemaManagerDrawer
+      v-model:visible="schemaDrawerVisible"
+      @updated="handleSchemaUpdated"
     />
   </div>
 </template>
@@ -455,14 +734,20 @@ const distinctWorkCount = (asset: ModelAsset) => {
 
 .models-toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
   background: var(--color-bg-surface);
+
+  &__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
 
   &__filters {
     display: flex;
@@ -477,6 +762,64 @@ const distinctWorkCount = (asset: ModelAsset) => {
     gap: 6px;
     font-size: 12px;
     color: var(--color-text-secondary);
+  }
+}
+
+.models-facets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--color-border);
+
+  &__row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  &__label {
+    flex-shrink: 0;
+    width: 64px;
+    padding-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+  }
+
+  &__options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.models-active-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+
+  &__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+  }
+
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
   }
 }
 
@@ -586,6 +929,13 @@ const distinctWorkCount = (asset: ModelAsset) => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  &__facets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
   }
 
   &__desc {

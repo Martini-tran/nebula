@@ -38,12 +38,13 @@ const readCollapsed = () => {
   }
 }
 
-type GroupKey = 'story' | 'drama' | 'studio'
+type GroupKey = 'story' | 'drama' | 'studio3d' | 'studio'
 
 const readGroupOpen = (): Record<GroupKey, boolean> => {
   const defaults: Record<GroupKey, boolean> = {
     story: true,
     drama: true,
+    studio3d: true,
     studio: false,
   }
   try {
@@ -53,6 +54,7 @@ const readGroupOpen = (): Record<GroupKey, boolean> => {
     return {
       story: parsed.story ?? defaults.story,
       drama: parsed.drama ?? defaults.drama,
+      studio3d: parsed.studio3d ?? defaults.studio3d,
       studio: parsed.studio ?? defaults.studio,
     }
   } catch {
@@ -129,13 +131,21 @@ const navGroups: WorkspaceNavGroup[] = [
   },
   {
     key: 'drama',
-    title: '短剧制片',
+    title: 'AI 短剧制片',
     items: [
       { label: '视觉定妆', href: '/casting', icon: 'lucide:clapperboard', workScoped: true },
-      { label: '3D 模型库', href: '/models', icon: 'lucide:box' },
       { label: '分镜台', href: '/storyboard', icon: 'lucide:film', workScoped: true },
       { label: '视频画布', href: '/canvas', icon: 'lucide:workflow', workScoped: true },
       { label: '剧集发行', href: '/episodes', icon: 'lucide:tv', workScoped: true },
+    ],
+  },
+  {
+    key: 'studio3d',
+    title: '3D 制片工坊',
+    items: [
+      { label: '3D 模型库', href: '/models', icon: 'lucide:box' },
+      { label: '3D 场景工程', href: '/studio3d/scenes', icon: 'lucide:boxes', workScoped: true },
+      { label: '3D 渲染出片', href: '/studio3d/renders', icon: 'lucide:video', workScoped: true },
     ],
   },
   {

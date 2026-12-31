@@ -15,20 +15,23 @@ import {
   type UploadFile,
 } from 'element-plus'
 import {
+  DEFAULT_MODEL_SCHEMA,
   detectModelFileFormat,
   formatFileSize,
-  MODEL_CATEGORY_OPTIONS,
+  getFacetDefinitionsForCategory,
   MODEL_FORMAT_META,
   SUPPORTED_MODEL_ACCEPT,
   type ModelAsset,
   type ModelAssetCategory,
   type ModelAssetFileDraft,
   type ModelAssetSavePayload,
+  type ModelSchema,
 } from '../../types/modelAsset'
 
 const props = defineProps<{
   visible: boolean
   editingAsset?: ModelAsset | null
+  schema?: ModelSchema
   submitting?: boolean
 }>()
 
@@ -38,14 +41,23 @@ const emit = defineEmits<{
 }>()
 
 const isEdit = computed(() => Boolean(props.editingAsset))
+const activeSchema = computed(() => props.schema ?? DEFAULT_MODEL_SCHEMA)
+const categoryOptions = computed(() =>
+  activeSchema.value.categories.filter((c) => c.enabled !== false),
+)
 
 const form = reactive({
   name: '',
   category: 'character' as ModelAssetCategory,
+  facets: {} as Record<string, string>,
   tags: [] as string[],
   description: '',
   source: '',
 })
+
+const currentFacetDefs = computed(() =>
+  getFacetDefinitionsForCategory(form.category, activeSchema.value.facets),
+)
 
 const tagInput = ref('')
 const coverFile = ref<File | null>(null)
@@ -56,13 +68,15 @@ const resetForm = () => {
   if (props.editingAsset) {
     form.name = props.editingAsset.name
     form.category = props.editingAsset.category
+    form.facets = { ...(props.editingAsset.facets ?? {}) }
     form.tags = [...props.editingAsset.tags]
     form.description = props.editingAsset.description
     form.source = props.editingAsset.source ?? ''
     coverPreviewUrl.value = props.editingAsset.coverUrl ?? ''
   } else {
     form.name = ''
-    form.category = 'character'
+    form.category = categoryOptions.value[0]?.value ?? 'character'
+    form.facets = {}
     form.tags = []
     form.description = ''
     form.source = 'Blender 导出'
@@ -72,6 +86,20 @@ const resetForm = () => {
   coverFile.value = null
   fileDrafts.value = []
 }
+
+watch(
+  () => form.category,
+  (nextCategory) => {
+    const validKeys = new Set(
+      getFacetDefinitionsForCategory(nextCategory, activeSchema.value.facets).map((d) => d.key),
+    )
+    for (const key of Object.keys(form.facets)) {
+      if (!validKeys.has(key)) {
+        delete form.facets[key]
+      }
+    }
+  },
+)
 
 watch(
   () => props.visible,
@@ -131,9 +159,15 @@ const handleSubmit = () => {
     ElMessage.warning('未上传 .glb 预览文件时，请填写说明与备注以便展示')
     return
   }
+  const cleanFacets: Record<string, string> = {}
+  for (const def of currentFacetDefs.value) {
+    const val = form.facets[def.key]
+    if (val) cleanFacets[def.key] = val
+  }
   emit('submit', {
     name: form.name.trim(),
     category: form.category,
+    facets: Object.keys(cleanFacets).length > 0 ? cleanFacets : undefined,
     tags: [...form.tags],
     description: form.description.trim(),
     source: form.source.trim() || undefined,
@@ -159,13 +193,40 @@ const handleSubmit = () => {
         <ElFormItem label="资产分类" required>
           <ElSelect v-model="form.category" style="width: 100%">
             <ElOption
-              v-for="item in MODEL_CATEGORY_OPTIONS"
+              v-for="item in categoryOptions"
               :key="item.value"
               :label="item.label"
               :value="item.value"
             />
           </ElSelect>
         </ElFormItem>
+      </div>
+
+      <!-- 分类联动多维属性（用于列表多条件筛选） -->
+      <div v-if="currentFacetDefs.length > 0" class="model-form__facets">
+        <div class="model-form__facets-title">分类筛选属性（可选，用于多条件精准检索）</div>
+        <div class="model-form__facets-grid">
+          <ElFormItem
+            v-for="def in currentFacetDefs"
+            :key="def.key"
+            :label="def.label"
+            class="model-form__facet-item"
+          >
+            <ElSelect
+              v-model="form.facets[def.key]"
+              clearable
+              :placeholder="`选择${def.label}`"
+              style="width: 100%"
+            >
+              <ElOption
+                v-for="opt in def.options"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </ElSelect>
+          </ElFormItem>
+        </div>
       </div>
 
       <div class="model-form__grid">
@@ -278,6 +339,31 @@ const handleSubmit = () => {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+  }
+
+  &__facets {
+    margin-bottom: 14px;
+    padding: 12px 14px 4px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-soft);
+  }
+
+  &__facets-title {
+    margin-bottom: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  &__facets-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  &__facet-item {
+    margin-bottom: 10px;
   }
 
   &__cover-row {
