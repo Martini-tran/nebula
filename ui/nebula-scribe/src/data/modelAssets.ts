@@ -2,14 +2,21 @@ import type { ModelAsset } from '../types/modelAsset'
 
 /**
  * 第一期 3D 模型资产库初始演示数据：
- * - 包含带 .glb（含骨骼走路动画）的可交互资产
- * - 包含无 .glb、仅上传 .blend/.fbx 展示说明备注文字的资产
+ * - 覆盖角色（男/女/机械）、场景（赛博朋克/古风/欧式/科幻）、道具、载具、动作等多维度属性
+ * - 包含带 .glb（含骨骼动画）的可交互资产，以及无 .glb 仅上传 .blend/.fbx 展示备注说明的资产
  */
 export const mockModelAssets: ModelAsset[] = [
   {
     id: 'mdl-robot-walk',
     name: '机甲原型 · 含走路与挥手动画',
     category: 'character',
+    facets: {
+      gender: 'non_human',
+      ageGroup: 'young_adult',
+      characterEra: 'scifi_mecha',
+      rigged: 'animated',
+      artStyle: 'cartoon',
+    },
     tags: ['科幻', '骨骼动画', '走路循环', 'Mixamo 兼容'],
     description:
       '标准人形骨骼比例机甲角色，内置 Walking / Running / Idle / Wave 等多组骨骼动画。适合在网页 3D 预览中暂停至指定迈步姿态后截取机位参考图，直接送入视觉定妆或分镜首帧生图。',
@@ -53,8 +60,15 @@ export const mockModelAssets: ModelAsset[] = [
   },
   {
     id: 'mdl-astronaut-01',
-    name: '深空宇航员 · 写实道具装束',
+    name: '深空宇航员 · 男性写实装束',
     category: 'character',
+    facets: {
+      gender: 'male',
+      ageGroup: 'young_adult',
+      characterEra: 'scifi_mecha',
+      rigged: 'static',
+      artStyle: 'realistic',
+    },
     tags: ['宇航员', '硬表面', '全身定妆'],
     description:
       '高精度宇航服角色静态模型，头盔反光与背包管线结构清晰。可用于科幻短剧正侧面三视图摆拍，保证不同分镜下宇航服肩甲与头盔结构完全一致。',
@@ -77,10 +91,88 @@ export const mockModelAssets: ModelAsset[] = [
     updatedAt: '2026-12-27T09:00:00.000Z',
   },
   {
+    id: 'mdl-female-hanfu-01',
+    name: '青衫侠女 · 古风仙侠角色工程',
+    category: 'character',
+    facets: {
+      gender: 'female',
+      ageGroup: 'young_adult',
+      characterEra: 'ancient_cn',
+      rigged: 'rigged_static',
+      artStyle: 'guofeng',
+    },
+    tags: ['古风', '女主', '汉服布料解算', 'Rigify 骨骼'],
+    description:
+      '采用 Blender 4.2 Rigify 人形骨骼绑定的古风女性主角工程，含可解算大袖与腰带物理碰撞体。适合古装短剧多角度定妆摆拍及武打动作重定向。',
+    source: 'Blender 4.2 自建',
+    files: [
+      {
+        id: 'mf-hanfu-blend',
+        format: 'blend',
+        fileName: 'female_hanfu_rigged_v3.blend',
+        fileUrl: '',
+        fileSize: 64_200_000,
+        isPreview: false,
+        remark: '完整 Rigify 绑定工程与 Cycles 着色器',
+        createdAt: '2026-12-30T11:00:00.000Z',
+      },
+      {
+        id: 'mf-hanfu-fbx',
+        format: 'fbx',
+        fileName: 'female_hanfu_tpose.fbx',
+        fileUrl: '',
+        fileSize: 18_400_000,
+        isPreview: false,
+        remark: '标准 T-Pose 骨骼 FBX（可直接导入 Mixamo）',
+        createdAt: '2026-12-30T11:05:00.000Z',
+      },
+    ],
+    usages: [],
+    createdAt: '2026-12-30T11:00:00.000Z',
+    updatedAt: '2026-12-30T11:05:00.000Z',
+  },
+  {
+    id: 'mdl-male-suit-01',
+    name: '都市总裁 · 现代西装男性白模',
+    category: 'character',
+    facets: {
+      gender: 'male',
+      ageGroup: 'middle_aged',
+      characterEra: 'modern',
+      rigged: 'animated',
+      artStyle: 'realistic',
+    },
+    tags: ['霸总', '现代西装', '面部 BlendShape'],
+    description:
+      '现代都市题材男性主角模型，含标准西装三件套与 52 个 ARKit 面部表情 BlendShape，适合都市短剧近景对白与室内走位预演。',
+    source: 'Blender 4.2 / Mixamo',
+    files: [
+      {
+        id: 'mf-suit-blend',
+        format: 'blend',
+        fileName: 'modern_male_suit_v1.blend',
+        fileUrl: '',
+        fileSize: 39_800_000,
+        isPreview: false,
+        remark: '含面部表情控制器与西装材质',
+        createdAt: '2026-12-29T18:20:00.000Z',
+      },
+    ],
+    usages: [],
+    createdAt: '2026-12-29T18:20:00.000Z',
+    updatedAt: '2026-12-29T18:20:00.000Z',
+  },
+  {
     id: 'mdl-rainy-alley-blend',
-    name: '雨夜旧巷 · Blender 场景工程',
+    name: '雨夜旧巷 · 赛博都市 Blender 场景',
     category: 'scene',
-    tags: ['都市夜景', '街道', 'Blender 源文件'],
+    facets: {
+      sceneStyle: 'cyberpunk',
+      spaceType: 'outdoor',
+      lighting: 'rain_fog',
+      artStyle: 'realistic',
+    },
+    tags: ['都市夜景', '街道', '霓虹', 'Blender 源文件'],
     description:
       '包含旧式砖墙巷道、霓虹灯箱、路灯与积水地面节点材质的 Blender 工程包（使用 Cycles 渲染设置）。\n\n【使用说明】\n1. 当前仅上传了 .blend 源文件与 .fbx 建筑白模，尚未导出 .glb 预览版，因此详情页仅展示本备注说明；\n2. 下载 .blend 后在 Blender 4.2+ 打开即可调整雨滴粒子与霓虹文字；\n3. 如需在网页端直接 360° 摆拍机位，可在 Blender 导出 glTF 2.0 (.glb) 后点击左侧「补充上传 .glb」开启 3D 预览。',
     source: 'Blender 4.2 自建',
@@ -119,5 +211,93 @@ export const mockModelAssets: ModelAsset[] = [
     ],
     createdAt: '2026-12-30T16:30:00.000Z',
     updatedAt: '2026-12-30T18:00:00.000Z',
+  },
+  {
+    id: 'mdl-ancient-courtyard',
+    name: '烟雨江南庭院 · 古风仙侠场景',
+    category: 'scene',
+    facets: {
+      sceneStyle: 'ancient_cn',
+      spaceType: 'hybrid',
+      lighting: 'sunset',
+      artStyle: 'guofeng',
+    },
+    tags: ['古风庭院', '雕花回廊', '水榭凉亭'],
+    description:
+      '中式园林庭院完整布局，包含青瓦飞檐、曲折回廊、池塘拱桥与竹林背景。适合古装短剧黄昏对峙、庭院漫步与航拍转场镜头预演。',
+    source: 'Blender 4.2 自建',
+    files: [
+      {
+        id: 'mf-courtyard-blend',
+        format: 'blend',
+        fileName: 'jiangnan_courtyard_sunset.blend',
+        fileUrl: '',
+        fileSize: 72_500_000,
+        isPreview: false,
+        remark: '含黄昏天光节点与 Eevee 实时预演预设',
+        createdAt: '2026-12-30T13:10:00.000Z',
+      },
+    ],
+    usages: [],
+    createdAt: '2026-12-30T13:10:00.000Z',
+    updatedAt: '2026-12-30T13:10:00.000Z',
+  },
+  {
+    id: 'mdl-european-hall',
+    name: '维多利亚宴会大厅 · 欧式复古室内',
+    category: 'scene',
+    facets: {
+      sceneStyle: 'european',
+      spaceType: 'indoor',
+      lighting: 'night',
+      artStyle: 'realistic',
+    },
+    tags: ['欧式宫廷', '水晶吊灯', '旋转楼梯'],
+    description:
+      '对称双旋楼梯与拱形落地窗欧式大厅，灯光已按暖色烛火与冷色月光分层编组，适合欧美短剧舞会、晚宴冲突戏份的机位调度。',
+    source: 'Blender 4.2 自建',
+    files: [
+      {
+        id: 'mf-euro-blend',
+        format: 'blend',
+        fileName: 'victorian_ballroom_night.blend',
+        fileUrl: '',
+        fileSize: 55_120_000,
+        isPreview: false,
+        remark: '室内布光完整工程文件',
+        createdAt: '2026-12-29T20:15:00.000Z',
+      },
+    ],
+    usages: [],
+    createdAt: '2026-12-29T20:15:00.000Z',
+    updatedAt: '2026-12-29T20:15:00.000Z',
+  },
+  {
+    id: 'mdl-rail-tram-01',
+    name: '高架轨道列车 · 语义色块预演载具',
+    category: 'vehicle',
+    facets: {
+      vehicleType: 'rail',
+      artStyle: 'blockout',
+    },
+    tags: ['轨道车', 'Follow Path', '3D 深度预演'],
+    description:
+      '专为高控 I2V 轨道行车镜头打造的 Blender 语义色块载具与 Bezier 轨道工程，内置 Follow Path 匀速运动关键帧与 Depth 合成节点，彻底杜绝车辆脱轨穿帮。',
+    source: 'Blender 4.2 自建',
+    files: [
+      {
+        id: 'mf-tram-blend',
+        format: 'blend',
+        fileName: 'elevated_tram_previs_16fps.blend',
+        fileUrl: '',
+        fileSize: 9_820_000,
+        isPreview: false,
+        remark: '含 Bezier 轨道曲线与 Compositor 深度导出节点',
+        createdAt: '2026-12-31T09:00:00.000Z',
+      },
+    ],
+    usages: [],
+    createdAt: '2026-12-31T09:00:00.000Z',
+    updatedAt: '2026-12-31T09:00:00.000Z',
   },
 ]
