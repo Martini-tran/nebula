@@ -80,72 +80,72 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
     @Override
     public List<ScribeMcpToolSpec> provide(ScribeMcpToolContext ctx) {
         ScribeMcpInputSchema chapterItemSchema = ScribeMcpInputSchema.object()
-                .string("title", "章节标题")
-                .string("synopsis", "本章梗概")
-                .oneOf("status", "章节状态", "outline", "drafting", "revising", "done")
-                .string("content", "章节正文（纯文本）")
+                .string("title", "章名")
+                .string("synopsis", "梗概")
+                .oneOf("status", "状态", "outline", "drafting", "revising", "done")
+                .string("content", "正文")
                 .required("title");
 
         ScribeMcpInputSchema volumeItemSchema = ScribeMcpInputSchema.object()
-                .string("title", "分卷标题")
-                .string("synopsis", "本卷梗概")
-                .arrayOfObjects("chapters", "卷内有序章节列表", chapterItemSchema);
+                .string("title", "卷名")
+                .string("synopsis", "卷梗概")
+                .arrayOfObjects("chapters", "卷内章节", chapterItemSchema);
 
         ScribeMcpInputSchema loreItemSchema = ScribeMcpInputSchema.object()
-                .oneOf("kind", "设定类型", "character", "location", "faction", "item", "rule")
-                .string("name", "设定名称（作品内唯一，关系网与时间线按名称引用）")
-                .strings("aliases", "别名列表")
-                .string("summary", "一句话概述")
-                .string("detail", "详细设定（Markdown）")
-                .strings("tags", "标签列表")
-                .bool("pinned", "是否固定到默认 AI 上下文")
+                .oneOf("kind", "类型", "character", "location", "faction", "item", "rule")
+                .string("name", "名称(作品内唯一)")
+                .strings("aliases", "别名")
+                .string("summary", "概述")
+                .string("detail", "详细设定Markdown")
+                .strings("tags", "标签")
+                .bool("pinned", "常驻AI上下文")
                 .required("kind", "name");
 
         ScribeMcpInputSchema relationItemSchema = ScribeMcpInputSchema.object()
-                .string("sourceName", "源设定名称")
-                .string("targetName", "目标设定名称")
-                .string("label", "关系标签，如：师徒 / 仇敌 / 佩带")
-                .oneOf("category", "关系类别", "ally", "rival", "secret", "belong", "other")
-                .string("note", "关系备注或伏笔说明")
+                .string("sourceName", "源设定名")
+                .string("targetName", "目标设定名")
+                .string("label", "关系标签")
+                .oneOf("category", "类别", "ally", "rival", "secret", "belong", "other")
+                .string("note", "备注")
                 .required("sourceName", "targetName", "label", "category");
 
         ScribeMcpInputSchema timelineItemSchema = ScribeMcpInputSchema.object()
-                .string("timeLabel", "故事内时间标签，如：霜降夜 · 子时")
-                .string("title", "剧情节点标题")
-                .string("summary", "事件经过与因果备忘")
+                .string("timeLabel", "时间标签")
+                .string("title", "节点标题")
+                .string("summary", "事件经过")
                 .oneOf("track", "故事线", "main", "sub", "hidden", "flashback")
-                .string("chapterTitle", "关联章节标题（自动匹配已有或本包新建章节）")
-                .strings("loreNames", "涉及的人物、地点或道具名称列表")
+                .string("chapterTitle", "关联章名")
+                .strings("loreNames", "涉及设定名")
                 .required("timeLabel", "title", "track");
 
         ScribeMcpInputSchema voiceItemSchema = ScribeMcpInputSchema.object()
-                .string("characterName", "角色设定名称")
-                .string("voiceTone", "声线人设定位")
-                .number("speakingRate", "基准语速（字/秒），默认 4.5", 1.5, 10.0)
-                .string("emotionStyle", "情绪演艺基调")
-                .string("ttsVoiceId", "TTS 音色ID")
-                .string("sampleNote", "配音备注")
+                .string("characterName", "角色名")
+                .string("voiceTone", "声线")
+                .number("speakingRate", "语速(默认4.5)", 1.5, 10.0)
+                .string("emotionStyle", "情绪基调")
+                .string("ttsVoiceId", "TTS音色ID")
+                .string("sampleNote", "备注")
                 .required("characterName", "voiceTone");
 
         ScribeMcpInputSchema workItemSchema = ScribeMcpInputSchema.object()
-                .string("title", "作品标题")
-                .string("summary", "一句话简介")
-                .string("logline", "一句话立意/核心冲突")
-                .string("intro", "作品详细简介")
-                .oneOf("audience", "目标读者", "male", "female", "general")
-                .string("genre", "题材类型")
-                .strings("tags", "标签列表")
-                .strings("protagonists", "主角名列表")
-                .integer("targetWordCount", "目标总字数", 1000, 100_000_000)
+                .string("title", "书名")
+                .string("summary", "简介")
+                .string("logline", "一句话冲突")
+                .string("intro", "详介")
+                .oneOf("audience", "频向", "male", "female", "general")
+                .string("genre", "题材")
+                .strings("tags", "标签")
+                .strings("protagonists", "主角")
+                .integer("targetWordCount", "目标字数", 1000, 100_000_000)
                 .required("title");
 
         ScribeMcpInputSchema styleBibleSchema = ScribeMcpInputSchema.object()
-                .string("style", "全剧默认画风")
-                .string("aspectRatio", "全剧画幅，如 9:16")
-                .string("paletteNote", "色彩与光影基调")
-                .string("cameraLanguage", "镜头质感描述")
-                .string("stylePrompt", "全局正向画风词缀")
-                .string("negativePrompt", "全局负向排除词")
+                .string("style", "画风")
+                .string("aspectRatio", "画幅如9:16")
+                .string("paletteNote", "色彩光影")
+                .string("cameraLanguage", "镜头质感")
+                .string("stylePrompt", "全局正向词")
+                .string("negativePrompt", "全局负向词")
                 .required("style", "aspectRatio");
 
         return List.of(
@@ -154,21 +154,19 @@ public class PlotUploadMcpToolProvider implements ScribeMcpToolProvider {
                         "一键上传完整剧情包",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.CHAPTER_WRITE,
-                        "单次调用即可把本地 AI 生成的整套剧情内容上传到平台：可选新建作品或追加到已有 workId，一次写入分卷、章节正文、"
-                                + "人物/地点/物品设定、关系网、时间线事件、画风圣经与角色音色。关系网与时间线直接传中文名称/章节标题，"
-                                + "服务端自动解析真实 ID 并返回完整导入回执与平台预览路径。仅批量推送章节正文时请优先用 save_chapter(chapters=...)。",
-                        "整包运行在单一数据库事务内；向既有作品增量导入时，同名设定默认复用不覆盖（传 overwriteExisting=true 才覆盖）。",
+                        "单事务导入整套剧情：可选新建作品或追加到 workId，一次写入分卷、章节、设定、关系网、时间线、画风与音色（均可用中文名称/章名互引）。纯推章节请用 save_chapter。",
+                        "单事务执行；增量导入默认复用同名设定，overwriteExisting=true 才覆盖。",
                         ScribeMcpInputSchema.object()
-                                .id("workId", "目标作品ID（不传则根据 work 字段自动新建作品）")
-                                .nestedObject("work", "新建作品元数据（未传 workId 时必填）", workItemSchema)
-                                .bool("overwriteExisting", "是否覆盖既有同名设定与同名章节，默认 false")
-                                .arrayOfObjects("volumes", "按分卷组织的章节结构", volumeItemSchema)
-                                .arrayOfObjects("chapters", "平铺章节列表（无分卷或追加到作品末尾）", chapterItemSchema)
-                                .arrayOfObjects("lore", "人物、地点、势力、物品与规则设定列表", loreItemSchema)
-                                .arrayOfObjects("relations", "设定关系网边列表（按名称自动解析节点ID）", relationItemSchema)
-                                .arrayOfObjects("timeline", "剧情时间线节点列表（按章节标题与设定名自动解析）", timelineItemSchema)
-                                .nestedObject("styleBible", "可选全剧画风圣经配置", styleBibleSchema)
-                                .arrayOfObjects("voices", "可选角色音色档案列表（按角色名称自动匹配）", voiceItemSchema)
+                                .id("workId", "目标作品ID(留空按work新建)")
+                                .nestedObject("work", "新建作品信息", workItemSchema)
+                                .bool("overwriteExisting", "是否覆盖同名设定与章节，默认false")
+                                .arrayOfObjects("volumes", "分卷及章节", volumeItemSchema)
+                                .arrayOfObjects("chapters", "平铺章节", chapterItemSchema)
+                                .arrayOfObjects("lore", "设定列表", loreItemSchema)
+                                .arrayOfObjects("relations", "关系边列表", relationItemSchema)
+                                .arrayOfObjects("timeline", "时间线列表", timelineItemSchema)
+                                .nestedObject("styleBible", "可选画风圣经", styleBibleSchema)
+                                .arrayOfObjects("voices", "可选角色音色", voiceItemSchema)
                                 .build(),
                         args -> uploadPlotPackage(args, ctx))
         );

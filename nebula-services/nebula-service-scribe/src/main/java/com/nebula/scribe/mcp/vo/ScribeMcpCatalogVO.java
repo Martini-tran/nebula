@@ -52,6 +52,11 @@ public class ScribeMcpCatalogVO {
     private String instructions;
 
     /**
+     * 当前场景工具集编码（full/writing/drama）
+     */
+    private String profile;
+
+    /**
      * 已注册工具总数
      */
     private int totalTools;
@@ -156,6 +161,16 @@ public class ScribeMcpCatalogVO {
          * 安全防线说明（如乐观锁、防覆盖或零删除约束）
          */
         private String safetyNote;
+
+        /**
+         * 是否具备破坏性或整块覆盖风险
+         */
+        private boolean destructiveHint;
+
+        /**
+         * 是否访问外部网络或计费模型服务
+         */
+        private boolean openWorldHint;
 
         /**
          * 入参 JSON Schema

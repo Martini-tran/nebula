@@ -1,6 +1,6 @@
 import { get } from '../utils/request'
 import { delay, useMockFor } from './mock'
-import type { McpCatalog, McpToolGroup } from '../types/mcp'
+import type { McpCatalog, McpProfile, McpToolGroup } from '../types/mcp'
 
 /**
  * 写作台 MCP 实时目录接口：GET /scribe/mcp/catalog。
@@ -708,16 +708,19 @@ const FALLBACK_CATALOG: McpCatalog = {
 }
 
 /**
- * 拉取写作台 MCP 实时目录（失败或 Mock 模式下无缝回退本地目录）。
+ * 拉取写作台 MCP 实时目录（支持按 profile=full|writing|drama 裁剪；失败或 Mock 模式下回退本地目录）。
  */
-export const fetchMcpCatalog = async (): Promise<{ catalog: McpCatalog; live: boolean }> => {
+export const fetchMcpCatalog = async (
+  profile: McpProfile = 'full',
+): Promise<{ catalog: McpCatalog; live: boolean }> => {
   if (useMockFor('mcp')) {
-    return delay({ catalog: FALLBACK_CATALOG, live: false }, 120)
+    return delay({ catalog: { ...FALLBACK_CATALOG, profile }, live: false }, 120)
   }
   try {
-    const catalog = await get<McpCatalog>(`${BASE}/mcp/catalog`)
+    const params = profile && profile !== 'full' ? { profile } : undefined
+    const catalog = await get<McpCatalog>(`${BASE}/mcp/catalog`, { params })
     return { catalog, live: true }
   } catch {
-    return { catalog: FALLBACK_CATALOG, live: false }
+    return { catalog: { ...FALLBACK_CATALOG, profile }, live: false }
   }
 }

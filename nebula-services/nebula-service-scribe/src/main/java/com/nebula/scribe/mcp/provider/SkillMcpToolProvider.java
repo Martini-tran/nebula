@@ -103,22 +103,20 @@ public class SkillMcpToolProvider implements ScribeMcpToolProvider {
                         "新建、修改或删除制片技能（ai_skill）",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "统一的 SCRIBE_* 制片技能写入工具："
-                                + "1) action=save：新建或局部更新技能（修改已有技能时未传入字段沿用原值，实时同步前端「制片技能」与后台 Manager）；"
-                                + "2) action=delete：删除指定 SCRIBE_* 技能（若删除内置基线覆盖记录，会自动恢复为内置基线）。",
-                        "严格限定 SCRIBE_* 前缀，禁止影响非写作台业务模块的后台技能。",
+                        "操作 SCRIBE_* 制片技能：action=save 新建/局部更新；action=delete 删除指定技能（删覆盖记录将恢复内置基线）。",
+                        "限定 SCRIBE_* 前缀；action=delete 具有删除副作用。",
                         ScribeMcpInputSchema.object()
-                                .oneOf("action", "操作类型", "save", "delete")
-                                .string("skillCode", "技能编码（必须以 SCRIBE_ 开头，或传入 scribe-xxx 自动转大写下划线）")
-                                .string("name", "save 可选：技能中文名称（新建必填，更新省略沿用原值）")
-                                .string("description", "save 可选：技能简介与触发场景描述")
-                                .string("instructions", "save 可选：技能指令正文 Markdown（新建必填，更新省略沿用原值）")
-                                .oneOf("triggerType", "save 可选：AUTO 自动常驻 / MANUAL 按需调用", "AUTO", "MANUAL")
-                                .strings("toolCodes", "save 可选：绑定的 MCP 工具编码列表")
-                                .strings("mcpServerCodes", "save 可选：绑定的 MCP 服务器编码列表，默认 [\"nebula-scribe\"]")
-                                .integer("sortNo", "save 可选：排序号（升序）", 0, 9999)
-                                .integer("status", "save 可选：启停状态 1=启用，0=停用", 0, 1)
-                                .string("remark", "save 可选：阶段或备注说明")
+                                .oneOf("action", "操作", "save", "delete")
+                                .string("skillCode", "技能编码(SCRIBE_开头或scribe-xxx)")
+                                .string("name", "中文名称")
+                                .string("description", "简介")
+                                .string("instructions", "指令正文Markdown")
+                                .oneOf("triggerType", "触发方式", "AUTO", "MANUAL")
+                                .strings("toolCodes", "绑定MCP工具列表")
+                                .strings("mcpServerCodes", "绑定MCP服务列表")
+                                .integer("sortNo", "排序号", 0, 9999)
+                                .integer("status", "1启用/0停用", 0, 1)
+                                .string("remark", "备注")
                                 .required("action", "skillCode")
                                 .build(),
                         args -> {
@@ -129,7 +127,7 @@ public class SkillMcpToolProvider implements ScribeMcpToolProvider {
                                 default -> throw new IllegalArgumentException("不支持的 action: " + action + "，请传 save / delete");
                             };
                         }
-                )
+                ).withAnnotations(true, false, false)
         );
     }
 

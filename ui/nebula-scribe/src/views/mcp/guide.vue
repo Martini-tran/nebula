@@ -6,7 +6,7 @@
  *    让浏览器型 AI 与命令行/网页抓取型 AI 都能直接读懂并自动完成接入；
  * 3. 实时拉取公开接口 GET /api/scribe/mcp/catalog，动态展示全部意图级工具组及完整 JSON Schema。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import {
@@ -24,7 +24,7 @@ import {
 import { fetchMcpCatalog } from '../../api/mcp'
 import { useAuthStore } from '../../stores/auth'
 import WebMcpPanel from '../../components/WebMcpPanel.vue'
-import type { McpCatalog, McpToolGroup, McpToolMeta } from '../../types/mcp'
+import type { McpCatalog, McpProfile, McpToolGroup, McpToolMeta } from '../../types/mcp'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -35,11 +35,22 @@ const catalog = ref<McpCatalog | null>(null)
 
 /** 仅在浏览器本地替换配置示例中的占位密钥，不上传、不持久化 */
 const previewApiKey = ref('')
+const activeProfile = ref<McpProfile>('full')
 const activeClientTab = ref<'claude' | 'codex' | 'antigravity' | 'json' | 'curl'>('claude')
 const searchKeyword = ref('')
 const kindFilter = ref<'all' | 'read' | 'add' | 'change'>('all')
 const activeGroupId = ref<string>('all')
-const expandedTools = ref<string[]>(['get_work_bible', 'upload_plot_package', 'generate_storyboard_keyframe'])
+const expandedTools = ref<string[]>(['query_ideas', 'get_work_bible', 'upload_plot_package'])
+
+const profileOptions: Array<{ label: string; value: McpProfile }> = [
+  { label: '全量模式', value: 'full' },
+  { label: '纯小说写作（省 Token）', value: 'writing' },
+  { label: '短剧制片', value: 'drama' },
+]
+
+const profileQuery = computed(() =>
+  activeProfile.value === 'full' ? '' : `?profile=${activeProfile.value}`,
+)
 
 const kindOptions = [
   { label: '全部', value: 'all' },
@@ -53,10 +64,10 @@ const origin = computed(() => {
   return window.location.origin
 })
 
-const mcpEndpoint = computed(() => `${origin.value}/api${catalog.value?.endpointPath ?? '/scribe/mcp'}`)
-const catalogEndpoint = computed(() => `${origin.value}/api/scribe/mcp/catalog`)
-const markdownSpecUrl = computed(() => `${origin.value}/mcp.md`)
-const llmsIndexUrl = computed(() => `${origin.value}/llms.txt`)
+const mcpEndpoint = computed(() => `${origin.value}/api/scribe/mcp${profileQuery.value}`)
+const catalogEndpoint = computed(() => `${origin.value}/api/scribe/mcp/catalog${profileQuery.value}`)
+const markdownSpecUrl = computed(() => `${origin.value}/mcp.md${profileQuery.value}`)
+const llmsIndexUrl = computed(() => `${origin.value}/llms.txt${profileQuery.value}`)
 const guidePageUrl = computed(() => `${origin.value}/mcp-guide`)
 
 const effectiveKey = computed(() => {
@@ -236,15 +247,24 @@ const openRawMarkdown = () => {
   window.open(markdownSpecUrl.value, '_blank', 'noopener')
 }
 
-onMounted(async () => {
+const loadCatalogForProfile = async (profile: McpProfile) => {
   loading.value = true
   try {
-    const res = await fetchMcpCatalog()
+    const res = await fetchMcpCatalog(profile)
     catalog.value = res.catalog
     isLiveCatalog.value = res.live
+    activeGroupId.value = 'all'
   } finally {
     loading.value = false
   }
+}
+
+onMounted(() => {
+  void loadCatalogForProfile(activeProfile.value)
+})
+
+watch(activeProfile, (next) => {
+  void loadCatalogForProfile(next)
 })
 </script>
 
@@ -291,6 +311,11 @@ onMounted(async () => {
             <Icon icon="lucide:key-round" class="btn-icon" />
             {{ authStore.isLoggedIn ? '前往控制台管理 SK' : '登录并签发 SK 密钥' }}
           </ElButton>
+        </div>
+
+        <div class="profile-bar">
+          <span class="profile-bar__label">场景裁剪（按需省 Token）：</span>
+          <ElSegmented v-model="activeProfile" :options="profileOptions" size="small" />
         </div>
       </div>
     </section>
@@ -591,6 +616,12 @@ onMounted(async () => {
                     <ElTag :type="kindTagType(tool.kind)" size="small" effect="light">
                       {{ tool.kindLabel }}
                     </ElTag>
+                    <ElTag v-if="tool.destructiveHint" type="danger" size="small" effect="plain">
+                      覆写/删除风险
+                    </ElTag>
+                    <ElTag v-if="tool.openWorldHint" type="warning" size="small" effect="plain">
+                      外部/计费调用
+                    </ElTag>
                     <ElTag size="small" effect="plain" type="info">{{ tool.plannedScope }}</ElTag>
                     <span class="tool-row__title">{{ tool.title }}</span>
                   </div>
@@ -628,6 +659,20 @@ onMounted(async () => {
 <style scoped lang="scss">
 .mcp-guide {
   padding-bottom: 4rem;
+}
+
+.profile-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 1.1rem;
+  flex-wrap: wrap;
+}
+
+.profile-bar__label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 
 .guide-hero {

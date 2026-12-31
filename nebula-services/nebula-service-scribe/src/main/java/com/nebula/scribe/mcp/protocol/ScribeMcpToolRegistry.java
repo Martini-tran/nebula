@@ -1,7 +1,9 @@
 package com.nebula.scribe.mcp.protocol;
 
+import com.nebula.common.core.context.UserContext;
 import com.nebula.common.core.exception.BizException;
 import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
+import com.nebula.scribe.mcp.spi.ScribeMcpProfile;
 import com.nebula.scribe.mcp.spi.ScribeMcpRichToolResult;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolKind;
@@ -78,13 +80,27 @@ public class ScribeMcpToolRegistry {
     }
 
     /**
-     * 生成供 MCP Java SDK 注册的全部同步工具规范列表
+     * 生成供 MCP Java SDK 注册的全量同步工具规范列表
      *
      * @return SDK 工具规范列表
      */
     public List<SyncToolSpecification> specifications() {
+        return specifications(ScribeMcpProfile.FULL);
+    }
+
+    /**
+     * 按场景 Profile 裁剪生成同步工具规范列表
+     *
+     * @param profile 场景工具集配置
+     * @return 对应场景的工具规范列表
+     */
+    public List<SyncToolSpecification> specifications(ScribeMcpProfile profile) {
+        ScribeMcpProfile target = profile != null ? profile : ScribeMcpProfile.FULL;
         List<SyncToolSpecification> specs = new ArrayList<>();
         for (RegisteredGroup group : registeredGroups) {
+            if (!target.includesGroup(group.provider().groupId())) {
+                continue;
+            }
             for (ScribeMcpToolSpec spec : group.specs()) {
                 specs.add(toSdkSpec(spec));
             }
@@ -93,7 +109,7 @@ public class ScribeMcpToolRegistry {
     }
 
     /**
-     * 生成供前台 MCP 文档页渲染的实时目录视图
+     * 生成供前台 MCP 文档页渲染的全量实时目录视图
      *
      * @param serverName    服务端名称
      * @param serverVersion 服务端版本
@@ -105,10 +121,32 @@ public class ScribeMcpToolRegistry {
                                            String serverVersion,
                                            String endpointPath,
                                            String instructions) {
+        return buildCatalog(serverName, serverVersion, endpointPath, instructions, ScribeMcpProfile.FULL);
+    }
+
+    /**
+     * 按场景 Profile 生成实时目录视图
+     *
+     * @param serverName    服务端名称
+     * @param serverVersion 服务端版本
+     * @param endpointPath  MCP 相对路径
+     * @param instructions  全局说明
+     * @param profile       场景工具集配置
+     * @return 目录响应视图
+     */
+    public ScribeMcpCatalogVO buildCatalog(String serverName,
+                                           String serverVersion,
+                                           String endpointPath,
+                                           String instructions,
+                                           ScribeMcpProfile profile) {
+        ScribeMcpProfile target = profile != null ? profile : ScribeMcpProfile.FULL;
         ScribeMcpCatalogVO vo = new ScribeMcpCatalogVO();
         vo.setServerName(serverName);
         vo.setServerVersion(serverVersion);
-        vo.setEndpointPath(endpointPath);
+        vo.setProfile(target.getCode());
+        vo.setEndpointPath(target == ScribeMcpProfile.FULL
+                ? endpointPath
+                : endpointPath + "?profile=" + target.getCode());
         vo.setTransport("Streamable HTTP（无状态 POST JSON-RPC 2.0）");
         vo.setScopeEnforced(accessGuard.isScopeEnforced());
         vo.setAuthSummary(accessGuard.isScopeEnforced()
@@ -119,6 +157,9 @@ public class ScribeMcpToolRegistry {
         List<ScribeMcpCatalogVO.ToolGroupItem> groupItems = new ArrayList<>(registeredGroups.size());
         int total = 0;
         for (RegisteredGroup group : registeredGroups) {
+            if (!target.includesGroup(group.provider().groupId())) {
+                continue;
+            }
             ScribeMcpCatalogVO.ToolGroupItem g = new ScribeMcpCatalogVO.ToolGroupItem();
             g.setGroupId(group.provider().groupId());
             g.setGroupName(group.provider().groupName());
@@ -134,6 +175,8 @@ public class ScribeMcpToolRegistry {
                 item.setPlannedScope(spec.plannedScope());
                 item.setDescription(spec.description());
                 item.setSafetyNote(spec.safetyNote());
+                item.setDestructiveHint(spec.destructiveHint());
+                item.setOpenWorldHint(spec.openWorldHint());
                 item.setInputSchema(spec.inputSchema());
                 toolItems.add(item);
                 total++;
@@ -179,9 +222,9 @@ public class ScribeMcpToolRegistry {
         McpSchema.ToolAnnotations annotations = new McpSchema.ToolAnnotations(
                 spec.title(),
                 spec.kind() == ScribeMcpToolKind.READ,
-                false,
-                spec.kind() == ScribeMcpToolKind.READ,
-                false,
+                spec.destructiveHint(),
+                spec.idempotentHint(),
+                spec.openWorldHint(),
                 false);
 
         McpSchema.JsonSchema schema = toolContext.convert(spec.inputSchema(), McpSchema.JsonSchema.class);
@@ -268,7 +311,7 @@ public class ScribeMcpToolRegistry {
     private void recordTelemetry(String toolName, boolean success, long startNs, int responseChars, String error) {
         if (telemetry != null) {
             long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
-            telemetry.record(toolName, success, elapsedMs, responseChars, error);
+            telemetry.record(UserContext.getUserId(), toolName, success, elapsedMs, responseChars, error);
         }
     }
 

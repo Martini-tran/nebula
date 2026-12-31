@@ -32,6 +32,10 @@ public class ScribeMcpDocsRenderer {
      */
     public String renderMcpMd(ScribeMcpCatalogVO catalog, String baseUrl) {
         String origin = normalizeBaseUrl(baseUrl);
+        String profile = StringUtils.hasText(catalog.getProfile()) ? catalog.getProfile() : "full";
+        String profileSuffix = "full".equals(profile) ? "" : "?profile=" + profile;
+        String endpointUrl = origin + "/api/scribe/mcp" + profileSuffix;
+        String catalogUrl = origin + "/api/scribe/mcp/catalog" + profileSuffix;
         List<ScribeMcpCatalogVO.ToolGroupItem> groups = catalog.getGroups() == null ? List.of() : catalog.getGroups();
         List<ScribeMcpCatalogVO.PromptMetaItem> prompts = catalog.getPrompts() == null ? List.of() : catalog.getPrompts();
         List<ScribeMcpCatalogVO.ResourceMetaItem> resources = catalog.getResources() == null ? List.of() : catalog.getResources();
@@ -54,10 +58,11 @@ public class ScribeMcpDocsRenderer {
         sb.append("|---|---|\n");
         sb.append("| **Server Name** | `").append(catalog.getServerName()).append("` |\n");
         sb.append("| **Transport** | MCP Streamable HTTP (`POST`, `GET`, `DELETE`, JSON-RPC 2.0, stateless) |\n");
-        sb.append("| **Production Endpoint URL** | `").append(origin).append("/api/scribe/mcp` |\n");
-        sb.append("| **Local Dev Endpoint URL** | `http://127.0.0.1:19000/scribe/mcp` (via Gateway) or `http://127.0.0.1:8085/scribe/mcp` (direct) |\n");
+        sb.append("| **Production Endpoint URL** | `").append(endpointUrl).append("` |\n");
+        sb.append("| **Profile Options (Token-Saving)** | `?profile=full` (default), `?profile=writing` (novel & ideas only), `?profile=drama` (short-drama production) |\n");
+        sb.append("| **Local Dev Endpoint URL** | `http://127.0.0.1:19000/scribe/mcp").append(profileSuffix).append("` (via Gateway) or `http://127.0.0.1:8085/scribe/mcp").append(profileSuffix).append("` (direct) |\n");
         sb.append("| **Authentication Header** | `apikey: <USER_API_KEY>` (e.g. `AK-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`) |\n");
-        sb.append("| **Tool Catalog (Public, No Auth)** | `GET ").append(origin).append("/api/scribe/mcp/catalog` |\n");
+        sb.append("| **Tool Catalog (Public, No Auth)** | `GET ").append(catalogUrl).append("` |\n");
         sb.append("| **Live Capability Summary** | **").append(groupCount).append(" Groups · ").append(toolCount)
                 .append(" Tools · ").append(promptCount).append(" Prompts · ").append(resourceCount).append(" Resources** |\n");
         sb.append("| **Data Isolation** | Strictly scoped to the authenticated author account bound to the `apikey` |\n\n");
@@ -81,18 +86,18 @@ public class ScribeMcpDocsRenderer {
         sb.append("Replace `<YOUR_API_KEY>` with the user's real `AK-...` key.\n\n");
 
         sb.append("### 3.1 Claude Code (CLI)\n\n```bash\n");
-        sb.append("claude mcp add -s user --transport http nebula-scribe \\\n  ").append(origin)
-                .append("/api/scribe/mcp \\\n  --header \"apikey: <YOUR_API_KEY>\"\n```\n\n");
+        sb.append("claude mcp add -s user --transport http nebula-scribe \\\n  \"").append(endpointUrl)
+                .append("\" \\\n  --header \"apikey: <YOUR_API_KEY>\"\n```\n\n");
 
         sb.append("### 3.2 OpenAI Codex CLI (`~/.codex/config.toml`)\n\n```toml\n");
-        sb.append("[mcp_servers.nebula-scribe]\nurl = \"").append(origin)
-                .append("/api/scribe/mcp\"\nhttp_headers = { apikey = \"<YOUR_API_KEY>\" }\n```\n\n");
+        sb.append("[mcp_servers.nebula-scribe]\nurl = \"").append(endpointUrl)
+                .append("\"\nhttp_headers = { apikey = \"<YOUR_API_KEY>\" }\n```\n\n");
 
         sb.append("### 3.3 Antigravity (`~/.gemini/config/mcp_config.json`)\n\n```json\n{\n  \"mcpServers\": {\n    \"nebula-scribe\": {\n      \"serverUrl\": \"")
-                .append(origin).append("/api/scribe/mcp\",\n      \"headers\": {\n        \"apikey\": \"<YOUR_API_KEY>\"\n      }\n    }\n  }\n}\n```\n\n");
+                .append(endpointUrl).append("\",\n      \"headers\": {\n        \"apikey\": \"<YOUR_API_KEY>\"\n      }\n    }\n  }\n}\n```\n\n");
 
         sb.append("### 3.4 Cursor / Windsurf / Generic Streamable HTTP JSON\n\n```json\n{\n  \"mcpServers\": {\n    \"nebula-scribe\": {\n      \"url\": \"")
-                .append(origin).append("/api/scribe/mcp\",\n      \"headers\": {\n        \"apikey\": \"<YOUR_API_KEY>\"\n      }\n    }\n  }\n}\n```\n\n");
+                .append(endpointUrl).append("\",\n      \"headers\": {\n        \"apikey\": \"<YOUR_API_KEY>\"\n      }\n    }\n  }\n}\n```\n\n");
 
         sb.append("---\n\n");
         sb.append("## 4. Connectivity Self-Check (`curl` JSON-RPC 2.0)\n\n");

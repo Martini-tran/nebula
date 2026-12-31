@@ -190,74 +190,73 @@ public class ImagePromptMcpToolProvider implements ScribeMcpToolProvider {
                         "AI 生成定妆参考图并入库",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "调用站内 Rova 生图服务生成角色/场景/道具参考图，并直接写入指定定妆图集组。传 referenceImageIds 可基于本组既有主图做图生图，确保同一张脸与服饰一致。",
-                        "专用于定妆参考图；分镜首帧请用 generate_storyboard_keyframe，封面/通用配图请用 generate_image。单张约 30~50 秒，不回传 Base64。",
+                        "调用外部生图模型生成角色/场景/道具参考图并写入定妆组；传 referenceImageIds 可基于主图做图生图锁脸。",
+                        "调用外部计费生图 API，单张约 30~50 秒，不回传 Base64。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
-                                .id("groupId", "目标定妆图集组ID")
-                                .oneOf("role", "参考图视角", "front", "turnaround", "full_body", "profile",
+                                .id("groupId", "定妆组ID")
+                                .oneOf("role", "视角", "front", "turnaround", "full_body", "profile",
                                         "expression", "action", "establishing", "lighting", "detail", "other")
-                                .string("prompt", "完整正向生图提示词（建议先调 get_prompt_templates 与 get_work_bible）")
-                                .string("negativePrompt", "可选负向排除词（留空自动继承该组或作品画风圣经负向词）")
-                                .oneOf("aspectRatio", "目标画幅（留空继承该定妆组画幅）", "9:16", "16:9", "3:4", "1:1")
-                                .string("size", "可选显式像素尺寸（如 1024x1792，优先于 aspectRatio）")
-                                .ids("referenceImageIds", "可选本组已有参考图ID列表（最多3张），传入后走图生图保持人物/场景一致")
-                                .string("label", "可选图片标题（如 正面特写定妆）")
-                                .string("note", "可选用途备注")
-                                .bool("isPrimary", "是否设为本组主参考图（Anchor）")
+                                .string("prompt", "正向生图词")
+                                .string("negativePrompt", "负向词(留空继承画风圣经)")
+                                .oneOf("aspectRatio", "画幅", "9:16", "16:9", "3:4", "1:1")
+                                .string("size", "显式像素尺寸如1024x1792")
+                                .ids("referenceImageIds", "本组参考图ID(最多3张，图生图锁脸)")
+                                .string("label", "标题")
+                                .string("note", "备注")
+                                .bool("isPrimary", "是否设为主参考图")
                                 .required("workId", "groupId", "role", "prompt")
                                 .build(),
                         this::handleGenerateCastingImage
-                ),
+                ).withAnnotations(false, false, true),
 
                 new ScribeMcpToolSpec(
                         "generate_storyboard_keyframe",
                         "AI 生成分镜首帧并写入 Takes",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "调用站内 Rova 生图服务生成单镜首帧，默认自动提取本镜头已绑定角色与场景的定妆主参考图（最多3张）做图生图一致性生成，并直接追加到该镜头 Takes 池选定入片。若省略 prompt，自动读取该镜头已保存的 imagePrompt（绝不混用 videoPrompt）。",
-                        "专用于分镜首帧；定妆图请用 generate_casting_image，封面/通用配图请用 generate_image。建议逐镜顺序调用避免上游限流。",
+                        "生成单镜首帧并追加到 Takes 选定入片，默认自动提取绑定角色/场景主图(最多3张)做图生图；省略 prompt 自动用镜头 imagePrompt。",
+                        "调用外部计费生图 API，建议逐镜串行调用防限流。",
                         ScribeMcpInputSchema.object()
                                 .id("workId", "作品ID")
                                 .id("episodeId", "分镜集ID")
                                 .id("shotId", "镜头ID")
-                                .string("prompt", "可选：单镜正向生图提示词（留空时自动读取镜头 imagePrompt；传入时默认同步回写至 imagePrompt 且不影响 videoPrompt）")
-                                .string("negativePrompt", "可选负向排除词（留空自动继承全剧画风圣经负向词）")
-                                .oneOf("aspectRatio", "可选画幅（留空继承本分镜集画幅）", "9:16", "16:9", "3:4", "1:1")
-                                .string("size", "可选显式像素尺寸")
-                                .bool("useBoundReferences", "是否自动附带本镜已绑定角色/场景的定妆主参考图做图生图（默认 true）")
-                                .bool("savePromptToShot", "传入 prompt 时是否同步回写到镜头 imagePrompt 字段（默认 true，不影响 videoPrompt）")
-                                .string("label", "可选 Take 名称（留空自动命名）")
-                                .string("note", "可选抽卡备注")
-                                .bool("select", "是否将该版本设为当前选定入片（默认 true）")
+                                .string("prompt", "正向生图词(留空读imagePrompt)")
+                                .string("negativePrompt", "负向词")
+                                .oneOf("aspectRatio", "画幅", "9:16", "16:9", "3:4", "1:1")
+                                .string("size", "显式像素尺寸")
+                                .bool("useBoundReferences", "自动带绑定角色/场景主图，默认true")
+                                .bool("savePromptToShot", "回写imagePrompt，默认true")
+                                .string("label", "Take名称")
+                                .string("note", "备注")
+                                .bool("select", "设为选定，默认true")
                                 .required("workId", "episodeId", "shotId")
                                 .build(),
                         this::handleGenerateStoryboardKeyframe
-                ),
+                ).withAnnotations(false, false, true),
 
                 new ScribeMcpToolSpec(
                         "generate_image",
                         "通用 AI 生图 / 单集封面生成",
                         ScribeMcpToolKind.ADD,
                         ScribeMcpScopes.DRAMA_WRITE,
-                        "仅用于生成任意概念配图或短剧 9:16 单集竖版封面（同时传 workId、episodeId 与 saveAsEpisodeCover=true 时自动写入单集封面）。"
-                                + "注意：生成角色/场景/道具定妆参考图请勿用此工具，请用 generate_casting_image；生成分镜首帧请用 generate_storyboard_keyframe。",
-                        "默认不回传冗长 Base64，仅当 includeDataUri=true 时才返回完整 DataURI。",
+                        "生成概念配图或 9:16 单集封面（传 workId+episodeId+saveAsEpisodeCover=true 自动保存封面）；定妆/首帧请用专用工具。",
+                        "调用外部计费生图 API；默认不回传 Base64。",
                         ScribeMcpInputSchema.object()
-                                .string("prompt", "完整正向生图提示词")
-                                .string("negativePrompt", "可选负向排除词")
-                                .oneOf("aspectRatio", "目标画幅", "9:16", "16:9", "3:4", "1:1")
-                                .string("size", "可选显式像素尺寸")
-                                .strings("referenceImages", "可选参考图 URL 或 DataURI（最多3张）")
-                                .id("workId", "可选作品ID（配合 saveAsEpisodeCover 使用）")
-                                .id("episodeId", "可选分镜集ID（配合 saveAsEpisodeCover 使用）")
-                                .bool("saveAsEpisodeCover", "是否直接保存为该集 9:16 竖版封面（需同时传 workId 与 episodeId）")
-                                .string("coverTitle", "可选封面主标题花字文案")
-                                .bool("includeDataUri", "是否在返回体中包含完整 Base64 DataURI（默认 false）")
+                                .string("prompt", "正向生图词")
+                                .string("negativePrompt", "负向词")
+                                .oneOf("aspectRatio", "画幅", "9:16", "16:9", "3:4", "1:1")
+                                .string("size", "显式像素尺寸")
+                                .strings("referenceImages", "参考图URL/DataURI(最多3张)")
+                                .id("workId", "作品ID(封面用)")
+                                .id("episodeId", "分镜集ID(封面用)")
+                                .bool("saveAsEpisodeCover", "保存为单集9:16封面")
+                                .string("coverTitle", "封面花字文案")
+                                .bool("includeDataUri", "返回Base64 DataURI，默认false")
                                 .required("prompt")
                                 .build(),
                         this::handleGenerateImage
-                )
+                ).withAnnotations(false, false, true)
         );
     }
 

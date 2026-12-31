@@ -87,20 +87,19 @@ public class IdeaMcpToolProvider implements ScribeMcpToolProvider {
         return List.of(
                 new ScribeMcpToolSpec(
                         "query_ideas",
-                        "查询灵感池列表或单条灵感详情",
+                        "查询灵感池列表或单条详情",
                         ScribeMcpToolKind.READ,
                         ScribeMcpScopes.READ,
-                        "只读查询作者的灵感池：传入 ideaId 时返回单条灵感完整详情（含全部孵化追记与转正记录）；"
-                                + "不传 ideaId 时支持按 workId、standalone（仅独立脑洞）、maturity、kind、status 与 keyword 过滤。",
+                        "传 ideaId 返回单条详情（含追记与转正记录）；否则按 workId/standalone/maturity/kind/status/keyword 筛选灵感列表。",
                         null,
                         ScribeMcpInputSchema.object()
-                                .id("ideaId", "可选：传入单条灵感 ID 时返回该条详情")
-                                .id("workId", "可选：按归属作品 ID 过滤")
-                                .bool("standalone", "可选：为 true 且未传 workId 时，仅返回未绑定作品的独立脑洞")
-                                .oneOf("maturity", "可选：按成熟度过滤", "seed", "clue", "scene", "ready")
-                                .oneOf("kind", "可选：按灵感类型过滤", "premise", "plot", "character", "dialogue", "world", "memo")
-                                .oneOf("status", "可选：按状态过滤", "active", "used", "archived")
-                                .string("keyword", "可选：关键词搜索（匹配标题、正文、标签与追记）")
+                                .id("ideaId", "单条灵感ID")
+                                .id("workId", "归属作品ID")
+                                .bool("standalone", "仅查独立脑洞")
+                                .oneOf("maturity", "成熟度", "seed", "clue", "scene", "ready")
+                                .oneOf("kind", "类型", "premise", "plot", "character", "dialogue", "world", "memo")
+                                .oneOf("status", "状态", "active", "used", "archived")
+                                .string("keyword", "关键词")
                                 .build(),
                         this::queryIdeas),
 
@@ -109,39 +108,31 @@ public class IdeaMcpToolProvider implements ScribeMcpToolProvider {
                         "记录、孵化、合并或转正灵感",
                         ScribeMcpToolKind.CHANGE,
                         ScribeMcpScopes.CHAPTER_WRITE,
-                        "统一的灵感池写入工具，按 action 区分意图（默认 save）："
-                                + "1) action=save：不传 ideaId 时零摩擦新建一条灵感（仅 content 必填，workId 可留空作独立脑洞），传 ideaId 时局部更新；"
-                                + "2) action=append_note：给 ideaId 追加孵化追记或 AI 追问（noteContent，可选 autoAdvance=true 顺带推进成熟度）；"
-                                + "3) action=advance：将 ideaId 成熟度推进一级（seed→clue→scene→ready）；"
-                                + "4) action=nudge：为 ideaId 生成一句启发式追问并写入孵化记录；"
-                                + "5) action=merge：将 2 条及以上 sourceIds 碰撞合并为一条新灵感；"
-                                + "6) action=record_promotion：在完成建书/存设定/记伏笔/建大纲章后，为 ideaId 记录转正去向并标为已采用。",
-                        "所有操作均按当前作者严格隔离，不提供删除工具。",
+                        "按 action 操作（默认 save）：save 新建/更新（workId 留空作独立脑洞）；append_note 追加追记；advance 推进成熟度；nudge 生成AI追问；merge 合并多条灵感；record_promotion 记录转正去向。",
+                        "按作者严格隔离，无删除操作。",
                         ScribeMcpInputSchema.object()
-                                .oneOf("action", "写入动作（默认 save）",
+                                .oneOf("action", "操作(默认save)",
                                         "save", "append_note", "advance", "nudge", "merge", "record_promotion")
-                                .id("ideaId", "灵感 ID（更新、追记、推进、追问、记录转正时必填）")
-                                .id("workId", "可选：归属作品 ID（留空表示独立脑洞）")
-                                .bool("clearWorkId", "action=save 更新时可选：为 true 表示解除作品绑定改为独立脑洞")
-                                .string("title", "可选：简短标题")
-                                .string("content", "action=save 新建或 action=merge 时必填：灵感正文")
-                                .oneOf("kind", "可选：灵感类型（新建留空自动推断）",
+                                .id("ideaId", "灵感ID")
+                                .id("workId", "归属作品ID(留空独立脑洞)")
+                                .bool("clearWorkId", "解除作品绑定")
+                                .string("title", "标题")
+                                .string("content", "灵感正文(新建/合并必填)")
+                                .oneOf("kind", "类型(留空自动推断)",
                                         "premise", "plot", "character", "dialogue", "world", "memo")
-                                .oneOf("maturity", "可选：四级成熟度（新建默认 seed，合并默认 scene）",
-                                        "seed", "clue", "scene", "ready")
-                                .oneOf("status", "action=save 更新时可选：状态", "active", "used", "archived")
-                                .strings("tags", "可选：标签列表")
-                                .bool("pinned", "可选：是否置顶")
-                                .string("noteContent", "action=append_note 必填：追记或追问正文")
-                                .oneOf("noteRole", "action=append_note 可选：记录角色（默认 user）", "user", "ai_prompt")
-                                .bool("autoAdvance", "action=append_note 可选：追加后是否推进一级成熟度")
-                                .ids("sourceIds", "action=merge 必填：参与碰撞的来源灵感 ID 列表（至少 2 条）")
-                                .bool("archiveSources", "action=merge 可选：合并后是否归档原碎片（默认 true）")
-                                .oneOf("targetType", "action=record_promotion 必填：转正目标类型",
-                                        "work", "lore", "foreshadowing", "chapter")
-                                .string("targetId", "action=record_promotion 必填：转正生成的目标实体 ID")
-                                .string("targetLabel", "action=record_promotion 必填：转正生成的目标标题/名称")
-                                .string("workTitle", "action=record_promotion 可选：目标作品名称")
+                                .oneOf("maturity", "成熟度", "seed", "clue", "scene", "ready")
+                                .oneOf("status", "状态", "active", "used", "archived")
+                                .strings("tags", "标签")
+                                .bool("pinned", "是否置顶")
+                                .string("noteContent", "append_note正文")
+                                .oneOf("noteRole", "记录角色", "user", "ai_prompt")
+                                .bool("autoAdvance", "追记时推进成熟度")
+                                .ids("sourceIds", "merge来源ID列表(≥2条)")
+                                .bool("archiveSources", "合并后归档原碎片，默认true")
+                                .oneOf("targetType", "转正类型", "work", "lore", "foreshadowing", "chapter")
+                                .string("targetId", "转正目标ID")
+                                .string("targetLabel", "转正目标名称")
+                                .string("workTitle", "目标作品名")
                                 .build(),
                         args -> saveIdea(args, ctx))
         );

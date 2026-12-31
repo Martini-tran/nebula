@@ -4,6 +4,8 @@
 
 export type McpToolKind = 'read' | 'add' | 'change'
 
+export type McpProfile = 'full' | 'writing' | 'drama'
+
 export interface McpSchemaProperty {
   type?: string
   description?: string
@@ -28,6 +30,8 @@ export interface McpToolMeta {
   plannedScope: string
   description: string
   safetyNote?: string | null
+  destructiveHint?: boolean
+  openWorldHint?: boolean
   inputSchema: McpInputSchema
 }
 
@@ -41,6 +45,7 @@ export interface McpToolGroup {
 export interface McpCatalog {
   serverName: string
   serverVersion: string
+  profile?: McpProfile
   endpointPath: string
   transport: string
   scopeEnforced: boolean

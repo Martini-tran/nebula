@@ -13,11 +13,17 @@ import com.nebula.scribe.mapper.ScribeWorkMapper;
 import com.nebula.scribe.mcp.protocol.DefaultScribeMcpAccessGuard;
 import com.nebula.scribe.mcp.protocol.ScribeMcpConfig;
 import com.nebula.scribe.mcp.protocol.ScribeMcpDocsRenderer;
+import com.nebula.scribe.mcp.protocol.ScribeMcpTelemetry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpToolRegistry;
 import com.nebula.scribe.mcp.protocol.ScribeMcpTransport;
 import com.nebula.scribe.mcp.provider.IdeaMcpToolProvider;
 import com.nebula.scribe.mcp.spi.ScribeMcpAccessGuard;
+import com.nebula.scribe.mcp.spi.ScribeMcpInputSchema;
+import com.nebula.scribe.mcp.spi.ScribeMcpProfile;
 import com.nebula.scribe.mcp.spi.ScribeMcpToolContext;
+import com.nebula.scribe.mcp.spi.ScribeMcpToolKind;
+import com.nebula.scribe.mcp.spi.ScribeMcpToolProvider;
+import com.nebula.scribe.mcp.spi.ScribeMcpToolSpec;
 import com.nebula.scribe.mcp.vo.ScribeMcpCatalogVO;
 import com.nebula.scribe.service.impl.ScribeIdeaServiceImpl;
 import com.nebula.scribe.vo.IdeaVO;
@@ -259,6 +265,91 @@ class ScribeIdeaServiceAndMcpTest {
         assertTrue(md.contains("`query_ideas`, `save_idea`"));
         assertTrue(llms.contains("1 组 2 个意图级工具"));
         assertTrue(llms.contains("1 groups, 2 tools, 12 native Prompts"));
+    }
+
+    /**
+     * 验证场景 Profile 裁剪、精确 ToolAnnotations 以及按作者隔离的 Telemetry 观测快照
+     */
+    @Test
+    void profileFilteringAnnotationsAndUserScopedTelemetry() {
+        ScribeMcpToolProvider dummyDrama = new ScribeMcpToolProvider() {
+            @Override
+            public String groupId() {
+                return "drama";
+            }
+
+            @Override
+            public String groupName() {
+                return "短剧";
+            }
+
+            @Override
+            public String groupDescription() {
+                return "短剧测试组";
+            }
+
+            @Override
+            public int order() {
+                return 40;
+            }
+
+            @Override
+            public List<ScribeMcpToolSpec> provide(ScribeMcpToolContext ctx) {
+                return List.of(
+                        new ScribeMcpToolSpec("save_episode", "保存分镜", ScribeMcpToolKind.CHANGE,
+                                "scribe:drama:write", "覆写测试", null,
+                                ScribeMcpInputSchema.object().build(), args -> Map.of("ok", true))
+                                .withAnnotations(true, false, false),
+                        new ScribeMcpToolSpec("generate_image", "外部生图", ScribeMcpToolKind.ADD,
+                                "scribe:drama:write", "外网调用测试", null,
+                                ScribeMcpInputSchema.object().build(), args -> Map.of("ok", true))
+                                .withAnnotations(false, false, true)
+                );
+            }
+        };
+
+        ScribeMcpAccessGuard openGuard = new DefaultScribeMcpAccessGuard(false);
+        ScribeMcpToolContext ctx = new ScribeMcpToolContext(mapper, validator, openGuard);
+        ScribeMcpToolRegistry registry = new ScribeMcpToolRegistry(
+                List.of(new IdeaMcpToolProvider(ideaService), dummyDrama),
+                ctx,
+                openGuard
+        );
+
+        assertEquals(4, registry.specifications(ScribeMcpProfile.FULL).size());
+        assertEquals(2, registry.specifications(ScribeMcpProfile.WRITING).size());
+        assertEquals(2, registry.specifications(ScribeMcpProfile.DRAMA).size());
+
+        ScribeMcpCatalogVO dramaCatalog = registry.buildCatalog(
+                ScribeMcpConfig.SERVER_NAME,
+                ScribeMcpConfig.SERVER_VERSION,
+                ScribeMcpConfig.ENDPOINT_PATH,
+                ScribeMcpConfig.instructionsFor(ScribeMcpProfile.DRAMA),
+                ScribeMcpProfile.DRAMA);
+        assertEquals("drama", dramaCatalog.getProfile());
+        assertEquals("/scribe/mcp?profile=drama", dramaCatalog.getEndpointPath());
+        var dramaTools = dramaCatalog.getGroups().get(0).getTools();
+        assertTrue(dramaTools.get(0).isDestructiveHint());
+        assertFalse(dramaTools.get(0).isOpenWorldHint());
+        assertFalse(dramaTools.get(1).isDestructiveHint());
+        assertTrue(dramaTools.get(1).isOpenWorldHint());
+
+        ScribeMcpTelemetry telemetry = new ScribeMcpTelemetry();
+        telemetry.record(101L, "query_ideas", true, 12L, 140, null);
+        telemetry.record(202L, "save_episode", false, 30L, 40, "overwrite required");
+
+        Map<String, Object> user101 = telemetry.snapshotForUser(101L, 10);
+        assertEquals(1L, user101.get("totalCalls"));
+        assertEquals(0L, user101.get("totalErrors"));
+        assertEquals("user", user101.get("scope"));
+
+        Map<String, Object> user202 = telemetry.snapshotForUser(202L, 10);
+        assertEquals(1L, user202.get("totalCalls"));
+        assertEquals(1L, user202.get("totalErrors"));
+
+        Map<String, Object> global = telemetry.snapshot(10);
+        assertEquals(2L, global.get("totalCalls"));
+        assertEquals("global", global.get("scope"));
     }
 
     /**
